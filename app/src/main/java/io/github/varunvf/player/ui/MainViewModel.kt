@@ -3,32 +3,83 @@ package io.github.varunvf.player.ui
 import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.data.FolderSummary
+import io.github.varunvf.player.data.GroupKind
+import io.github.varunvf.player.data.GroupSort
+import io.github.varunvf.player.data.ImportedPlaylist
+import io.github.varunvf.player.data.LibraryViews
+import io.github.varunvf.player.data.PlaylistSummary
+import io.github.varunvf.player.data.PlaylistTrack
+import io.github.varunvf.player.data.ScanReview
+import io.github.varunvf.player.data.SongSort
+import io.github.varunvf.player.data.SortOrder
 import io.github.varunvf.player.data.Track
+import io.github.varunvf.player.data.TrackGroup
 import io.github.varunvf.player.playback.PlayerConnection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val earshot = app as EarshotApp
     private val library = earshot.library
+    private val playlistStore = earshot.playlists
     private val settings = earshot.settings
 
     val player = PlayerConnection(app)
 
     val tracks: StateFlow<List<Track>> =
         library.allTracks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val songs: StateFlow<Sorted<SongSort, Track>> =
+        combine(library.allTracks, settings.songSort) { tracks, order ->
+            Sorted(order, LibraryViews.sortSongs(tracks, order))
+        }.inBackground(SongSort.Title)
+    private val groups = GroupKind.entries.associateWith { kind ->
+        val grouped = library.allTracks.map {
+            when (kind) {
+                GroupKind.Albums -> LibraryViews.albums(it)
+                GroupKind.Artists -> LibraryViews.artists(it)
+                GroupKind.Folders -> LibraryViews.folders(it)
+            }
+        }
+        combine(grouped, settings.groupSort(kind)) { groups, order ->
+            Sorted(order, LibraryViews.sortGroups(groups, order))
+        }.inBackground(GroupSort.Name)
+    }
+
+    fun groups(kind: GroupKind): StateFlow<Sorted<GroupSort, TrackGroup>> = groups.getValue(kind)
+
+    /** Null until the playlists have been read, so "no playlists" isn't shown too early. */
+    val playlists: StateFlow<List<PlaylistSummary>?> =
+        playlistStore.all.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun playlistTracks(id: Long): Flow<List<PlaylistTrack>> = playlistStore.tracksIn(id)
+
     val setupDone: StateFlow<Boolean?> =
         settings.setupDone.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val skipShortClips: StateFlow<Boolean> =
         settings.skipShortClips.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val checkOnOpen: StateFlow<Boolean> =
+        settings.checkOnOpen.stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    /** After the first import, a scan reviews only what's new instead of listing every folder. */
+    val hasChosenFolders: StateFlow<Boolean> =
+        library.hasChosenFolders.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     var folders by mutableStateOf<List<FolderSummary>?>(null)
         private set
@@ -37,6 +88,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var importing by mutableStateOf(false)
         private set
     var message by mutableStateOf<String?>(null)
+
+    /** What the last check for new music found, until the user acts on it. */
+    var review by mutableStateOf<ScanReview?>(null)
+        private set
+    var checking by mutableStateOf(false)
+        private set
+
+    /** New files to mention at the top of the library. */
+    var newFileCount by mutableIntStateOf(0)
+        private set
+    private var checkedOnOpen = false
+
+    /** Songs waiting for the user to pick a playlist for them. */
+    var addingToPlaylist by mutableStateOf<List<Track>?>(null)
+    var importedPlaylist by mutableStateOf<ImportedPlaylist?>(null)
 
     fun scan() {
         if (scanning) return
@@ -51,11 +117,85 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val all = folders?.map { it.path } ?: return
         viewModelScope.launch {
             importing = true
-            val count = library.importFolders(chosen, all, skipShortClips.value)
+            val count = library.importFolders(chosen, all.toSet(), skipShortClips.value)
+            // The import read every file's details, so there's nothing left to fill in.
+            settings.setTrackDetailsFilled()
             importing = false
-            message = "$count songs in your library from scanned folders"
+            clearReview()
+            message = "${songCount(count)} in your library from scanned folders"
             onDone()
         }
+    }
+
+    /** How many songs an import would take out of the library, and so out of playlists. */
+    suspend fun countRemovedBy(chosen: Set<String>): Int =
+        library.countRemovedBy(chosen, folders.orEmpty().map { it.path }.toSet(), skipShortClips.value)
+
+    /** Looks for new, moved and missing files, for the user to review. */
+    fun checkForNewMusic() {
+        if (checking) return
+        viewModelScope.launch {
+            checking = true
+            runCatching { library.checkForChanges(settings.skipShortClips.first()) }
+                .onSuccess {
+                    review = it
+                    settings.setTrackDetailsFilled()
+                }
+                .onFailure { message = "Couldn't look for new music" }
+            checking = false
+        }
+    }
+
+    /**
+     * Once per launch, for people who have already scanned: looks for new files so the library
+     * can offer them. Also fills in track numbers and paths for songs imported by 0.1.0.
+     */
+    fun checkOnOpen() {
+        if (checkedOnOpen || !AudioPermission.granted(earshot)) return
+        checkedOnOpen = true
+        viewModelScope.launch {
+            if (!library.hasChosenFolders.first()) return@launch
+            val offerNew = settings.checkOnOpen.first()
+            if (!offerNew && settings.trackDetailsFilled()) return@launch
+            val found = runCatching { library.checkForChanges(settings.skipShortClips.first()) }.getOrNull() ?: return@launch
+            settings.setTrackDetailsFilled()
+            if (offerNew) {
+                val dismissedUntil = settings.newFilesDismissedUntil()
+                newFileCount = if (found.newFiles.any { it.dateAddedSec > dismissedUntil }) found.newFiles.size else 0
+            }
+        }
+    }
+
+    /** Hides the offer until files newer than these turn up. */
+    fun dismissNewFiles() {
+        newFileCount = 0
+        viewModelScope.launch { settings.dismissNewFilesUntil(System.currentTimeMillis() / 1000) }
+    }
+
+    fun applyReview(chosenUris: Set<String>, onDone: () -> Unit) {
+        val current = review ?: return
+        viewModelScope.launch {
+            importing = true
+            val added = library.applyReview(current, chosenUris)
+            importing = false
+            clearReview()
+            message = if (added == 0) "Nothing added" else "Added ${songCount(added)}"
+            onDone()
+        }
+    }
+
+    fun removeMissing() {
+        val current = review ?: return
+        viewModelScope.launch {
+            library.removeTracks(current.missing.map { it.id })
+            review = current.copy(missing = emptyList())
+            message = "Removed ${songCount(current.missing.size)}"
+        }
+    }
+
+    private fun clearReview() {
+        review = null
+        newFileCount = 0
     }
 
     fun addFiles(uris: List<Uri>) {
@@ -73,6 +213,76 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { library.setFavourite(track.id, !track.favourite) }
     }
 
+    fun createPlaylist(name: String, tracks: List<Track> = emptyList(), onCreated: (Long) -> Unit = {}) {
+        viewModelScope.launch {
+            val id = playlistStore.create(name, tracks.map { it.id })
+            if (tracks.isNotEmpty()) message = "Added ${songCount(tracks.size)} to ${name.trim()}"
+            onCreated(id)
+        }
+    }
+
+    fun addToPlaylist(playlistId: Long, name: String, tracks: List<Track>) {
+        viewModelScope.launch {
+            val added = playlistStore.add(playlistId, tracks.map { it.id })
+            val already = tracks.size - added
+            message = when {
+                added == 0 && already == 1 -> "Already in $name"
+                added == 0 -> "All of these are already in $name"
+                already > 0 -> "Added ${songCount(added)} to $name. $already already there"
+                else -> "Added ${songCount(added)} to $name"
+            }
+        }
+    }
+
+    fun renamePlaylist(id: Long, name: String) {
+        viewModelScope.launch { playlistStore.rename(id, name) }
+    }
+
+    fun deletePlaylist(id: Long) {
+        viewModelScope.launch { playlistStore.delete(id) }
+    }
+
+    fun removeFromPlaylist(entryId: Long) {
+        viewModelScope.launch { playlistStore.removeEntry(entryId) }
+    }
+
+    fun reorderPlaylist(entryIds: List<Long>) {
+        viewModelScope.launch { playlistStore.reorder(entryIds) }
+    }
+
+    fun importPlaylist(uri: Uri) {
+        viewModelScope.launch {
+            runCatching { playlistStore.importM3u(uri) }
+                .onSuccess {
+                    when {
+                        it.playlistId == null && it.notFound.isEmpty() -> message = "That file isn't an M3U playlist"
+                        it.notFound.isEmpty() -> message = "Imported ${it.name}, ${songCount(it.matched)}"
+                        else -> importedPlaylist = it // Show which songs are missing.
+                    }
+                }
+                .onFailure { message = "Couldn't read that file as a playlist" }
+        }
+    }
+
+    fun exportPlaylist(name: String, tracks: List<Track>, uri: Uri) {
+        viewModelScope.launch {
+            message = runCatching { playlistStore.exportM3u(name, tracks, uri) }
+                .fold({ "Saved $name" }, { "Couldn't save the playlist there" })
+        }
+    }
+
+    fun setSongSort(order: SortOrder<SongSort>) {
+        viewModelScope.launch { settings.setSongSort(order) }
+    }
+
+    fun setGroupSort(kind: GroupKind, order: SortOrder<GroupSort>) {
+        viewModelScope.launch { settings.setGroupSort(kind, order) }
+    }
+
+    fun setCheckOnOpen(check: Boolean) {
+        viewModelScope.launch { settings.setCheckOnOpen(check) }
+    }
+
     fun setSkipShortClips(skip: Boolean) {
         viewModelScope.launch { settings.setSkipShortClips(skip) }
     }
@@ -84,4 +294,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         player.release()
     }
+
+    /** Sorting and grouping a big library takes a moment, so keep it off the main thread. */
+    private fun <S : Enum<S>, T> Flow<Sorted<S, T>>.inBackground(default: S): StateFlow<Sorted<S, T>> =
+        flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Sorted(SortOrder(default), emptyList()))
 }
+
+/** A list with the order it's in, so screens can tell a new order from a change to the songs. */
+data class Sorted<S : Enum<S>, T>(val order: SortOrder<S>, val items: List<T>)
+
+fun songCount(n: Int): String = if (n == 1) "1 song" else "$n songs"

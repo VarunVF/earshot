@@ -14,9 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -69,13 +66,15 @@ fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("Now playing") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                navigationIcon = { BackButton(onBack) },
+                actions = {
+                    if (track != null) {
+                        OverflowMenu(listOf("Add to playlist" to { vm.addingToPlaylist = listOf(track) }))
                     }
                 },
             )
         },
+        snackbarHost = { MessageHost(vm) },
     ) { pad ->
         if (state.mediaId == null) {
             Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -109,13 +108,7 @@ fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit) {
                     )
                 }
                 if (track != null) {
-                    IconButton(onClick = { vm.toggleFavourite(track) }) {
-                        Icon(
-                            if (track.favourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                            contentDescription = if (track.favourite) "Remove from favourites" else "Add to favourites",
-                            tint = if (track.favourite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    FavouriteButton(track) { vm.toggleFavourite(track) }
                 }
             }
             val duration = state.durationMs.coerceAtLeast(1L).toFloat()

@@ -3,18 +3,48 @@ package io.github.varunvf.player.data
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
+/** The library lists made of groups, each with its own saved order. */
+enum class GroupKind(val sorts: List<GroupSort>) {
+    Albums(listOf(GroupSort.Name, GroupSort.Artist, GroupSort.Year, GroupSort.DateAdded)),
+    Artists(listOf(GroupSort.Name, GroupSort.SongCount, GroupSort.DateAdded)),
+    Folders(listOf(GroupSort.Name, GroupSort.SongCount, GroupSort.DateAdded)),
+}
+
 class SettingsStore(private val context: Context) {
     private val setupDoneKey = booleanPreferencesKey("setup_done")
     private val skipShortKey = booleanPreferencesKey("skip_short_clips")
+    private val checkOnOpenKey = booleanPreferencesKey("check_for_new_on_open")
+    private val dismissedUntilKey = longPreferencesKey("new_files_dismissed_until")
+    private val detailsFilledKey = booleanPreferencesKey("track_details_v2_filled")
+    private val songSortKey = stringPreferencesKey("sort_songs")
+    private fun groupSortKey(kind: GroupKind) = stringPreferencesKey("sort_${kind.name.lowercase()}")
 
     val setupDone: Flow<Boolean?> = context.dataStore.data.map { it[setupDoneKey] ?: false }
     val skipShortClips: Flow<Boolean> = context.dataStore.data.map { it[skipShortKey] ?: true }
+
+    /** Whether opening the app looks for new files. It only ever offers them. */
+    val checkOnOpen: Flow<Boolean> = context.dataStore.data.map { it[checkOnOpenKey] ?: true }
+
+    val songSort: Flow<SortOrder<SongSort>> =
+        context.dataStore.data.map { SortOrder.parse<SongSort>(it[songSortKey]) ?: SortOrder(SongSort.Title) }
+
+    fun groupSort(kind: GroupKind): Flow<SortOrder<GroupSort>> =
+        context.dataStore.data.map { SortOrder.parse<GroupSort>(it[groupSortKey(kind)]) ?: SortOrder(GroupSort.Name) }
+
+    /** Files added to the phone up to this time (in seconds) were offered and dismissed. */
+    suspend fun newFilesDismissedUntil(): Long = context.dataStore.data.first()[dismissedUntilKey] ?: 0L
+
+    /** Whether songs imported by 0.1.0 have had their track numbers and paths filled in. */
+    suspend fun trackDetailsFilled(): Boolean = context.dataStore.data.first()[detailsFilledKey] ?: false
 
     suspend fun setSetupDone(done: Boolean) {
         context.dataStore.edit { it[setupDoneKey] = done }
@@ -22,5 +52,25 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setSkipShortClips(skip: Boolean) {
         context.dataStore.edit { it[skipShortKey] = skip }
+    }
+
+    suspend fun setCheckOnOpen(check: Boolean) {
+        context.dataStore.edit { it[checkOnOpenKey] = check }
+    }
+
+    suspend fun dismissNewFilesUntil(seconds: Long) {
+        context.dataStore.edit { it[dismissedUntilKey] = seconds }
+    }
+
+    suspend fun setTrackDetailsFilled() {
+        context.dataStore.edit { it[detailsFilledKey] = true }
+    }
+
+    suspend fun setSongSort(order: SortOrder<SongSort>) {
+        context.dataStore.edit { it[songSortKey] = order.toString() }
+    }
+
+    suspend fun setGroupSort(kind: GroupKind, order: SortOrder<GroupSort>) {
+        context.dataStore.edit { it[groupSortKey(kind)] = order.toString() }
     }
 }

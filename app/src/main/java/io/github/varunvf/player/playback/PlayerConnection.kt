@@ -72,6 +72,12 @@ class PlayerConnection(context: Context) {
         c.play()
     }
 
+    fun shuffleTracks(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        controller?.shuffleModeEnabled = true
+        playTracks(tracks, tracks.indices.random())
+    }
+
     fun togglePlay() {
         val c = controller ?: return
         if (c.isPlaying) c.pause() else c.play()

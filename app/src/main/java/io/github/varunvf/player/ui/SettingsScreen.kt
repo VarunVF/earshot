@@ -15,11 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -36,9 +32,11 @@ import io.github.varunvf.player.BuildConfig
 import java.util.Locale
 
 @Composable
-fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit) {
+fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit, onChooseFolders: () -> Unit) {
     val context = LocalContext.current
     val skipShort by vm.skipShortClips.collectAsStateWithLifecycle()
+    val checkOnOpen by vm.checkOnOpen.collectAsStateWithLifecycle()
+    val hasChosenFolders by vm.hasChosenFolders.collectAsStateWithLifecycle()
     val tracks by vm.tracks.collectAsStateWithLifecycle()
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.addFiles(uris)
@@ -48,22 +46,31 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit) {
         topBar = {
             TopAppBar(
                 title = { Text("Settings") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
+                navigationIcon = { BackButton(onBack) },
             )
         },
+        snackbarHost = { MessageHost(vm) },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
             Section("Library")
             ListItem(
                 onClick = onScan,
                 supportingContent = {
-                    Text("${tracks.size} songs now. Choose which folders to include; nothing is added without asking.")
+                    Text("${songCount(tracks.size)} now. Nothing is added without asking.")
                 },
-            ) { Text("Scan for music") }
+            ) { Text(if (hasChosenFolders) "Look for new music" else "Scan for music") }
+            if (hasChosenFolders) {
+                ListItem(
+                    checked = checkOnOpen,
+                    onCheckedChange = vm::setCheckOnOpen,
+                    supportingContent = { Text("Tells you about new audio files so you can review them") },
+                    trailingContent = { Switch(checked = checkOnOpen, onCheckedChange = null) },
+                ) { Text("Look for new music when Earshot opens") }
+                ListItem(
+                    onClick = onChooseFolders,
+                    supportingContent = { Text("Change which folders are in your library") },
+                ) { Text("Choose folders") }
+            }
             ListItem(
                 onClick = { pickFiles.launch(arrayOf("audio/*")) },
                 supportingContent = { Text("Pick audio files from anywhere on your phone") },

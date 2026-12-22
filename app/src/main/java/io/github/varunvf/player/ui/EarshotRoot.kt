@@ -4,16 +4,28 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.varunvf.player.data.GroupKind
 
-private enum class Screen { Library, NowPlaying, Settings, Folders }
+private enum class Screen { Library, NowPlaying, Settings, Folders, Review, Album, Artist, Folder, Playlist, AddSongs }
+
+/** A screen and what it shows: a playlist's id, or the key of an album, artist or folder. */
+private data class Route(val screen: Screen, val arg: String = "")
+
+private val backStackSaver = listSaver<List<Route>, String>(
+    save = { stack -> stack.flatMap { listOf(it.screen.name, it.arg) } },
+    restore = { saved -> saved.chunked(2) { (screen, arg) -> Route(Screen.valueOf(screen), arg) } },
+)
 
 @Composable
 fun EarshotRoot(vm: MainViewModel = viewModel()) {
@@ -38,17 +50,74 @@ private fun SetupFlow(vm: MainViewModel) {
 
 @Composable
 private fun MainFlow(vm: MainViewModel) {
-    var screen by rememberSaveable { mutableStateOf(Screen.Library) }
-    BackHandler(enabled = screen != Screen.Library) { screen = Screen.Library }
-    when (screen) {
-        Screen.Library -> LibraryScreen(
-            vm,
-            onOpenPlayer = { screen = Screen.NowPlaying },
-            onOpenSettings = { screen = Screen.Settings },
-            onScan = { screen = Screen.Folders },
-        )
-        Screen.NowPlaying -> NowPlayingScreen(vm, onBack = { screen = Screen.Library })
-        Screen.Settings -> SettingsScreen(vm, onBack = { screen = Screen.Library }, onScan = { screen = Screen.Folders })
-        Screen.Folders -> FolderPickerScreen(vm, onCancel = { screen = Screen.Library }, onDone = { screen = Screen.Library })
+    var stack by rememberSaveable(stateSaver = backStackSaver) { mutableStateOf(listOf(Route(Screen.Library))) }
+    val screenStates = rememberSaveableStateHolder()
+    val hasChosenFolders by vm.hasChosenFolders.collectAsStateWithLifecycle()
+
+    val open = { route: Route -> if (stack.last() != route) stack = stack + route }
+    val back = {
+        if (stack.size > 1) {
+            screenStates.removeState(stack.last().toString())
+            stack = stack.dropLast(1)
+        }
     }
+    val home = {
+        stack.drop(1).forEach { screenStates.removeState(it.toString()) }
+        stack = stack.take(1)
+    }
+    val openPlayer = { open(Route(Screen.NowPlaying)) }
+    val scan = { open(Route(if (hasChosenFolders) Screen.Review else Screen.Folders)) }
+
+    LaunchedEffect(Unit) { vm.checkOnOpen() }
+    BackHandler(enabled = stack.size > 1) { back() }
+
+    val route = stack.last()
+    // Keeps each screen's scroll position and tab while another screen covers it.
+    screenStates.SaveableStateProvider(route.toString()) {
+        when (route.screen) {
+            Screen.Library -> LibraryScreen(
+                vm,
+                onOpenPlayer = openPlayer,
+                onOpenSettings = { open(Route(Screen.Settings)) },
+                onScan = scan,
+                onOpenGroup = { kind, key ->
+                    val screen = when (kind) {
+                        GroupKind.Albums -> Screen.Album
+                        GroupKind.Artists -> Screen.Artist
+                        GroupKind.Folders -> Screen.Folder
+                    }
+                    open(Route(screen, key))
+                },
+                onOpenPlaylist = { open(Route(Screen.Playlist, it.toString())) },
+            )
+            Screen.NowPlaying -> NowPlayingScreen(vm, onBack = back)
+            Screen.Settings -> SettingsScreen(
+                vm,
+                onBack = back,
+                onScan = scan,
+                onChooseFolders = { open(Route(Screen.Folders)) },
+            )
+            Screen.Folders -> FolderPickerScreen(vm, onCancel = back, onDone = home)
+            Screen.Review -> ReviewScreen(
+                vm,
+                onBack = back,
+                onDone = home,
+                onChooseFolders = { open(Route(Screen.Folders)) },
+            )
+            Screen.Album -> GroupScreen(vm, GroupKind.Albums, route.arg, onBack = back, onOpenPlayer = openPlayer)
+            Screen.Artist -> GroupScreen(vm, GroupKind.Artists, route.arg, onBack = back, onOpenPlayer = openPlayer)
+            Screen.Folder -> GroupScreen(vm, GroupKind.Folders, route.arg, onBack = back, onOpenPlayer = openPlayer)
+            Screen.Playlist -> PlaylistScreen(
+                vm,
+                route.arg.toLong(),
+                onBack = back,
+                onOpenPlayer = openPlayer,
+                onAddSongs = { open(Route(Screen.AddSongs, route.arg)) },
+            )
+            Screen.AddSongs -> AddSongsScreen(vm, route.arg.toLong(), onBack = back)
+        }
+    }
+
+    AddToPlaylistDialog(vm)
+    ImportedPlaylistDialog(vm)
 }
