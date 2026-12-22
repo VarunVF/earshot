@@ -8,7 +8,11 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.varunvf.player.playback.EqualiserCurve
+import io.github.varunvf.player.playback.EqualiserSettings
 import io.github.varunvf.player.playback.GainMode
+import io.github.varunvf.player.playback.Pedal
+import io.github.varunvf.player.playback.PedalAction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -31,6 +35,10 @@ class SettingsStore(private val context: Context) {
     private val detailsFilledKey = booleanPreferencesKey("track_details_v2_filled")
     private val gainModeKey = stringPreferencesKey("replay_gain")
     private val resumeMinutesKey = intPreferencesKey("resume_from_minutes")
+    private val equaliserOnKey = booleanPreferencesKey("equaliser_on")
+    private val equaliserLevelsKey = stringPreferencesKey("equaliser_levels")
+    private val stageAutoKey = booleanPreferencesKey("stage_plays_on")
+    private fun pedalKey(pedal: Pedal) = stringPreferencesKey("pedal_${pedal.name.lowercase()}")
     private val songSortKey = stringPreferencesKey("sort_songs")
     private fun groupSortKey(kind: GroupKind) = stringPreferencesKey("sort_${kind.name.lowercase()}")
 
@@ -52,6 +60,21 @@ class SettingsStore(private val context: Context) {
 
     /** Songs at least this many minutes long carry on where they stopped. 0 turns that off. */
     val resumeFromMinutes: Flow<Int> = context.dataStore.data.map { it[resumeMinutesKey] ?: 20 }
+
+    /** Whether the equaliser is on, and how it's set, from low to high. */
+    val equaliser: Flow<EqualiserSettings> = context.dataStore.data.map { prefs ->
+        EqualiserSettings(
+            on = prefs[equaliserOnKey] ?: false,
+            curve = prefs[equaliserLevelsKey]?.let(EqualiserCurve::parse) ?: EqualiserCurve.Flat,
+        )
+    }
+
+    /** Whether stage mode starts the next song by itself. */
+    val stagePlaysOn: Flow<Boolean> = context.dataStore.data.map { it[stageAutoKey] ?: false }
+
+    fun pedalAction(pedal: Pedal): Flow<PedalAction> = context.dataStore.data.map { prefs ->
+        PedalAction.entries.firstOrNull { it.name == prefs[pedalKey(pedal)] } ?: pedal.usual
+    }
 
     /** Files added to the phone up to this time (in seconds) were offered and dismissed. */
     suspend fun newFilesDismissedUntil(): Long = context.dataStore.data.first()[dismissedUntilKey] ?: 0L
@@ -77,6 +100,21 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setResumeFromMinutes(minutes: Int) {
         context.dataStore.edit { it[resumeMinutesKey] = minutes }
+    }
+
+    suspend fun setEqualiser(settings: EqualiserSettings) {
+        context.dataStore.edit {
+            it[equaliserOnKey] = settings.on
+            it[equaliserLevelsKey] = settings.curve.toString()
+        }
+    }
+
+    suspend fun setStagePlaysOn(on: Boolean) {
+        context.dataStore.edit { it[stageAutoKey] = on }
+    }
+
+    suspend fun setPedalAction(pedal: Pedal, action: PedalAction) {
+        context.dataStore.edit { it[pedalKey(pedal)] = action.name }
     }
 
     suspend fun dismissNewFilesUntil(seconds: Long) {
@@ -114,7 +152,8 @@ class SettingsStore(private val context: Context) {
     }
 
     private val notBackedUp: Set<Preferences.Key<*>> = setOf(setupDoneKey, dismissedUntilKey, detailsFilledKey)
-    private val switches = listOf(skipShortKey, checkOnOpenKey)
-    private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey
+    private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey)
+    private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey + equaliserLevelsKey +
+        Pedal.entries.map(::pedalKey)
     private val numbers = listOf(resumeMinutesKey)
 }

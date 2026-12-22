@@ -15,6 +15,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.data.AppDatabase
+import io.github.varunvf.player.data.Listen
 import io.github.varunvf.player.data.QueueRepository
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.track
@@ -241,5 +242,55 @@ class PlaybackTest {
         assertEquals(first, queues.activeId)
         read { queues.delete(first) }
         assertEquals("Night", read { db.queueDao().get(first) }?.name)
+    }
+
+    @Test
+    fun onStageTheNextSongWaits() {
+        load(songs[0], songs[2])
+        practice.attach(player)
+        player.addListener(ReadyNextSong(player) { true })
+        practice.stopAfterSong = true
+        player.play()
+        until { player.currentMediaItemIndex == 1 }
+        assertFalse(player.playWhenReady)
+        assertEquals(0L, player.currentPosition)
+
+        // There's nothing after the last one.
+        player.play()
+        until { !player.playWhenReady }
+        assertEquals(1, player.currentMediaItemIndex)
+    }
+
+    @Test
+    fun writesDownWhatWasHeard() {
+        var time = 0L
+        val keeper = PlaybackKeeper(
+            player,
+            queues,
+            scope,
+            onPlayed = {},
+            onHeard = { db.listenDao().save(it.trackId, it.startedAt, it.heardMs, it.counted) },
+            clock = { time },
+            now = { 5_000 },
+        )
+        player.addListener(keeper)
+        load(songs[1], songs[0])
+        fun listen(ms: Long) {
+            keeper.onIsPlayingChanged(true)
+            shadowOf(Looper.getMainLooper()).idle() // Notes the time it started.
+            time += ms
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_000))
+            keeper.onIsPlayingChanged(false)
+        }
+        listen(10_000)
+        waitFor(listOf(Listen(2, 5_000, 10_000, false))) { db.listenDao().getAll() }
+        listen(25_000)
+        waitFor(listOf(Listen(2, 5_000, 35_000, true))) { db.listenDao().getAll() }
+
+        // A song that's skipped straight away isn't worth a line.
+        player.seekTo(1, 0)
+        until { player.playbackState == Player.STATE_READY }
+        listen(2_000)
+        assertEquals(1, read { db.listenDao().getAll() }.size)
     }
 }

@@ -39,6 +39,9 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE source = 'mediastore'")
     suspend fun getScanned(): List<Track>
 
+    @Query("SELECT * FROM tracks WHERE id = :id")
+    suspend fun get(id: Long): Track?
+
     @Query("SELECT COUNT(*) FROM tracks WHERE source = 'mediastore'")
     suspend fun countScanned(): Int
 
@@ -55,6 +58,21 @@ interface TrackDao {
 
     @Update(entity = Track::class)
     suspend fun updateDetails(details: List<TrackDetails>)
+
+    @Query(
+        "UPDATE tracks SET title = :title, artist = :artist, album = :album, albumArtist = :albumArtist, " +
+            "trackNumber = :trackNumber, year = :year, sizeBytes = :sizeBytes WHERE id = :id",
+    )
+    suspend fun updateTags(
+        id: Long,
+        title: String,
+        artist: String?,
+        album: String?,
+        albumArtist: String?,
+        trackNumber: Int?,
+        year: Int?,
+        sizeBytes: Long,
+    )
 
     /** Frees a track's address, which must be unique, so another track can take it. */
     @Query("UPDATE tracks SET uri = 'missing:' || id WHERE id = :id")
@@ -102,6 +120,7 @@ data class PlaylistSummary(
 data class PlaylistTrack(
     val entryId: Long,
     @Embedded val track: Track,
+    val stageNote: String? = null,
 )
 
 @Dao
@@ -120,7 +139,7 @@ interface PlaylistDao {
 
     @Query(
         """
-        SELECT e.id AS entryId, t.*
+        SELECT e.id AS entryId, e.note AS stageNote, t.*
         FROM playlist_entries e JOIN tracks t ON t.id = e.trackId
         WHERE e.playlistId = :playlistId
         ORDER BY e.position, e.id
@@ -158,6 +177,9 @@ interface PlaylistDao {
     @Query("DELETE FROM playlist_entries WHERE id = :entryId")
     suspend fun deleteEntry(entryId: Long)
 
+    @Query("UPDATE playlist_entries SET note = :note WHERE id = :entryId")
+    suspend fun setNote(entryId: Long, note: String?)
+
     @Query("UPDATE playlist_entries SET position = :position WHERE id = :entryId")
     suspend fun setPosition(entryId: Long, position: Int)
 
@@ -165,6 +187,13 @@ interface PlaylistDao {
     suspend fun append(playlistId: Long, trackIds: List<Long>) {
         val start = lastPosition(playlistId) + 1
         insertEntries(trackIds.mapIndexed { i, id -> PlaylistEntry(playlistId = playlistId, trackId = id, position = start + i) })
+    }
+
+    /** Makes a playlist from a backup, where each song can have a stage note. */
+    @Transaction
+    suspend fun createWithNotes(playlist: Playlist, songs: List<Pair<Long, String?>>) {
+        val id = insert(playlist)
+        insertEntries(songs.mapIndexed { i, (track, note) -> PlaylistEntry(playlistId = id, trackId = track, position = i, note = note) })
     }
 
     @Transaction
@@ -327,4 +356,39 @@ interface QueueDao {
 
     @Query("DELETE FROM resume_points WHERE trackId = :trackId")
     suspend fun clearResumePoint(trackId: Long)
+}
+
+/** How much a song was heard over some time. */
+data class HeardTrack(
+    @Embedded val track: Track,
+    val heardMs: Long,
+    val plays: Int,
+)
+
+@Dao
+interface ListenDao {
+    @Query(
+        "INSERT OR REPLACE INTO listens (trackId, startedAt, heardMs, counted) " +
+            "SELECT id, :startedAt, :heardMs, :counted FROM tracks WHERE id = :trackId",
+    )
+    suspend fun save(trackId: Long, startedAt: Long, heardMs: Long, counted: Boolean)
+
+    @Query(
+        """
+        SELECT t.*, SUM(l.heardMs) AS heardMs, SUM(l.counted) AS plays
+        FROM listens l JOIN tracks t ON t.id = l.trackId
+        WHERE l.startedAt >= :since
+        GROUP BY t.id ORDER BY heardMs DESC
+        """,
+    )
+    fun observeSince(since: Long): Flow<List<HeardTrack>>
+
+    @Query("SELECT * FROM listens ORDER BY startedAt")
+    suspend fun getAll(): List<Listen>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAll(listens: List<Listen>)
+
+    @Query("DELETE FROM listens")
+    suspend fun clear()
 }

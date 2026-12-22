@@ -10,6 +10,7 @@ import androidx.media3.session.SessionToken
 import io.github.varunvf.player.data.LoadedQueue
 import io.github.varunvf.player.data.QueueRepository
 import io.github.varunvf.player.data.Track
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,6 +68,11 @@ class PlayerConnection(
         SessionToken(context, ComponentName(context, PlaybackService::class.java)),
     ).buildAsync()
 
+    private val connected = CompletableDeferred<Unit>()
+
+    /** Waits until there's a player to talk to. */
+    suspend fun awaitConnection() = connected.await()
+
     init {
         future.addListener(
             {
@@ -75,6 +81,7 @@ class PlayerConnection(
                     publish()
                     publishQueue()
                     if (it.mediaItemCount == 0) restoreLastQueue()
+                    connected.complete(Unit)
                 }
             },
             ContextCompat.getMainExecutor(context),
@@ -141,6 +148,51 @@ class PlayerConnection(
         }
     }
 
+    /** Gets a setlist ready to play in order, without starting it. */
+    fun prepareSetlist(tracks: List<Track>, name: String) {
+        val c = controller ?: return
+        if (tracks.isEmpty()) return
+        practice.stop()
+        c.shuffleModeEnabled = false
+        c.repeatMode = Player.REPEAT_MODE_OFF
+        // Already set up, such as when coming back to stage mode after looking something up.
+        if (_queue.value == tracks.map { it.id }) return
+        c.pause()
+        scope.launch {
+            queues.start(name, asNew = false)
+            c.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0)
+            c.prepare()
+        }
+    }
+
+    /**
+     * Runs [change], which rewrites a song's file, with the player's hands off that file. Then
+     * shows the song as [change] returns it.
+     */
+    suspend fun whileFileChanges(trackId: Long, change: suspend () -> Track) {
+        val isCurrent = controller?.currentMediaItem?.mediaId == trackId.toString()
+        val wasPlaying = isCurrent && controller?.playWhenReady == true
+        val position = position()
+        if (isCurrent) {
+            controller?.pause()
+            controller?.stop()
+        }
+        try {
+            val track = change()
+            controller?.let { c ->
+                for (i in 0 until c.mediaItemCount) {
+                    if (c.getMediaItemAt(i).mediaId == trackId.toString()) c.replaceMediaItem(i, track.toMediaItem())
+                }
+            }
+        } finally {
+            if (isCurrent) controller?.let {
+                it.seekTo(position)
+                it.prepare()
+                if (wasPlaying) it.play()
+            }
+        }
+    }
+
     fun shuffleTracks(tracks: List<Track>, name: String) {
         if (tracks.isNotEmpty()) playTracks(tracks, tracks.indices.random(), name, shuffle = true)
     }
@@ -198,6 +250,7 @@ class PlayerConnection(
 
     fun next() { controller?.seekToNext() }
     fun previous() { controller?.seekToPrevious() }
+    fun previousSong() { controller?.seekToPreviousMediaItem() }
     fun seekTo(ms: Long) { controller?.seekTo(ms) }
     fun toggleShuffle() { controller?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
 

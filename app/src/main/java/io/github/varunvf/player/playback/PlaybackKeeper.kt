@@ -24,14 +24,17 @@ class PlaybackKeeper(
     private val queues: QueueRepository,
     private val scope: CoroutineScope,
     private val onPlayed: suspend (trackId: Long) -> Unit,
+    private val onHeard: suspend (Hearing) -> Unit = {},
     private val onTick: () -> Unit = {},
     private val clock: () -> Long = SystemClock::elapsedRealtime,
+    private val now: () -> Long = System::currentTimeMillis,
 ) : Player.Listener {
     /** Songs at least this long carry on from where they stopped. Null turns that off. */
     var resumeFromMs: Long? = null
 
     private var ticker: Job? = null
-    private var heard = HeardMeter(0)
+    private var hearing: Hearing? = null
+    private var meter = HeardMeter(0)
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         ticker?.cancel()
@@ -45,9 +48,9 @@ class PlaybackKeeper(
             var ticks = 0
             while (isActive) {
                 delay(TICK_MS)
-                val now = clock()
-                count(now - last)
-                last = now
+                val time = clock()
+                count(time - last)
+                last = time
                 onTick()
                 if (++ticks % SAVE_EVERY_TICKS == 0) save()
             }
@@ -57,7 +60,10 @@ class PlaybackKeeper(
     private fun count(ms: Long) {
         val id = trackId(player.currentMediaItem) ?: return
         val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: return
-        if (heard.add(ms, duration)) scope.launch { onPlayed(id) }
+        val counts = meter.add(ms, duration)
+        if (counts) scope.launch { onPlayed(id) }
+        val before = hearing ?: Hearing(id, startedAt = now(), heardMs = 0, counted = false)
+        hearing = before.copy(heardMs = before.heardMs + ms, counted = before.counted || counts)
     }
 
     override fun onTimelineChanged(timeline: Timeline, reason: Int) {
@@ -73,7 +79,9 @@ class PlaybackKeeper(
     override fun onRepeatModeChanged(repeatMode: Int) = save()
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-        heard = HeardMeter(0)
+        saveHearing()
+        hearing = null
+        meter = HeardMeter(0)
         save()
         if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) resume(mediaItem)
     }
@@ -96,8 +104,21 @@ class PlaybackKeeper(
         }
     }
 
-    /** Records the queue's place, and the song's own if it's a long one. */
+    /** Songs that were only skipped past aren't worth writing down. */
+    private fun saveHearing() {
+        val heard = hearing?.takeIf { it.heardMs >= SKIPPED_MS } ?: return
+        scope.launch { onHeard(heard) }
+    }
+
+    /** Call when the player is closing. */
+    fun release() {
+        ticker?.cancel()
+        save()
+    }
+
+    /** Records what was heard, the queue's place, and the song's own if it's a long one. */
     fun save() {
+        saveHearing()
         val item = player.currentMediaItem ?: return
         val index = player.currentMediaItemIndex
         val position = player.currentPosition
@@ -120,9 +141,13 @@ class PlaybackKeeper(
     private companion object {
         const val TICK_MS = 1_000L
         const val SAVE_EVERY_TICKS = 10
+        const val SKIPPED_MS = 5_000L
         const val STILL_AT_START_MS = 2_000L
     }
 }
+
+/** One time a song was played, and how much of it was heard. */
+data class Hearing(val trackId: Long, val startedAt: Long, val heardMs: Long, val counted: Boolean)
 
 /** Decides when a song counts as played: after 30 seconds, or half of a shorter one. */
 class HeardMeter(private var heardMs: Long) {

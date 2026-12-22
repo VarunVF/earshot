@@ -38,11 +38,20 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.BuildConfig
 import io.github.varunvf.player.playback.GainMode
+import io.github.varunvf.player.playback.Pedal
+import io.github.varunvf.player.playback.PedalAction
 import java.time.LocalDate
 import java.util.Locale
 
 @Composable
-fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit, onChooseFolders: () -> Unit) {
+fun SettingsScreen(
+    vm: MainViewModel,
+    onBack: () -> Unit,
+    onScan: () -> Unit,
+    onChooseFolders: () -> Unit,
+    onOpenEqualiser: () -> Unit,
+    onOpenStats: () -> Unit,
+) {
     val context = LocalContext.current
     val skipShort by vm.skipShortClips.collectAsStateWithLifecycle()
     val checkOnOpen by vm.checkOnOpen.collectAsStateWithLifecycle()
@@ -51,6 +60,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit, on
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.addFiles(uris)
     }
+    val equaliser by vm.equaliser.collectAsStateWithLifecycle()
+    val stagePlaysOn by vm.stagePlaysOn.collectAsStateWithLifecycle()
     val gainMode by vm.gainMode.collectAsStateWithLifecycle()
     val resumeFrom by vm.resumeFromMinutes.collectAsStateWithLifecycle()
     val pickLyrics = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
@@ -72,6 +83,12 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit, on
         snackbarHost = { MessageHost(vm) },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
+            Section("Listening")
+            ListItem(
+                onClick = onOpenStats,
+                supportingContent = { Text("What you've played most, by week, month or year") },
+            ) { Text("Listening stats") }
+
             Section("Library")
             ListItem(
                 onClick = onScan,
@@ -103,6 +120,10 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit, on
             ) { Text("Skip clips under 30 seconds") }
 
             Section("Playback")
+            ListItem(
+                onClick = onOpenEqualiser,
+                supportingContent = { Text(if (equaliser?.on == true) "On" else "Off") },
+            ) { Text("Equaliser") }
             SettingChoice(
                 title = "Even out loudness",
                 about = "Uses ReplayGain tags. Songs without them play as they are",
@@ -120,6 +141,25 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit, on
                 onPick = vm::setResumeFromMinutes,
             )
 
+            Section("Stage mode")
+            for (pedal in Pedal.entries) {
+                val action by vm.pedalAction(pedal).collectAsStateWithLifecycle()
+                SettingChoice(
+                    title = pedal.label,
+                    about = null,
+                    current = action,
+                    options = PedalAction.entries,
+                    label = PedalAction::label,
+                    onPick = { vm.setPedalAction(pedal, it) },
+                )
+            }
+            ListItem(
+                checked = stagePlaysOn,
+                onCheckedChange = vm::setStagePlaysOn,
+                supportingContent = { Text("Otherwise stage mode waits for you after each song") },
+                trailingContent = { Switch(checked = stagePlaysOn, onCheckedChange = null) },
+            ) { Text("Go straight on to the next song") }
+
             Section("Lyrics")
             ListItem(
                 onClick = { pickLyrics.launch(null) },
@@ -130,7 +170,7 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit, on
             ListItem(
                 onClick = { saveBackup.launch("earshot-${LocalDate.now()}.backup") },
                 supportingContent = {
-                    Text("Saves playlists, notes, lyrics, favourites, play counts and settings to one file. Your music isn't included")
+                    Text("Saves playlists, notes, lyrics, favourites, listening stats and settings to one file. Your music isn't included")
                 },
             ) { Text("Back up") }
             ListItem(

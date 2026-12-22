@@ -78,6 +78,8 @@ data class PlaylistEntry(
     val playlistId: Long,
     val trackId: Long,
     val position: Int,
+    /** What to remember when playing this on stage, such as "Capo 2". */
+    val note: String? = null,
 )
 
 /** Something the user wrote about a song, either in general or about one moment in it. */
@@ -192,4 +194,19 @@ data class QueueEntry(
     val queueId: Long,
     val trackId: Long,
     val position: Int,
+)
+
+/** One time a song was heard, for the listening stats. */
+@Entity(
+    tableName = "listens",
+    primaryKeys = ["trackId", "startedAt"],
+    foreignKeys = [ForeignKey(Track::class, ["id"], ["trackId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["startedAt"])],
+)
+data class Listen(
+    val trackId: Long,
+    val startedAt: Long,
+    val heardMs: Long,
+    /** Whether it was heard for long enough to count as played. */
+    val counted: Boolean,
 )

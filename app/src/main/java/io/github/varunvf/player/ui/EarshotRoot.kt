@@ -17,7 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.varunvf.player.data.GroupKind
 
-private enum class Screen { Library, NowPlaying, Settings, Folders, Review, Album, Artist, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue }
+private enum class Screen { Library, NowPlaying, Settings, Folders, Review, Album, Artist, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage, EditTags, Equaliser, Stats }
 
 /** A screen and what it shows: a playlist's id, or the key of an album, artist or folder. */
 private data class Route(val screen: Screen, val arg: String = "")
@@ -107,6 +107,8 @@ private fun MainFlow(vm: MainViewModel) {
                 onBack = back,
                 onScan = scan,
                 onChooseFolders = { open(Route(Screen.Folders)) },
+                onOpenEqualiser = { open(Route(Screen.Equaliser)) },
+                onOpenStats = { open(Route(Screen.Stats)) },
             )
             Screen.Folders -> FolderPickerScreen(vm, onCancel = back, onDone = home)
             Screen.Review -> ReviewScreen(
@@ -124,6 +126,7 @@ private fun MainFlow(vm: MainViewModel) {
                 onBack = back,
                 onOpenPlayer = openPlayer,
                 onAddSongs = { open(Route(Screen.AddSongs, route.arg)) },
+                onStage = { open(Route(Screen.Stage, route.arg)) },
             )
             Screen.AddSongs -> AddSongsScreen(vm, route.arg.toLong(), onBack = back)
             Screen.SmartPlaylist -> SmartPlaylistScreen(
@@ -134,7 +137,17 @@ private fun MainFlow(vm: MainViewModel) {
                 onEdit = { open(Route(Screen.EditSmartPlaylist, route.arg)) },
             )
             Screen.EditSmartPlaylist -> EditSmartPlaylistScreen(vm, route.arg.toLong(), onBack = back)
-            Screen.SongInfo -> SongInfoScreen(vm, route.arg.toLong(), onBack = back, onOpenPlayer = openPlayer)
+            Screen.SongInfo -> SongInfoScreen(
+                vm,
+                route.arg.toLong(),
+                onBack = back,
+                onOpenPlayer = openPlayer,
+                onEditTags = { open(Route(Screen.EditTags, route.arg)) },
+            )
+            Screen.EditTags -> EditTagsScreen(vm, route.arg.toLong(), onBack = back)
+            Screen.Stage -> StageScreen(vm, route.arg.toLong(), onBack = back)
+            Screen.Equaliser -> EqualiserScreen(vm, onBack = back)
+            Screen.Stats -> StatsScreen(vm, onBack = back, onOpenPlayer = openPlayer)
         }
     }
 

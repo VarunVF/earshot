@@ -5,6 +5,10 @@ import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.varunvf.player.playback.EqualiserCurve
+import io.github.varunvf.player.playback.EqualiserSettings
+import io.github.varunvf.player.playback.Pedal
+import io.github.varunvf.player.playback.PedalAction
 import java.io.File
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.flow.first
@@ -49,9 +53,15 @@ class BackupTest {
         SmartPlaylistRepository(oldPhone).save(0, "Loved", SmartRules(listOf(SmartRule(SmartField.Favourite, SmartOp.Yes))))
         oldPhone.practiceDao().saveSection(Section(trackId = 11, name = "Bridge", startMs = 60_000, endMs = 80_000))
         oldPhone.practiceDao().save(Practice(11, speed = 70, loopEndMs = 80_000, trainer = true))
+        oldPhone.playlistDao().observeTracks(1).first().let { oldPhone.playlistDao().setNote(it[1].entryId, "Capo 2") }
+        oldPhone.listenDao().save(11, 400, 90_000, true)
+        settings.setPedalAction(Pedal.Back, PedalAction.ScrollUp)
+        settings.setEqualiser(EqualiserSettings(true, EqualiserCurve(listOf(3f, 0f, -2f, 0f, 1f))))
         settings.setSkipShortClips(false)
         settings.setResumeFromMinutes(30)
         BackupRepository(context, oldPhone, settings).backUp(uri)
+        settings.setPedalAction(Pedal.Back, PedalAction.Nothing)
+        settings.setEqualiser(EqualiserSettings(false, EqualiserCurve.Flat))
         settings.setSkipShortClips(true)
         settings.setResumeFromMinutes(0)
     }
@@ -81,6 +91,11 @@ class BackupTest {
         assertEquals("content://media/71", tide.uri)
         assertEquals(Triple(true, 7, 500L), Triple(tide.favourite, tide.playCount, tide.lastPlayedAt))
         assertEquals(Practice(tide.id, speed = 70, loopEndMs = 80_000, trainer = true), newPhone.practiceDao().get(tide.id))
+        assertEquals(PedalAction.ScrollUp, settings.pedalAction(Pedal.Back).first())
+        assertEquals(EqualiserSettings(true, EqualiserCurve(listOf(3f, 0f, -2f, 0f, 1f))), settings.equaliser.first())
+        assertEquals(listOf(Listen(tide.id, 400, 90_000, true)), newPhone.listenDao().getAll())
+        val evening = newPhone.playlistDao().getAll().single().id
+        assertEquals(listOf(null, "Capo 2", null), newPhone.playlistDao().observeTracks(evening).first().map { it.stageNote })
         assertEquals(30, settings.resumeFromMinutes.first())
         assertEquals(listOf("Bridge"), newPhone.noteDao().observe(tide.id).first().map { it.text })
     }
@@ -106,6 +121,7 @@ class BackupTest {
         assertEquals(2, newPhone.playlistDao().getAll().size)
         assertEquals(1, newPhone.smartPlaylistDao().getAll().size)
         assertEquals(1, newPhone.practiceDao().getAllSections().size)
+        assertEquals(1, newPhone.listenDao().getAll().size)
     }
 
     @Test

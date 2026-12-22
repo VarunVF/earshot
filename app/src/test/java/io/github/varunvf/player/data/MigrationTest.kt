@@ -112,4 +112,29 @@ class MigrationTest {
         assertEquals(listOf(7L), db.practiceDao().getAll().map { it.trackId })
         db.close()
     }
+
+    @Test
+    fun updatingFrom040KeepsPlaylistsInOrder() = runBlocking {
+        createOldDatabase(4).use { old ->
+            for (id in 7..8) {
+                old.execSQL(
+                    "INSERT INTO tracks VALUES ($id, 'content://media/$id', 'mediastore', 1, 'Song $id', 'Kavi', NULL, " +
+                        "185000, 'Music', 'audio/mpeg', 4000000, 1700000000, 1, 12, 1700000500, NULL, 2, NULL, 2021)",
+                )
+            }
+            old.execSQL("INSERT INTO playlists VALUES (3, 'Evening', 5)")
+            old.execSQL("INSERT INTO playlist_entries VALUES (1, 3, 8, 0), (2, 3, 7, 1)")
+        }
+
+        val db = AppDatabase.build(context)
+        db.playlistDao().setNote(2, "Capo 2")
+        assertEquals(
+            listOf(8L to null, 7L to "Capo 2"),
+            db.playlistDao().observeTracks(3).first().map { it.track.id to it.stageNote },
+        )
+        db.listenDao().save(7, 100, 60_000, true)
+        db.listenDao().save(99, 100, 60_000, true) // Not in the library.
+        assertEquals(listOf(Listen(7, 100, 60_000, true)), db.listenDao().getAll())
+        db.close()
+    }
 }

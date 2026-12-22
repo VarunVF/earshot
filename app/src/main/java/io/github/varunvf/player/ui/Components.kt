@@ -108,20 +108,26 @@ fun TrackRow(
     modifier: Modifier = Modifier,
     showArtist: Boolean = true,
     dragHandle: (@Composable () -> Unit)? = null,
+    note: String? = null,
 ) {
     ListItem(
         onClick = onClick,
         modifier = modifier,
         supportingContent = {
-            Text(
-                listOfNotNull(
-                    "File not found".takeIf { track.isMissing },
-                    track.artist.takeIf { showArtist },
-                    formatDuration(track.durationMs),
-                ).joinToString(" · "),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column {
+                Text(
+                    listOfNotNull(
+                        "File not found".takeIf { track.isMissing },
+                        track.artist.takeIf { showArtist },
+                        formatDuration(track.durationMs),
+                    ).joinToString(" · "),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (note != null) {
+                    Text(note, maxLines = 2, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.secondary)
+                }
+            }
         },
         leadingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {

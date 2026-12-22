@@ -7,7 +7,11 @@ import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.data.Practice
+import io.github.varunvf.player.data.Heard
+import io.github.varunvf.player.data.HeardTrack
+import io.github.varunvf.player.data.ListeningStats
 import io.github.varunvf.player.data.QueueRepository
+import io.github.varunvf.player.data.track
 import io.github.varunvf.player.playback.PracticeController.Companion.sensible
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -108,5 +112,33 @@ class PlaybackLogicTest {
         assertFalse(QueueRepository.worthResuming(10_000, 3_600_000))
         assertTrue(QueueRepository.worthResuming(1_800_000, 3_600_000))
         assertFalse(QueueRepository.worthResuming(3_590_000, 3_600_000))
+    }
+
+    @Test
+    fun theEqualiserFitsWhateverBandsThePhoneHas() {
+        val curve = EqualiserCurve(listOf(6f, 0f, 0f, 0f, -4f))
+        assertEquals(6f, curve.levelAt(31f))
+        assertEquals(6f, curve.levelAt(60f))
+        assertTrue(curve.levelAt(120f) in 2.5f..3.5f) // Halfway up to 230 Hz, as ears hear it.
+        assertEquals(0f, curve.levelAt(1000f))
+        assertEquals(-4f, curve.levelAt(16_000f))
+        assertEquals(curve, EqualiserCurve.parse(curve.toString()))
+        assertNull(EqualiserCurve.parse("1,2"))
+        assertEquals(12f, EqualiserCurve.parse("99,0,0,0,0")!!.levels[0])
+    }
+
+    @Test
+    fun statsAddUpArtistsAndAlbums() {
+        val stats = ListeningStats.of(
+            listOf(
+                HeardTrack(track(1, artist = "Kavi", album = "Low Pressure"), heardMs = 100, plays = 1),
+                HeardTrack(track(2, artist = "Mira"), heardMs = 150, plays = 0),
+                HeardTrack(track(3, artist = "Kavi"), heardMs = 80, plays = 2),
+            ),
+        )
+        assertEquals(330L to 3, stats.heardMs to stats.plays)
+        assertEquals(listOf(2L, 1L, 3L), stats.songs.map { it.what.id })
+        assertEquals(listOf(Heard("Kavi", 180, 3), Heard("Mira", 150, 0)), stats.artists)
+        assertEquals(listOf(Heard("Low Pressure", 100, 1)), stats.albums)
     }
 }
