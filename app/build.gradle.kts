@@ -4,6 +4,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
+    alias(libs.plugins.room)
 }
 
 // Release signing comes from environment variables set by the release workflow
@@ -76,6 +77,12 @@ android {
 
 ksp {
     arg("room.generateKotlin", "true")
+}
+
+// One JSON file per database version. Commit them: later versions need the old
+// schemas to migrate people's libraries without losing data.
+room {
+    schemaDirectory("$projectDir/schemas")
 }
 
 dependencies {
