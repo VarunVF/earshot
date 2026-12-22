@@ -10,7 +10,6 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -60,40 +59,37 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit) {
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
             Section("Library")
             ListItem(
-                headlineContent = { Text("Scan for music") },
+                onClick = onScan,
                 supportingContent = {
                     Text("${tracks.size} songs now. Choose which folders to include; nothing is added without asking.")
                 },
-                modifier = Modifier.clickable(onClick = onScan),
-            )
+            ) { Text("Scan for music") }
             ListItem(
-                headlineContent = { Text("Add individual files") },
+                onClick = { pickFiles.launch(arrayOf("audio/*")) },
                 supportingContent = { Text("Pick audio files from anywhere on your phone") },
-                modifier = Modifier.clickable { pickFiles.launch(arrayOf("audio/*")) },
-            )
+            ) { Text("Add individual files") }
             ListItem(
-                headlineContent = { Text("Skip clips under 30 seconds") },
+                checked = skipShort,
+                onCheckedChange = vm::setSkipShortClips,
                 supportingContent = { Text("When scanning, leave out voice notes, ringtones and other short sounds") },
-                trailingContent = { Switch(checked = skipShort, onCheckedChange = vm::setSkipShortClips) },
-            )
+                trailingContent = { Switch(checked = skipShort, onCheckedChange = null) },
+            ) { Text("Skip clips under 30 seconds") }
 
             Section("Background playback")
             ListItem(
-                headlineContent = { Text("Battery settings") },
+                onClick = { openBatterySettings(context) },
                 supportingContent = { Text(batteryAdvice()) },
-                modifier = Modifier.clickable { openBatterySettings(context) },
-            )
+            ) { Text("Battery settings") }
 
             Section("About")
             ListItem(
-                headlineContent = { Text("Earshot ${BuildConfig.VERSION_NAME}") },
                 supportingContent = {
                     Text(
                         "Free and open source under GPL-3.0. Earshot has no internet permission, " +
                             "so Android won't let it go online.",
                     )
                 },
-            )
+            ) { Text("Earshot ${BuildConfig.VERSION_NAME}") }
         }
     }
 }

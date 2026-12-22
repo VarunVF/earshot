@@ -175,14 +175,7 @@ fun LibraryScreen(
 @Composable
 private fun TrackRow(track: Track, isCurrent: Boolean, onClick: () -> Unit, onFavourite: () -> Unit) {
     ListItem(
-        headlineContent = {
-            Text(
-                track.title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            )
-        },
+        onClick = onClick,
         supportingContent = {
             Text(
                 listOfNotNull(track.artist, formatDuration(track.durationMs)).joinToString(" · "),
@@ -200,8 +193,14 @@ private fun TrackRow(track: Track, isCurrent: Boolean, onClick: () -> Unit, onFa
                 )
             }
         },
-        modifier = Modifier.clickable(onClick = onClick),
-    )
+    ) {
+        Text(
+            track.title,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+    }
 }
 
 @Composable

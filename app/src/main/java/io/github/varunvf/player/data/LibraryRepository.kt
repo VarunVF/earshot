@@ -68,7 +68,11 @@ class LibraryRepository(
     suspend fun addPickedFiles(uris: List<Uri>): Int = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val picked = uris.mapNotNull { uri ->
-            runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+            try {
+                resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: SecurityException) {
+                // The provider doesn't offer lasting access; the file still plays until reboot.
+            }
             var displayName: String? = null
             var size = 0L
             resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)

@@ -31,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -118,14 +119,20 @@ fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit) {
                 }
             }
             val duration = state.durationMs.coerceAtLeast(1L).toFloat()
+            val seekBar = remember(duration) { SliderState(value = 0f, trackRange = 0f..duration) }
+            LaunchedEffect(seekBar, position, dragging) {
+                if (dragging == null) seekBar.value = position.toFloat().coerceIn(0f, duration)
+            }
             Slider(
-                value = (dragging ?: position.toFloat()).coerceIn(0f, duration),
-                onValueChange = { dragging = it },
+                state = seekBar,
+                onValueChange = {
+                    dragging = it
+                    seekBar.value = it
+                },
                 onValueChangeFinished = {
                     dragging?.let { vm.player.seekTo(it.toLong()) }
                     dragging = null
                 },
-                valueRange = 0f..duration,
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(formatDuration((dragging?.toLong() ?: position)), style = MaterialTheme.typography.labelMedium)

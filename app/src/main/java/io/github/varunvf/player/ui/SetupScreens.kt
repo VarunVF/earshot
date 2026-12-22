@@ -7,7 +7,6 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -170,27 +169,25 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
                     }
                     items(folders, key = { it.path }) { folder ->
                         val ticked = folder.path in chosen
-                        val toggle = { chosen = if (ticked) chosen - folder.path else chosen + folder.path }
                         ListItem(
-                            headlineContent = { Text(folder.path) },
+                            checked = ticked,
+                            onCheckedChange = { on -> chosen = if (on) chosen + folder.path else chosen - folder.path },
                             supportingContent = {
                                 val note = if (folder.likelyNotMusic) " · looks like recordings or sounds" else ""
                                 Text("${folder.count} files$note")
                             },
                             leadingContent = { Icon(Icons.Filled.Folder, contentDescription = null) },
-                            trailingContent = { Checkbox(checked = ticked, onCheckedChange = { toggle() }) },
-                            modifier = Modifier.clickable { toggle() },
-                        )
+                            trailingContent = { Checkbox(checked = ticked, onCheckedChange = null) },
+                        ) { Text(folder.path) }
                     }
                     item {
                         HorizontalDivider()
                         ListItem(
-                            headlineContent = { Text("Skip clips under 30 seconds") },
+                            checked = skipShort,
+                            onCheckedChange = vm::setSkipShortClips,
                             supportingContent = { Text("Leaves out voice notes, ringtones and other short sounds") },
-                            trailingContent = {
-                                Switch(checked = skipShort, onCheckedChange = vm::setSkipShortClips)
-                            },
-                        )
+                            trailingContent = { Switch(checked = skipShort, onCheckedChange = null) },
+                        ) { Text("Skip clips under 30 seconds") }
                     }
                 }
             }
