@@ -1,0 +1,133 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package io.github.varunvf.player.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.varunvf.player.data.GroupKind
+import io.github.varunvf.player.data.GroupSort
+import io.github.varunvf.player.data.TrackGroup
+import io.github.varunvf.player.data.formatDuration
+
+/** The Albums, Artists or Folders tab. */
+@Composable
+fun GroupList(vm: MainViewModel, kind: GroupKind, query: String, onOpen: (String) -> Unit) {
+    val sorted by vm.groups(kind).collectAsStateWithLifecycle()
+    val (order, groups) = sorted
+    val shown = remember(groups, query) {
+        groups.filter { g -> listOfNotNull(g.title, g.subtitle).any { it.contains(query.trim(), ignoreCase = true) } }
+    }
+    val noun = when (kind) {
+        GroupKind.Albums -> "album"
+        GroupKind.Artists -> "artist"
+        GroupKind.Folders -> "folder"
+    }
+    Column(Modifier.fillMaxSize()) {
+        SortBar(
+            summary = "${shown.size} $noun${if (shown.size == 1) "" else "s"}",
+            order = order,
+            options = kind.sorts,
+            label = GroupSort::label,
+            startsDescending = GroupSort::startsDescending,
+            onSort = { vm.setGroupSort(kind, it) },
+        )
+        LazyColumn(Modifier.fillMaxSize(), state = rememberTopListState(order, query)) {
+            items(shown, key = { it.key }) { group ->
+                ListItem(
+                    onClick = { onOpen(group.key) },
+                    supportingContent = {
+                        Text(
+                            listOfNotNull(group.subtitle, group.year?.toString(), songCount(group.tracks.size)).joinToString(" · "),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    leadingContent = {
+                        when (kind) {
+                            GroupKind.Albums -> CoverArt(seed = group.title, size = 48.dp)
+                            GroupKind.Artists -> Icon(Icons.Filled.Person, contentDescription = null)
+                            GroupKind.Folders -> Icon(Icons.Filled.Folder, contentDescription = null)
+                        }
+                    },
+                ) { Text(group.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
+    }
+}
+
+/** The songs in one album, artist or folder. */
+@Composable
+fun GroupScreen(vm: MainViewModel, kind: GroupKind, key: String, onBack: () -> Unit, onOpenPlayer: () -> Unit) {
+    val sorted by vm.groups(kind).collectAsStateWithLifecycle()
+    val player by vm.player.state.collectAsStateWithLifecycle()
+    // Null while loading, or if its last song has just left the library.
+    val group: TrackGroup? = remember(sorted, key) { sorted.items.firstOrNull { it.key == key } }
+    val tracks = group?.tracks.orEmpty()
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(group?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = { BackButton(onBack) },
+                actions = {
+                    if (tracks.isNotEmpty()) {
+                        OverflowMenu(listOf("Add all to playlist" to { vm.addingToPlaylist = tracks }))
+                    }
+                },
+            )
+        },
+        bottomBar = { MiniPlayer(vm, onOpenPlayer) },
+        snackbarHost = { MessageHost(vm) },
+    ) { pad ->
+        if (group == null) return@Scaffold
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            item(key = "header") {
+                Column(
+                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    val facts = listOfNotNull(
+                        group.subtitle,
+                        group.year?.toString(),
+                        songCount(tracks.size),
+                        formatDuration(group.durationMs),
+                    )
+                    Text(facts.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    PlayButtons(vm, tracks)
+                }
+            }
+            itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
+                TrackRow(
+                    track = track,
+                    isCurrent = player.mediaId == track.id.toString(),
+                    onClick = { vm.player.playTracks(tracks, index) },
+                    onFavourite = { vm.toggleFavourite(track) },
+                    menu = listOf("Add to playlist" to { vm.addingToPlaylist = listOf(track) }),
+                    showArtist = kind != GroupKind.Artists,
+                )
+            }
+        }
+    }
+}

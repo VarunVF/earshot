@@ -1,0 +1,170 @@
+package io.github.varunvf.player.ui
+
+import android.content.ComponentName
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.varunvf.player.EarshotApp
+import io.github.varunvf.player.data.SongSort
+import io.github.varunvf.player.data.SortOrder
+import io.github.varunvf.player.data.track
+import io.github.varunvf.player.playback.PlaybackService
+import io.github.varunvf.player.ui.theme.EarshotTheme
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+/** Drives the app's screens, down to a real database, with a few songs in it. */
+@RunWith(AndroidJUnit4::class)
+class LibraryFlowTest {
+    private val app get() = ApplicationProvider.getApplicationContext<EarshotApp>()
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Before
+    fun openLibrary() {
+        // Robolectric can't run the playback service, so these tests go without a player.
+        shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
+        runBlocking {
+            app.settings.setSetupDone(true)
+            app.settings.setSongSort(SortOrder(SongSort.Title))
+            app.database.trackDao().insertAll(
+                listOf(
+                    track(1, "Tide", "Kavi", "Low Pressure", "Music/Kavi", trackNumber = 2, year = 2021),
+                    track(2, "Harbour", "Kavi", "Low Pressure", "Music/Kavi", trackNumber = 1, year = 2021),
+                    track(3, "Lune", "Mira", "Night Bus", "Music/Mira", trackNumber = 1),
+                ),
+            )
+        }
+        // Made here because AndroidX would reuse the first test's application for every test.
+        val vm = MainViewModel(app)
+        compose.setContent { EarshotTheme { EarshotRoot(vm) } }
+    }
+
+    private fun tap(text: String) = compose.onNodeWithText(text).performClick()
+
+    private fun waitFor(text: String) = waitFor(hasText(text))
+
+    private fun waitFor(matcher: SemanticsMatcher) =
+        compose.waitUntil(5_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
+
+    /** Titles from top to bottom. */
+    private fun order(vararg titles: String): List<String> =
+        titles.sortedBy { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
+
+    private fun savedOrder(): List<String> = runBlocking {
+        val playlist = app.playlists.all.first().single()
+        app.playlists.tracksIn(playlist.id).first().map { it.track.title }
+    }
+
+    private fun waitForSavedOrder(vararg titles: String) {
+        var saved = emptyList<String>()
+        repeat(100) {
+            compose.waitForIdle() // Lets the app's own work on the main thread run.
+            saved = savedOrder()
+            if (saved == titles.toList()) return
+            Thread.sleep(50)
+        }
+        assertEquals(titles.toList(), saved)
+    }
+
+    @Test
+    fun makesAPlaylist() {
+        waitFor("Playlists")
+        tap("Playlists")
+        waitFor("New playlist")
+        tap("New playlist")
+        waitFor("Create")
+        compose.onNodeWithText("Create").assertIsNotEnabled()
+        compose.onNodeWithText("Name").performTextInput("Evening")
+        tap("Create")
+
+        waitFor("Add songs")
+        tap("Add songs")
+        waitFor("Lune")
+        listOf("Tide", "Lune", "Harbour").forEach(::tap)
+        tap("Add 3 songs")
+        waitForSavedOrder("Tide", "Lune", "Harbour")
+
+        // Songs already in the playlist can't be added twice.
+        tap("Add songs")
+        waitFor(hasText("Already added", substring = true))
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp")
+    fun reordersAPlaylist() {
+        runBlocking { app.playlists.create("Evening", listOf(1, 3, 2)) }
+        waitFor("Playlists")
+        tap("Playlists")
+        waitFor("Evening")
+        tap("Evening")
+        waitFor(hasContentDescription("Drag to reorder"))
+        assertEquals(listOf("Tide", "Lune", "Harbour"), order("Tide", "Lune", "Harbour"))
+
+        // Drag the first song to the end.
+        val rowHeight = compose.onNodeWithText("Lune").fetchSemanticsNode().positionInRoot.y -
+            compose.onNodeWithText("Tide").fetchSemanticsNode().positionInRoot.y
+        compose.onAllNodesWithContentDescription("Drag to reorder", useUnmergedTree = true)[0].performTouchInput {
+            swipe(center, center.copy(y = center.y + rowHeight * 2), durationMillis = 800)
+        }
+        waitForSavedOrder("Lune", "Harbour", "Tide")
+
+        // Screen readers can move songs without dragging.
+        waitFor(hasText("Tide"))
+        val moveUp = compose.onNodeWithText("Tide").fetchSemanticsNode()
+            .config[SemanticsActions.CustomActions].first { it.label == "Move up" }
+        compose.runOnUiThread { moveUp.action() }
+        waitForSavedOrder("Lune", "Tide", "Harbour")
+
+        compose.onNodeWithContentDescription("Options for Tide").performClick()
+        tap("Remove from playlist")
+        waitForSavedOrder("Lune", "Harbour")
+    }
+
+    @Test
+    fun opensAnAlbumInTrackOrderAndComesBackToTheSameTab() {
+        waitFor("Albums")
+        tap("Albums")
+        waitFor("Low Pressure")
+        tap("Low Pressure")
+        waitFor("Harbour")
+        assertEquals(listOf("Harbour", "Tide"), order("Tide", "Harbour"))
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Night Bus")
+        compose.onNodeWithText("Night Bus").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp")
+    fun sortsSongsAndRemembersIt() {
+        waitFor("Lune")
+        assertEquals(listOf("Harbour", "Lune", "Tide"), order("Harbour", "Lune", "Tide"))
+        tap("Sort: Title")
+        tap("Length")
+        waitFor("Sort: Length")
+        assertEquals(listOf("Tide", "Harbour", "Lune"), order("Harbour", "Lune", "Tide"))
+        assertEquals(SortOrder(SongSort.Duration), runBlocking { app.settings.songSort.first() })
+    }
+}

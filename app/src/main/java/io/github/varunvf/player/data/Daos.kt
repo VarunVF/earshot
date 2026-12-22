@@ -1,26 +1,61 @@
 package io.github.varunvf.player.data
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
+
+/** The parts of a [Track] that come from the file. Updating these keeps favourites and play counts. */
+data class TrackDetails(
+    val id: Long,
+    val uri: String,
+    val mediaStoreId: Long?,
+    val title: String,
+    val artist: String?,
+    val album: String?,
+    val durationMs: Long,
+    val folder: String,
+    val mimeType: String?,
+    val sizeBytes: Long,
+    val path: String?,
+    val trackNumber: Int?,
+    val albumArtist: String?,
+    val year: Int?,
+)
 
 @Dao
 interface TrackDao {
     @Query("SELECT * FROM tracks ORDER BY title COLLATE NOCASE")
     fun observeAll(): Flow<List<Track>>
 
-    @Query("SELECT uri FROM tracks WHERE source = 'mediastore'")
-    suspend fun mediaStoreUris(): List<String>
+    @Query("SELECT * FROM tracks")
+    suspend fun getAll(): List<Track>
+
+    @Query("SELECT * FROM tracks WHERE source = 'mediastore'")
+    suspend fun getScanned(): List<Track>
+
+    @Query("SELECT COUNT(*) FROM tracks WHERE source = 'mediastore'")
+    suspend fun countScanned(): Int
 
     /** Ignores tracks already in the library, so favourites and play counts are kept. */
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(tracks: List<Track>)
 
-    @Query("DELETE FROM tracks WHERE source = 'mediastore' AND uri IN (:uris)")
-    suspend fun deleteMediaStoreUris(uris: List<String>)
+    /** Also removes the tracks from every playlist. */
+    @Query("DELETE FROM tracks WHERE id IN (:ids)")
+    suspend fun deleteIds(ids: List<Long>)
+
+    @Update(entity = Track::class)
+    suspend fun updateDetails(details: List<TrackDetails>)
+
+    /** Frees a track's address, which must be unique, so another track can take it. */
+    @Query("UPDATE tracks SET uri = 'missing:' || id WHERE id = :id")
+    suspend fun releaseUri(id: Long)
 
     @Query("UPDATE tracks SET favourite = :favourite WHERE id = :id")
     suspend fun setFavourite(id: Long, favourite: Boolean)
@@ -34,6 +69,101 @@ interface FolderDao {
     @Query("SELECT * FROM folders")
     suspend fun getAll(): List<FolderChoice>
 
+    @Query("SELECT COUNT(*) FROM folders")
+    fun observeCount(): Flow<Int>
+
     @Upsert
     suspend fun upsertAll(choices: List<FolderChoice>)
+
+    @Query("SELECT * FROM ignored_files")
+    suspend fun getIgnored(): List<IgnoredFile>
+
+    @Upsert
+    suspend fun ignore(files: List<IgnoredFile>)
+
+    @Query("DELETE FROM ignored_files WHERE path = :path")
+    suspend fun stopIgnoring(path: String)
+}
+
+data class PlaylistSummary(
+    val id: Long,
+    val name: String,
+    val songCount: Int,
+    val durationMs: Long,
+)
+
+/** A song in a playlist. The same song can appear more than once, so [entryId] tells them apart. */
+data class PlaylistTrack(
+    val entryId: Long,
+    @Embedded val track: Track,
+)
+
+@Dao
+interface PlaylistDao {
+    @Query(
+        """
+        SELECT p.id, p.name, COUNT(t.id) AS songCount, COALESCE(SUM(t.durationMs), 0) AS durationMs
+        FROM playlists p
+        LEFT JOIN playlist_entries e ON e.playlistId = p.id
+        LEFT JOIN tracks t ON t.id = e.trackId
+        GROUP BY p.id
+        ORDER BY p.name COLLATE NOCASE
+        """,
+    )
+    fun observeAll(): Flow<List<PlaylistSummary>>
+
+    @Query(
+        """
+        SELECT e.id AS entryId, t.*
+        FROM playlist_entries e JOIN tracks t ON t.id = e.trackId
+        WHERE e.playlistId = :playlistId
+        ORDER BY e.position, e.id
+        """,
+    )
+    fun observeTracks(playlistId: Long): Flow<List<PlaylistTrack>>
+
+    @Query("SELECT name FROM playlists")
+    suspend fun names(): List<String>
+
+    @Insert
+    suspend fun insert(playlist: Playlist): Long
+
+    @Query("UPDATE playlists SET name = :name WHERE id = :id")
+    suspend fun rename(id: Long, name: String)
+
+    @Query("DELETE FROM playlists WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("SELECT trackId FROM playlist_entries WHERE playlistId = :playlistId")
+    suspend fun trackIds(playlistId: Long): List<Long>
+
+    @Query("SELECT COALESCE(MAX(position), -1) FROM playlist_entries WHERE playlistId = :playlistId")
+    suspend fun lastPosition(playlistId: Long): Int
+
+    @Insert
+    suspend fun insertEntries(entries: List<PlaylistEntry>)
+
+    @Query("DELETE FROM playlist_entries WHERE id = :entryId")
+    suspend fun deleteEntry(entryId: Long)
+
+    @Query("UPDATE playlist_entries SET position = :position WHERE id = :entryId")
+    suspend fun setPosition(entryId: Long, position: Int)
+
+    @Transaction
+    suspend fun append(playlistId: Long, trackIds: List<Long>) {
+        val start = lastPosition(playlistId) + 1
+        insertEntries(trackIds.mapIndexed { i, id -> PlaylistEntry(playlistId = playlistId, trackId = id, position = start + i) })
+    }
+
+    @Transaction
+    suspend fun create(playlist: Playlist, trackIds: List<Long>): Long {
+        val id = insert(playlist)
+        append(id, trackIds)
+        return id
+    }
+
+    @Transaction
+    suspend fun reorder(entryIds: List<Long>) {
+        entryIds.forEachIndexed { position, id -> setPosition(id, position) }
+    }
 }

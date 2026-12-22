@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -27,7 +26,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -39,14 +37,17 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 
 @Composable
 fun WelcomeScreen(onScan: () -> Unit, onSkip: () -> Unit) {
@@ -86,15 +87,10 @@ fun WelcomeScreen(onScan: () -> Unit, onSkip: () -> Unit) {
 /** Lists folders with audio in them. Imports only what the user ticks. */
 @Composable
 fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Unit) {
-    val context = LocalContext.current
-    var permissionDenied by remember { mutableStateOf(false) }
-    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) vm.scan() else permissionDenied = true
-    }
-    LaunchedEffect(Unit) {
-        if (AudioPermission.granted(context)) vm.scan() else askPermission.launch(AudioPermission.name)
-    }
-
+    val permission = rememberAudioPermission(onGranted = vm::scan)
+    val scope = rememberCoroutineScope()
+    val hasChosenFolders by vm.hasChosenFolders.collectAsStateWithLifecycle()
+    var removedCount by remember { mutableIntStateOf(0) }
     val folders = vm.folders
     val skipShort by vm.skipShortClips.collectAsStateWithLifecycle()
     var chosen by remember(folders) {
@@ -108,25 +104,32 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
         topBar = {
             TopAppBar(
                 title = { Text("Choose folders") },
-                navigationIcon = {
-                    IconButton(onClick = onCancel) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
+                navigationIcon = { BackButton(onCancel) },
             )
         },
         bottomBar = {
-            if (!permissionDenied && !folders.isNullOrEmpty()) {
+            if (!permission.denied && !folders.isNullOrEmpty()) {
                 Surface(tonalElevation = 3.dp) {
                     Button(
-                        onClick = { vm.importFolders(chosen, onDone) },
+                        onClick = {
+                            scope.launch {
+                                removedCount = vm.countRemovedBy(chosen)
+                                if (removedCount == 0) vm.importFolders(chosen, onDone)
+                            }
+                        },
                         enabled = songCount > 0 && !vm.importing,
                         modifier = Modifier
                             .fillMaxWidth()
                             .navigationBarsPadding()
                             .padding(16.dp),
                     ) {
-                        Text(if (vm.importing) "Importing…" else "Import $songCount songs")
+                        Text(
+                            when {
+                                vm.importing -> "Importing…"
+                                hasChosenFolders -> "Use these folders, ${songCount(songCount)}"
+                                else -> "Import ${songCount(songCount)}"
+                            },
+                        )
                     }
                 }
             }
@@ -134,18 +137,7 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()) {
             when {
-                permissionDenied -> PermissionDenied(
-                    onRetry = {
-                        permissionDenied = false
-                        askPermission.launch(AudioPermission.name)
-                    },
-                    onOpenSettings = {
-                        context.startActivity(
-                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
-                                .setData(Uri.fromParts("package", context.packageName, null)),
-                        )
-                    },
-                )
+                permission.denied -> PermissionDenied(permission)
                 vm.scanning || folders == null -> Column(
                     Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -161,7 +153,11 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
                 else -> LazyColumn {
                     item {
                         Text(
-                            "Nothing has been added yet. Tick the folders you want, then import.",
+                            if (hasChosenFolders) {
+                                "Tick the folders to have in your library. Unticking one takes its songs out."
+                            } else {
+                                "Nothing has been added yet. Tick the folders you want, then import."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -193,10 +189,42 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
             }
         }
     }
+
+    if (removedCount > 0) {
+        ConfirmDialog(
+            title = "Take ${songCount(removedCount)} out of your library?",
+            text = "They're in folders you unticked, or are clips you've chosen to skip. They'll also leave " +
+                "your playlists, and their favourites and play counts will be lost. The files stay on your phone.",
+            confirm = "Take out",
+            onConfirm = { vm.importFolders(chosen, onDone) },
+            onDismiss = { removedCount = 0 },
+        )
+    }
+}
+
+/** Whether Earshot may read audio files, and a way to ask again. */
+class AudioPermissionState(val denied: Boolean, val ask: () -> Unit)
+
+/** Asks for access to audio when the screen opens. Calls [onGranted] once it's allowed. */
+@Composable
+fun rememberAudioPermission(onGranted: () -> Unit): AudioPermissionState {
+    val context = LocalContext.current
+    var denied by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) onGranted() else denied = true
+    }
+    LaunchedEffect(Unit) {
+        if (AudioPermission.granted(context)) onGranted() else launcher.launch(AudioPermission.name)
+    }
+    return AudioPermissionState(denied) {
+        denied = false
+        launcher.launch(AudioPermission.name)
+    }
 }
 
 @Composable
-private fun PermissionDenied(onRetry: () -> Unit, onOpenSettings: () -> Unit) {
+fun PermissionDenied(permission: AudioPermissionState) {
+    val context = LocalContext.current
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
@@ -206,7 +234,14 @@ private fun PermissionDenied(onRetry: () -> Unit, onOpenSettings: () -> Unit) {
             "It only reads audio files, and it can't send anything anywhere because it has no internet " +
                 "permission. You can also skip scanning and pick files by hand.",
         )
-        Button(onClick = onRetry) { Text("Ask again") }
-        OutlinedButton(onClick = onOpenSettings) { Text("Open app settings") }
+        Button(onClick = permission.ask) { Text("Ask again") }
+        OutlinedButton(
+            onClick = {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        .setData(Uri.fromParts("package", context.packageName, null)),
+                )
+            },
+        ) { Text("Open app settings") }
     }
 }

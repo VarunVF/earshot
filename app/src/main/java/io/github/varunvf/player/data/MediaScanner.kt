@@ -6,21 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 
-/** An audio file reported by Android's media index. */
-data class FoundAudio(
-    val mediaId: Long,
-    val uri: Uri,
-    val title: String,
-    val artist: String?,
-    val album: String?,
-    val durationMs: Long,
-    val folder: String,
-    val mimeType: String?,
-    val sizeBytes: Long,
-    val dateAddedSec: Long,
-)
-
-/** Reads every audio file Android knows about. Only runs when the user asks for a scan. */
+/** Reads every audio file Android knows about. It only lists them; nothing is added to the library here. */
 object MediaScanner {
     // Column names spelled out: they are stable, and this avoids API-level ambiguity
     // between MediaColumns and AudioColumns constants.
@@ -35,6 +21,9 @@ object MediaScanner {
     private const val NAME = "_display_name"
     private const val RELATIVE_PATH = "relative_path"
     private const val DATA = "_data"
+    private const val TRACK = "track"
+    private const val YEAR = "year"
+    private const val ALBUM_ARTIST = "album_artist"
 
     fun scan(context: Context): List<FoundAudio> {
         val modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
@@ -43,8 +32,12 @@ object MediaScanner {
         } else {
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         }
-        val pathColumn = if (modern) RELATIVE_PATH else DATA
-        val projection = arrayOf(ID, TITLE, ARTIST, ALBUM, DURATION, MIME, SIZE, ADDED, NAME, pathColumn)
+        val hasAlbumArtist = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+        val projection = buildList {
+            addAll(listOf(ID, TITLE, ARTIST, ALBUM, DURATION, MIME, SIZE, ADDED, NAME, DATA, TRACK, YEAR))
+            if (modern) add(RELATIVE_PATH)
+            if (hasAlbumArtist) add(ALBUM_ARTIST)
+        }.toTypedArray()
 
         val found = ArrayList<FoundAudio>()
         context.contentResolver.query(collection, projection, null, null, null)?.use { c ->
@@ -57,15 +50,23 @@ object MediaScanner {
             val iSize = c.getColumnIndexOrThrow(SIZE)
             val iAdded = c.getColumnIndexOrThrow(ADDED)
             val iName = c.getColumnIndexOrThrow(NAME)
-            val iPath = c.getColumnIndexOrThrow(pathColumn)
+            val iPath = c.getColumnIndexOrThrow(DATA)
+            val iTrack = c.getColumnIndexOrThrow(TRACK)
+            val iYear = c.getColumnIndexOrThrow(YEAR)
+            val iRelativePath = if (modern) c.getColumnIndexOrThrow(RELATIVE_PATH) else -1
+            val iAlbumArtist = if (hasAlbumArtist) c.getColumnIndexOrThrow(ALBUM_ARTIST) else -1
             while (c.moveToNext()) {
                 val id = c.getLong(iId)
-                val rawPath = c.getString(iPath)
-                val folder = if (modern) rawPath.orEmpty().trim('/') else FolderClassifier.folderFromAbsolutePath(rawPath)
+                val path = c.getString(iPath)
+                val folder = if (modern) {
+                    c.getString(iRelativePath).orEmpty().trim('/')
+                } else {
+                    FolderClassifier.folderFromAbsolutePath(path)
+                }
                 val fileName = c.getString(iName)
                 found += FoundAudio(
                     mediaId = id,
-                    uri = ContentUris.withAppendedId(collection, id),
+                    uri = ContentUris.withAppendedId(collection, id).toString(),
                     title = c.getString(iTitle)?.takeIf { it.isNotBlank() }
                         ?: fileName?.substringBeforeLast('.')
                         ?: "Unknown",
@@ -76,6 +77,10 @@ object MediaScanner {
                     mimeType = c.getString(iMime),
                     sizeBytes = c.getLong(iSize),
                     dateAddedSec = c.getLong(iAdded),
+                    path = path,
+                    trackNumber = c.getInt(iTrack).takeIf { it > 0 },
+                    albumArtist = if (hasAlbumArtist) c.getString(iAlbumArtist).cleanTag() else null,
+                    year = c.getInt(iYear).takeIf { it > 0 },
                 )
             }
         }

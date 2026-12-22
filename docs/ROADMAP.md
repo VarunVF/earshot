@@ -3,7 +3,7 @@
 | Phase | Theme | Contents |
 |---|---|---|
 | 1 | Play | Setup that asks before scanning, folder picker, song list, background and lock screen playback, battery-settings guide. **Done in the first version.** |
-| 2 | Organise | Playlists (M3U import and export), albums, artists and folders views, sorting, rescan detection that only offers new files for review. |
+| 2 | Organise | Playlists (M3U import and export), albums, artists and folders views, sorting, rescan detection that only offers new files for review. **Done.** |
 | 3 | Know your music | Track info screen, general and timestamped notes shown on the seek bar, embedded and .lrc lyrics, smart playlists, backup and restore to one file, embedded cover art. |
 | 4 | Practice and polish | Practice mode: named sections, A–B loop, a speed trainer that ramps up, key shift, count-in. Sleep timer, resume for long files, multiple queues, gapless and ReplayGain. |
 | 5 | Extras | Stage mode and setlists with foot-pedal control, home screen widget, equaliser, tag editing, listening stats, Android Auto browsing, F-Droid release. |
