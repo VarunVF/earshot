@@ -41,6 +41,8 @@ class QueueRepository(private val dao: QueueDao) {
         dao.get(id)?.let { dao.markUsed(id, System.currentTimeMillis()); load(it) }
     }
 
+    suspend fun hasSomethingToPlay(): Boolean = dao.lastUsed()?.let { dao.tracks(it.id).isNotEmpty() } ?: false
+
     private suspend fun load(queue: SavedQueue): LoadedQueue? {
         val tracks = dao.tracks(queue.id)
         if (tracks.isEmpty()) return null

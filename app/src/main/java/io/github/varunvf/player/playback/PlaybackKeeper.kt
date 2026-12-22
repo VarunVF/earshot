@@ -1,10 +1,12 @@
 package io.github.varunvf.player.playback
 
 import android.os.SystemClock
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.util.UnstableApi
 import io.github.varunvf.player.data.QueueRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -16,6 +18,7 @@ import kotlinx.coroutines.launch
  * Writes down what's happening while music plays: the queue and how far it has got, where long
  * songs stopped, and when a song has been heard for long enough to count as played.
  */
+@OptIn(UnstableApi::class)
 class PlaybackKeeper(
     private val player: Player,
     private val queues: QueueRepository,
