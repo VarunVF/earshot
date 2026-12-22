@@ -1,52 +1,88 @@
+<div align="center">
+
 # Earshot
 
-A free, offline music player for Android. It plays the music already on your phone, with no ads, accounts, feeds or internet access.
+**A free, offline music player for Android, with notes, lyrics and practice tools.**
+
+It plays the music already on your phone. No ads, no accounts, no internet access.
 
 [![CI](https://github.com/VarunVF/earshot/actions/workflows/ci.yml/badge.svg)](https://github.com/VarunVF/earshot/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/VarunVF/earshot)](https://github.com/VarunVF/earshot/releases/latest)
+[![Licence: GPL-3.0](https://img.shields.io/github/license/VarunVF/earshot)](LICENSE)
 
-## Offline you can check
+[**Download**](https://github.com/VarunVF/earshot/releases/latest) · [Features](#features) · [Install](#install) · [Build](#build)
 
-Earshot's manifest declares **no internet permission**, so Android itself stops the app from going online. Every build checks this twice: once on the merged manifest and once on the finished APK. A build that adds a network permission fails. You can confirm it on your phone under Settings › Apps › Earshot › Permissions.
+<img src="docs/images/screenshots.webp" alt="Four Earshot screens: the song library, a playing song with notes marked on the seek bar, practice mode with a loop at 75% speed, and stage mode with large lyrics" width="100%">
 
-## What works now (phases 1 and 2)
+</div>
 
-- Setup asks before scanning. You see the folders that contain audio, each with a file count, and choose which to import. Folders that look like voice notes, call recordings or ringtones start unticked, and clips under 30 seconds are skipped by default.
-- Add individual files from anywhere with the system file picker. Access is kept after reboots.
-- Rescans offer only files that are new, and remember what you leave out. Songs you move to another folder keep their playlists, favourites and play counts. Opening Earshot also looks for new files and tells you; you can turn that off in Settings.
-- Playlists you can reorder by dragging, with M3U import and export for moving them between players.
-- Songs, playlists, albums, artists and folders views, each with search, and sorting that's remembered.
-- A favourites filter.
-- Playback in the background and with the screen locked, with notification, lock screen, headset and Bluetooth controls. Playback pauses when headphones are unplugged.
-- Shuffle, repeat, seeking, play counts.
-- A battery-settings helper for phones that stop background apps (Xiaomi, Samsung, OnePlus, Huawei and others).
+## Features
 
-## Planned
+### Your library
 
-See the [plan and roadmap](docs/ROADMAP.md): timestamped notes on tracks, track info, lyrics, smart playlists, backup to a single file, practice mode for musicians (sections, a speed trainer, key shift, count-in), stage mode and setlists.
+- **Asks first.** Pick which folders count as music. Folders that look like voice notes, call recordings or ringtones start unticked.
+- **Browse** songs, albums, artists, folders and playlists, with search, sorting and favourites.
+- **Finds new music** and offers it to you. Songs you move to another folder keep their playlists, favourites and play counts.
+- **Playlists** you reorder by dragging, with M3U import and export.
+- **Smart playlists** that fill themselves from rules you set.
+- **Tag editing** for MP3, M4A, FLAC and Ogg Vorbis.
+- **Backup** and restore in a single file.
+
+### For playing along
+
+- **Practice mode.** Loop part of a song, slow it down, change its key, and get a count-in.
+- **Sections and speed trainer.** Save parts of a song by name, and let the speed go up as you repeat.
+- **Notes** on a song or on a moment in it, marked on the seek bar.
+- **Lyrics** from the song's file or an `.lrc` file, following along if they're timed.
+- **Stage mode.** A playlist becomes a setlist in large type that works with a foot pedal.
+
+### For listening
+
+- **Background playback** with notification, lock screen, headset and Bluetooth controls.
+- **Several queues** you can set aside and return to.
+- **Sleep timer**, and long files that carry on where they stopped.
+- **Equaliser and ReplayGain.**
+- **Home screen widget and Android Auto.**
+- **Listening stats** that stay on your phone.
+
+## Offline, and you can check
+
+Earshot has **no internet permission**, so Android itself stops it from going online. Every build checks this twice, on the merged manifest and on the finished APK, and fails if a network permission turns up. On your phone, look under Settings › Apps › Earshot › Permissions.
 
 ## Install
 
-Download the latest `earshot-x.y.z.apk` from [Releases](https://github.com/VarunVF/earshot/releases) and open it on your phone. You'll need to allow installing apps from your browser or file manager. To get updates automatically, add this repo to [Obtainium](https://github.com/ImranR98/Obtainium).
+Earshot needs Android 8.0 or newer.
+
+1. On your phone, download `earshot-x.y.z.apk` from the [latest release](https://github.com/VarunVF/earshot/releases/latest).
+2. Open it. The first time, Android asks you to allow installs from your browser or file manager.
+
+To get updates, add this repo to [Obtainium](https://github.com/ImranR98/Obtainium). Each release also has a `SHA256SUMS.txt` to check your download against.
+
+> [!NOTE]
+> Earshot is new. The features added since 0.2.0 pass automated tests but haven't been tried on a phone or in a car yet. Try tag editing on a copy of a song first, and please [report anything that goes wrong](https://github.com/VarunVF/earshot/issues).
+
+## What's next
+
+- Testing the newer features on phones, and Android Auto in a car
+- A release on F-Droid
 
 ## Build
 
-Needs JDK 17 and the Android SDK (Android Studio installs both).
+You need JDK 17 and the Android SDK. Android Studio installs both.
 
 ```bash
 ./gradlew assembleDebug
 ```
 
-The APK lands in `app/build/outputs/apk/debug/`. Debug builds install as a separate app ("io.github.varunvf.player.debug"), so they can sit next to a release build.
+The APK lands in `app/build/outputs/apk/debug/`. It installs as a separate app, so it can sit next to a release build.
 
-Other useful tasks:
+Before opening a pull request, run the checks that CI runs:
 
 ```bash
-./gradlew testDebugUnitTest lintDebug checkReleaseNoNetworkPermissions
+./gradlew lintDebug testDebugUnitTest checkReleaseNoNetworkPermissions
 ```
 
-## CI/CD
-
-GitHub Actions lints, tests and builds every pull request and every push to `main`, and turns version tags into signed releases. Each release comes with a `SHA256SUMS.txt` to check your download against.
+If you change the database, raise its version number and add a migration, so updates keep people's notes and playlists. The build saves each version's schema in `app/schemas`; commit those files too.
 
 ## Licence
 
