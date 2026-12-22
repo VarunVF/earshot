@@ -5,47 +5,45 @@ Earshot uses two GitHub Actions workflows.
 | Workflow | Runs on | What it does | Setup needed |
 |---|---|---|---|
 | [CI](../.github/workflows/ci.yml) | Every push to `main` and every pull request | Lint, unit tests, debug APK, and a check that the app has no network permissions. The debug APK is attached to each run. | None. It already runs. |
-| [Release](../.github/workflows/release.yml) | Pushing a tag like `v0.1.0` | Builds a signed release APK, checks its signature and permissions, and publishes a GitHub Release with the APK and its SHA-256 checksum. | A signing key, stored as four repo secrets (steps 1–3 below). |
+| [Release](../.github/workflows/release.yml) | **Run workflow** on GitHub, or pushing a tag like `v0.1.0` | Builds a signed release APK, checks its signature and permissions, and publishes a GitHub Release with the APK and its SHA-256 checksum. | A signing key stored as four repo secrets: one script, step 1 below. |
 
 Dependabot ([config](../.github/dependabot.yml)) opens weekly pull requests to update libraries and Actions. CI tests each one.
 
-## 1. Create a signing key (once, ever)
+## 1. Set up signing (once, ever)
 
-Android only installs an update if it's signed with the same key as the version already installed. **If you lose this key, phones with Earshot installed can't update; users would have to uninstall and lose their data.** Keep it safe and back it up, for example in a password manager and on an offline drive.
+Android only installs an update if it's signed with the same key as the copy already installed. **If you lose the key or its password, installed copies of Earshot can never be updated**; people would have to uninstall and lose their data.
 
-You need `keytool`, which comes with any JDK. Run this **outside the repo folder**, so the key is never committed:
+From your copy of the repo, run:
 
 ```bash
-mkdir -p ~/earshot-signing && cd ~/earshot-signing
+scripts/setup-release-signing.sh
+```
+
+It asks you to choose a password (save it in your password manager first), then:
+
+- creates the key at `~/earshot-signing/earshot-release.jks`, outside the repo so it's never committed
+- stores the four secrets the Release workflow needs in the repo: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_PASSWORD`, `KEY_ALIAS`
+- prints the certificate's SHA-256 fingerprint, which is public and lets anyone check a release came from you
+
+The password is never written to disk, shown, or saved in shell history. Running the script again reuses the existing key rather than replacing it.
+
+**Then back up two things:** the `.jks` file (as a password-manager attachment, or on a USB drive) and the password. Those are the only copies; GitHub secrets can't be read back.
+
+To use a key you already have instead (for example, one from another app), pass its path. The script asks for its alias and password:
+
+```bash
+scripts/setup-release-signing.sh ~/path/to/existing.jks
+```
+
+<details>
+<summary>Doing it by hand instead</summary>
+
+```bash
+keytool -genkeypair -keystore earshot-release.jks -storetype PKCS12 -alias earshot -keyalg RSA -keysize 4096 -validity 10000
 ```
 
 ```bash
-keytool -genkeypair -v -keystore earshot-release.jks -alias earshot -keyalg RSA -keysize 4096 -validity 10000
-```
-
-It asks for:
-
-- **A keystore password.** Pick a strong one and save it in your password manager. Modern keytool uses the same password for the key itself, so you'll use this one password for both secrets below.
-- **Your name, organisation and so on.** These show up in the certificate. You can enter just your name or leave fields blank.
-
-Write down the alias: `earshot`.
-
-## 2. Turn the key into text for GitHub
-
-GitHub secrets hold text, so encode the key file as base64:
-
-```bash
-base64 -w0 earshot-release.jks > earshot-release.jks.b64
-```
-
-On macOS, use `base64 -i earshot-release.jks -o earshot-release.jks.b64` instead.
-
-## 3. Add four secrets to the repo
-
-The quickest way is the GitHub CLI, run from inside the `~/earshot-signing` folder. Each `gh secret set` without a file prompts you to paste the value, which keeps it out of your shell history.
-
-```bash
-gh secret set KEYSTORE_BASE64 --repo VarunVF/earshot < earshot-release.jks.b64
+base64 -w0 earshot-release.jks | gh secret set KEYSTORE_BASE64 --repo VarunVF/earshot
 ```
 
 ```bash
@@ -53,46 +51,31 @@ gh secret set KEYSTORE_PASSWORD --repo VarunVF/earshot
 ```
 
 ```bash
-gh secret set KEY_ALIAS --repo VarunVF/earshot --body earshot
-```
-
-```bash
 gh secret set KEY_PASSWORD --repo VarunVF/earshot
 ```
 
-For `KEY_PASSWORD`, enter the same password as `KEYSTORE_PASSWORD`.
-
-To use the website instead: open the repo › Settings › Secrets and variables › Actions › New repository secret, and add the same four names and values. For `KEYSTORE_BASE64`, paste the whole contents of `earshot-release.jks.b64`.
-
-Then delete the text copy, keeping the `.jks` file and its backups:
-
 ```bash
-rm earshot-release.jks.b64
+gh secret set KEY_ALIAS --repo VarunVF/earshot --body earshot
 ```
 
-Check all four are there (values are never shown):
+The two password secrets take the same password. On the website, the same four secrets go under repo › Settings › Secrets and variables › Actions.
+</details>
+
+## 2. Make a release
+
+Either way takes about 5 minutes, after which `earshot-x.y.z.apk` appears on the **Releases** page.
+
+**From GitHub (works on your phone):** repo › **Actions** › **Release** › **Run workflow**, type a version such as `0.2.0`, and run it. The workflow creates the `v0.2.0` tag itself.
+
+**From the command line:**
 
 ```bash
-gh secret list --repo VarunVF/earshot
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
-## 4. Make a release
+Versions must look like `1.2.3`, and each release must be higher than the last. The workflow turns the version into Android's version code (1.2.3 becomes 10203), and Android refuses to update to a lower code.
 
-From your local copy of the repo, on an up-to-date `main`:
-
-```bash
-git tag v0.1.0
-```
-
-```bash
-git push origin v0.1.0
-```
-
-Watch it under the repo's **Actions** tab. It takes about 5 minutes. When it's done, the APK is on the **Releases** page as `earshot-0.1.0.apk`.
-
-Version tags must look like `v1.2.3`. The workflow turns that into Android's version code (1.2.3 becomes 10203), so every new tag must be a higher version than the last.
-
-## 5. Install on your phone
+## 3. Install on your phone
 
 1. Open the Releases page on your phone and download `earshot-x.y.z.apk`.
 2. Open it. Android asks you to allow installs from your browser or file manager the first time.
@@ -108,9 +91,9 @@ So nothing lands on `main` without passing CI: repo › Settings › Branches �
 
 | Problem | Fix |
 |---|---|
-| Release fails with "KEYSTORE_BASE64 secret is missing" | Step 3 wasn't done, or the secret name is misspelled. Names are case-sensitive. |
-| Release fails with "No signed APK was produced" or "keystore password was incorrect" | A password or the alias is wrong. Set the secrets again. The alias is `earshot` unless you chose another. |
-| "Tag must look like v1.2.3" | Delete the tag (`git push --delete origin v0.1` and `git tag -d v0.1`) and push a correctly named one. |
+| Release fails with "KEYSTORE_BASE64 secret is missing" | Step 1 wasn't done. Run `scripts/setup-release-signing.sh`. |
+| Release fails with "No signed APK was produced" or "keystore password was incorrect" | A secret is wrong. Run the setup script again; it reuses your key and rewrites the secrets. |
+| "Version must look like 1.2.3" | Run it again with a correct version. For a mistyped tag, delete it (`git push --delete origin v0.1` and `git tag -d v0.1`) first. |
 | Phone says "App not installed" when updating | The installed copy was signed with a different key, for example a debug build. Uninstall it first. Debug builds install separately as "io.github.varunvf.player.debug", so they don't clash. |
 | CI fails at "no network permissions" | A library added a network permission. Remove it in `app/src/main/AndroidManifest.xml` with `tools:node="remove"`, or drop the library. |
 
