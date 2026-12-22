@@ -113,3 +113,83 @@ data class SmartPlaylist(
     val rules: String,
     val createdAt: Long,
 )
+
+/** A named part of a song, such as the bridge, to practise on its own. */
+@Entity(
+    tableName = "sections",
+    foreignKeys = [ForeignKey(Track::class, ["id"], ["trackId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["trackId"])],
+)
+data class Section(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val trackId: Long,
+    val name: String,
+    val startMs: Long,
+    val endMs: Long,
+)
+
+/** How the user last practised a song. */
+@Entity(
+    tableName = "practice",
+    foreignKeys = [ForeignKey(Track::class, ["id"], ["trackId"], onDelete = ForeignKey.CASCADE)],
+)
+data class Practice(
+    @PrimaryKey val trackId: Long,
+    /** Percent of the song's own speed. */
+    val speed: Int = 100,
+    val semitones: Int = 0,
+    /** The part that repeats. A missing end means the start or end of the song. */
+    val loopStartMs: Long? = null,
+    val loopEndMs: Long? = null,
+    /** Clicks before each repeat. 0 for none. */
+    val countInBeats: Int = 0,
+    /** The song's tempo at full speed, for the count-in. */
+    val bpm: Int = 100,
+    /** Whether to speed up from [speed] to [trainerTarget] as the loop repeats. */
+    val trainer: Boolean = false,
+    val trainerTarget: Int = 100,
+    val trainerStep: Int = 5,
+    val trainerRepeats: Int = 2,
+) {
+    /** The speed for a repeat of the loop, after [repeatsDone] have finished. */
+    fun speedAfter(repeatsDone: Int): Int =
+        if (!trainer || trainerTarget <= speed) speed
+        else (speed + trainerStep * (repeatsDone / trainerRepeats.coerceAtLeast(1))).coerceAtMost(trainerTarget)
+}
+
+/** How far into a long song or recording the user got. */
+@Entity(
+    tableName = "resume_points",
+    foreignKeys = [ForeignKey(Track::class, ["id"], ["trackId"], onDelete = ForeignKey.CASCADE)],
+)
+data class ResumePoint(
+    @PrimaryKey val trackId: Long,
+    val positionMs: Long,
+)
+
+/** A list of songs being played, and how far it has got. The one used last is the one that's playing. */
+@Entity(tableName = "queues")
+data class SavedQueue(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val currentIndex: Int = 0,
+    val positionMs: Long = 0,
+    val shuffle: Boolean = false,
+    val repeatMode: Int = 0,
+    val lastUsedAt: Long,
+)
+
+@Entity(
+    tableName = "queue_entries",
+    foreignKeys = [
+        ForeignKey(SavedQueue::class, ["id"], ["queueId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(Track::class, ["id"], ["trackId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index(value = ["queueId", "position"]), Index(value = ["trackId"])],
+)
+data class QueueEntry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val queueId: Long,
+    val trackId: Long,
+    val position: Int,
+)

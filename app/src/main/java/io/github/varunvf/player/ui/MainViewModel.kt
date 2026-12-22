@@ -22,12 +22,15 @@ import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.PlaylistRepository
 import io.github.varunvf.player.data.PlaylistSummary
 import io.github.varunvf.player.data.PlaylistTrack
+import io.github.varunvf.player.data.QueueSummary
 import io.github.varunvf.player.data.ScanReview
+import io.github.varunvf.player.data.Section
 import io.github.varunvf.player.data.SmartRules
 import io.github.varunvf.player.data.SongSort
 import io.github.varunvf.player.data.SortOrder
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.TrackGroup
+import io.github.varunvf.player.playback.GainMode
 import io.github.varunvf.player.playback.PlayerConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -47,7 +50,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val playlistStore = earshot.playlists
     private val settings = earshot.settings
 
-    val player = PlayerConnection(app)
+    val practice = earshot.practice
+    val sleepTimer = earshot.sleepTimer
+    val player = PlayerConnection(app, earshot.queues, practice, viewModelScope)
 
     val tracks: StateFlow<List<Track>> =
         library.allTracks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -367,6 +372,41 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 .onFailure { message = (it as? NotABackupException)?.message ?: "Couldn't read that file" }
         }
+    }
+
+    val queues: StateFlow<List<QueueSummary>> =
+        earshot.queues.all.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun enqueue(tracks: List<Track>, next: Boolean) {
+        player.enqueue(tracks, next)
+        val what = tracks.singleOrNull()?.title ?: songCount(tracks.size)
+        message = if (next) "$what plays next" else "Added $what to the queue"
+    }
+
+    fun deleteQueue(id: Long) {
+        viewModelScope.launch { earshot.queues.delete(id) }
+    }
+
+    fun sectionsFor(trackId: Long): Flow<List<Section>> = earshot.database.practiceDao().observeSections(trackId)
+
+    fun saveSection(section: Section) {
+        viewModelScope.launch { earshot.database.practiceDao().saveSection(section) }
+    }
+
+    fun deleteSection(section: Section) {
+        viewModelScope.launch { earshot.database.practiceDao().deleteSection(section.id) }
+    }
+
+    val gainMode: StateFlow<GainMode> = settings.gainMode.stateIn(viewModelScope, SharingStarted.Eagerly, GainMode.Off)
+    val resumeFromMinutes: StateFlow<Int> =
+        settings.resumeFromMinutes.stateIn(viewModelScope, SharingStarted.Eagerly, 20)
+
+    fun setGainMode(mode: GainMode) {
+        viewModelScope.launch { settings.setGainMode(mode) }
+    }
+
+    fun setResumeFromMinutes(minutes: Int) {
+        viewModelScope.launch { settings.setResumeFromMinutes(minutes) }
     }
 
     fun setSongSort(order: SortOrder<SongSort>) {

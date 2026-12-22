@@ -14,11 +14,11 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.google.common.util.concurrent.SettableFuture
 import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.MainActivity
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
@@ -28,12 +28,16 @@ import kotlinx.coroutines.launch
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
+    private val app get() = application as EarshotApp
     private var session: MediaSession? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private lateinit var player: ExoPlayer
+    private lateinit var loudness: Loudness
+    private lateinit var keeper: PlaybackKeeper
+    private val scope = MainScope()
 
     override fun onCreate() {
         super.onCreate()
-        val player = ExoPlayer.Builder(this)
+        player = ExoPlayer.Builder(this)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -45,14 +49,31 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_LOCAL) // Keep the CPU awake while the screen is off.
             .build()
 
-        val trackDao = (application as EarshotApp).database.trackDao()
+        val trackDao = app.database.trackDao()
+        loudness = Loudness(player)
+        keeper = PlaybackKeeper(
+            player,
+            app.queues,
+            scope,
+            onPlayed = { trackDao.markPlayed(it, System.currentTimeMillis()) },
+            onTick = ::checkSleepTimer,
+        )
         player.addListener(SkipUnplayable(player))
-        player.addListener(object : Player.Listener {
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                val id = mediaItem?.mediaId?.toLongOrNull() ?: return
-                scope.launch { trackDao.markPlayed(id, System.currentTimeMillis()) }
+        player.addListener(loudness)
+        player.addListener(keeper)
+        player.addListener(SleepAtEndOfSong()) // Before practice mode, which would start the song again.
+        app.practice.attach(player)
+
+        scope.launch { app.settings.gainMode.collect { loudness.mode = it } }
+        scope.launch {
+            app.settings.resumeFromMinutes.collect { keeper.resumeFromMs = if (it > 0) it * 60_000L else null }
+        }
+        scope.launch {
+            app.sleepTimer.state.collect { state ->
+                loudness.fade = app.sleepTimer.fade()
+                app.practice.stopAfterSong = state == SleepState.EndOfSong
             }
-        })
+        }
 
         val openApp = PendingIntent.getActivity(
             this,
@@ -62,7 +83,7 @@ class PlaybackService : MediaSessionService() {
         )
         session = MediaSession.Builder(this, player)
             .setSessionActivity(openApp)
-            .setCallback(ResolveUris())
+            .setCallback(Callback(app, scope))
             .build()
     }
 
@@ -70,20 +91,45 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Swiping the app away keeps music going; stop only if nothing is playing.
-        val player = session?.player
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
-            stopSelf()
-        }
+        if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
     }
 
     override fun onDestroy() {
-        session?.run {
-            player.release()
-            release()
-        }
+        app.practice.detach()
+        keeper.save()
+        loudness.release()
+        session?.release()
         session = null
+        player.release()
         scope.cancel()
         super.onDestroy()
+    }
+
+    private fun checkSleepTimer() {
+        val left = app.sleepTimer.remainingMs() ?: return
+        if (left == 0L) {
+            app.practice.cancelCountIn()
+            player.pause()
+            app.sleepTimer.cancel() // Also brings the volume back for next time.
+        } else {
+            loudness.fade = app.sleepTimer.fade()
+        }
+    }
+
+    private inner class SleepAtEndOfSong : Player.Listener {
+        /** Turns the "end of this song" timer off once it has done its job. */
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+                if (app.sleepTimer.state.value != SleepState.EndOfSong) return
+                app.practice.stop()
+                app.sleepTimer.cancel()
+            }
+        }
+
+        /** A timer that ran out while the music was paused shouldn't stop it now. */
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying && app.sleepTimer.remainingMs() == 0L) app.sleepTimer.cancel()
+        }
     }
 
     /** Moves on when a file can't be played, unless nothing in the queue seems to work. */
@@ -103,8 +149,8 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    /** Media items from the UI carry their file address in requestMetadata; give it to the player. */
-    private class ResolveUris : MediaSession.Callback {
+    private class Callback(private val app: EarshotApp, private val scope: CoroutineScope) : MediaSession.Callback {
+        /** Media items from the UI carry their file address in requestMetadata; give it to the player. */
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -115,6 +161,30 @@ class PlaybackService : MediaSessionService() {
                 if (uri == null) item else item.buildUpon().setUri(uri).build()
             }.toMutableList()
             return Futures.immediateFuture(resolved)
+        }
+
+        /** Play pressed on a headset or in the notification area after Earshot was closed. */
+        override fun onPlaybackResumption(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            isForPlayback: Boolean,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val future = SettableFuture.create<MediaSession.MediaItemsWithStartPosition>()
+            scope.launch {
+                val saved = runCatching { app.queues.loadLastUsed() }.getOrNull()
+                if (saved == null) {
+                    future.setException(UnsupportedOperationException("Nothing to carry on with"))
+                } else {
+                    future.set(
+                        MediaSession.MediaItemsWithStartPosition(
+                            saved.tracks.map { it.toMediaItem() },
+                            saved.queue.currentIndex,
+                            saved.queue.positionMs,
+                        ),
+                    )
+                }
+            }
+            return future
         }
     }
 }

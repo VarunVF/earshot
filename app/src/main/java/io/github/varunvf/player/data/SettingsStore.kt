@@ -4,9 +4,11 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.varunvf.player.playback.GainMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -27,6 +29,8 @@ class SettingsStore(private val context: Context) {
     private val checkOnOpenKey = booleanPreferencesKey("check_for_new_on_open")
     private val dismissedUntilKey = longPreferencesKey("new_files_dismissed_until")
     private val detailsFilledKey = booleanPreferencesKey("track_details_v2_filled")
+    private val gainModeKey = stringPreferencesKey("replay_gain")
+    private val resumeMinutesKey = intPreferencesKey("resume_from_minutes")
     private val songSortKey = stringPreferencesKey("sort_songs")
     private fun groupSortKey(kind: GroupKind) = stringPreferencesKey("sort_${kind.name.lowercase()}")
 
@@ -41,6 +45,13 @@ class SettingsStore(private val context: Context) {
 
     fun groupSort(kind: GroupKind): Flow<SortOrder<GroupSort>> =
         context.dataStore.data.map { SortOrder.parse<GroupSort>(it[groupSortKey(kind)]) ?: SortOrder(GroupSort.Name) }
+
+    val gainMode: Flow<GainMode> = context.dataStore.data.map { prefs ->
+        GainMode.entries.firstOrNull { it.name == prefs[gainModeKey] } ?: GainMode.Off
+    }
+
+    /** Songs at least this many minutes long carry on where they stopped. 0 turns that off. */
+    val resumeFromMinutes: Flow<Int> = context.dataStore.data.map { it[resumeMinutesKey] ?: 20 }
 
     /** Files added to the phone up to this time (in seconds) were offered and dismissed. */
     suspend fun newFilesDismissedUntil(): Long = context.dataStore.data.first()[dismissedUntilKey] ?: 0L
@@ -58,6 +69,14 @@ class SettingsStore(private val context: Context) {
 
     suspend fun setCheckOnOpen(check: Boolean) {
         context.dataStore.edit { it[checkOnOpenKey] = check }
+    }
+
+    suspend fun setGainMode(mode: GainMode) {
+        context.dataStore.edit { it[gainModeKey] = mode.name }
+    }
+
+    suspend fun setResumeFromMinutes(minutes: Int) {
+        context.dataStore.edit { it[resumeMinutesKey] = minutes }
     }
 
     suspend fun dismissNewFilesUntil(seconds: Long) {
@@ -89,11 +108,13 @@ class SettingsStore(private val context: Context) {
     suspend fun import(json: JSONObject) {
         context.dataStore.edit { prefs ->
             for (key in switches) if (json.has(key.name)) prefs[key] = json.optBoolean(key.name)
+            for (key in numbers) if (json.has(key.name)) prefs[key] = json.optInt(key.name)
             for (key in choices) if (json.has(key.name)) prefs[key] = json.optString(key.name)
         }
     }
 
     private val notBackedUp: Set<Preferences.Key<*>> = setOf(setupDoneKey, dismissedUntilKey, detailsFilledKey)
     private val switches = listOf(skipShortKey, checkOnOpenKey)
-    private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey
+    private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey
+    private val numbers = listOf(resumeMinutesKey)
 }

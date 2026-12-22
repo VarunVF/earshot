@@ -3,20 +3,21 @@ package io.github.varunvf.player.playback
 import android.content.ComponentName
 import android.content.Context
 import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import io.github.varunvf.player.data.LoadedQueue
+import io.github.varunvf.player.data.QueueRepository
 import io.github.varunvf.player.data.Track
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 data class PlayerUiState(
     val mediaId: String? = null,
@@ -26,12 +27,24 @@ data class PlayerUiState(
     val durationMs: Long = 0,
     val shuffle: Boolean = false,
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
+    /** Where the song is in [PlayerConnection.queue]. */
+    val index: Int = 0,
 )
 
 /** The UI's handle on the playback service. */
-class PlayerConnection(context: Context) {
+class PlayerConnection(
+    context: Context,
+    private val queues: QueueRepository,
+    private val practice: PracticeController,
+    private val scope: CoroutineScope,
+) {
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
+
+    private val _queue = MutableStateFlow<List<Long>>(emptyList())
+
+    /** The ids of the songs in the player, in their own order even when shuffle is on. */
+    val queue: StateFlow<List<Long>> = _queue.asStateFlow()
 
     private val _failures = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
@@ -40,7 +53,10 @@ class PlayerConnection(context: Context) {
 
     private var controller: MediaController? = null
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = publish()
+        override fun onEvents(player: Player, events: Player.Events) {
+            publish()
+            if (events.contains(Player.EVENT_TIMELINE_CHANGED)) publishQueue()
+        }
 
         override fun onPlayerError(error: PlaybackException) {
             controller?.mediaMetadata?.title?.let { _failures.tryEmit(it.toString()) }
@@ -57,6 +73,8 @@ class PlayerConnection(context: Context) {
                 controller = runCatching { future.get() }.getOrNull()?.also {
                     it.addListener(listener)
                     publish()
+                    publishQueue()
+                    if (it.mediaItemCount == 0) restoreLastQueue()
                 }
             },
             ContextCompat.getMainExecutor(context),
@@ -73,27 +91,109 @@ class PlayerConnection(context: Context) {
             durationMs = c.duration.coerceAtLeast(0),
             shuffle = c.shuffleModeEnabled,
             repeatMode = c.repeatMode,
+            index = c.currentMediaItemIndex,
         )
+    }
+
+    private fun publishQueue() {
+        val c = controller ?: return
+        _queue.value = (0 until c.mediaItemCount).mapNotNull { c.getMediaItemAt(it).mediaId.toLongOrNull() }
+    }
+
+    /** Puts back what was playing when Earshot was last open, without starting it. */
+    private fun restoreLastQueue() {
+        scope.launch {
+            val saved = queues.loadLastUsed() ?: return@launch
+            if (controller?.mediaItemCount == 0) load(saved)
+        }
+    }
+
+    private fun load(saved: LoadedQueue) {
+        val c = controller ?: return
+        c.shuffleModeEnabled = saved.queue.shuffle
+        c.repeatMode = saved.queue.repeatMode
+        c.setMediaItems(saved.tracks.map { it.toMediaItem() }, saved.queue.currentIndex, saved.queue.positionMs)
+        c.prepare()
     }
 
     fun position(): Long = controller?.currentPosition ?: 0L
 
-    fun playTracks(tracks: List<Track>, startIndex: Int, positionMs: Long = 0) {
+    /**
+     * Plays [tracks] in place of what's in the current queue. [name] says where they come from.
+     * With [asNew], the current queue is kept to go back to.
+     */
+    fun playTracks(
+        tracks: List<Track>,
+        startIndex: Int,
+        name: String,
+        positionMs: Long = 0,
+        asNew: Boolean = false,
+        shuffle: Boolean = false,
+    ) {
         val c = controller ?: return
-        c.setMediaItems(tracks.map { it.toMediaItem() }, startIndex, positionMs)
+        if (tracks.isEmpty()) return
+        scope.launch {
+            queues.start(name, asNew)
+            if (shuffle) c.shuffleModeEnabled = true
+            c.setMediaItems(tracks.map { it.toMediaItem() }, startIndex, positionMs)
+            c.prepare()
+            c.play()
+        }
+    }
+
+    fun shuffleTracks(tracks: List<Track>, name: String) {
+        if (tracks.isNotEmpty()) playTracks(tracks, tracks.indices.random(), name, shuffle = true)
+    }
+
+    fun switchQueue(id: Long) {
+        val c = controller ?: return
+        scope.launch {
+            val wasPlaying = c.isPlaying
+            // Note where this queue is before another one takes over.
+            val leaving = queues.activeId
+            if (leaving == id) return@launch
+            if (leaving != null && c.mediaItemCount > 0) {
+                queues.savePlace(leaving, c.currentMediaItemIndex, c.currentPosition, c.shuffleModeEnabled, c.repeatMode)
+            }
+            c.pause()
+            load(queues.switchTo(id) ?: return@launch)
+            if (wasPlaying) c.play()
+        }
+    }
+
+    /** Adds songs after the current one, or at the end. Starts them if nothing is loaded. */
+    fun enqueue(tracks: List<Track>, next: Boolean) {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) {
+            playTracks(tracks, 0, QUEUE_NAME)
+            return
+        }
+        val items = tracks.map { it.toMediaItem() }
+        if (next) c.addMediaItems(c.currentMediaItemIndex + 1, items) else c.addMediaItems(items)
+    }
+
+    fun moveInQueue(from: Int, to: Int) { controller?.moveMediaItem(from, to) }
+
+    fun removeFromQueue(index: Int) { controller?.removeMediaItem(index) }
+
+    fun skipTo(index: Int) {
+        val c = controller ?: return
+        c.seekTo(index, 0)
         c.prepare()
         c.play()
     }
 
-    fun shuffleTracks(tracks: List<Track>) {
-        if (tracks.isEmpty()) return
-        controller?.shuffleModeEnabled = true
-        playTracks(tracks, tracks.indices.random())
-    }
-
     fun togglePlay() {
         val c = controller ?: return
-        if (c.isPlaying) c.pause() else c.play()
+        when {
+            practice.state.value?.countingIn == true -> practice.cancelCountIn()
+            c.isPlaying -> c.pause()
+            practice.state.value != null -> practice.play()
+            else -> {
+                if (c.playbackState == Player.STATE_IDLE) c.prepare() // After a file that couldn't be played.
+                c.play()
+            }
+        }
     }
 
     fun next() { controller?.seekToNext() }
@@ -115,18 +215,7 @@ class PlayerConnection(context: Context) {
         MediaController.releaseFuture(future)
     }
 
-    private fun Track.toMediaItem(): MediaItem = MediaItem.Builder()
-        .setMediaId(id.toString())
-        .setUri(uri)
-        .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri.toUri()).build())
-        .setMediaMetadata(
-            MediaMetadata.Builder()
-                .setTitle(title)
-                .setArtist(artist)
-                .setAlbumTitle(album)
-                .setIsPlayable(true)
-                .setIsBrowsable(false)
-                .build(),
-        )
-        .build()
+    companion object {
+        const val QUEUE_NAME = "Queue"
+    }
 }

@@ -15,20 +15,29 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.BuildConfig
+import io.github.varunvf.player.playback.GainMode
 import java.time.LocalDate
 import java.util.Locale
 
@@ -42,6 +51,8 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit, on
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.addFiles(uris)
     }
+    val gainMode by vm.gainMode.collectAsStateWithLifecycle()
+    val resumeFrom by vm.resumeFromMinutes.collectAsStateWithLifecycle()
     val pickLyrics = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
         if (tree != null) vm.addLyricsFolder(tree)
     }
@@ -91,6 +102,24 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit, on
                 trailingContent = { Switch(checked = skipShort, onCheckedChange = null) },
             ) { Text("Skip clips under 30 seconds") }
 
+            Section("Playback")
+            SettingChoice(
+                title = "Even out loudness",
+                about = "Uses ReplayGain tags. Songs without them play as they are",
+                current = gainMode,
+                options = GainMode.entries,
+                label = GainMode::label,
+                onPick = vm::setGainMode,
+            )
+            SettingChoice(
+                title = "Carry on long songs where they stopped",
+                about = "For mixes, live sets and audiobooks",
+                current = resumeFrom,
+                options = listOf(0, 10, 20, 30, 60),
+                label = { if (it == 0) "Off" else "$it minutes or longer" },
+                onPick = vm::setResumeFromMinutes,
+            )
+
             Section("Lyrics")
             ListItem(
                 onClick = { pickLyrics.launch(null) },
@@ -135,6 +164,42 @@ fun rememberRestore(vm: MainViewModel): () -> Unit {
         if (uri != null) vm.restore(uri)
     }
     return { pick.launch(arrayOf("*/*")) }
+}
+
+/** A setting with a few choices, picked from a dialog. */
+@Composable
+fun <T> SettingChoice(
+    title: String,
+    about: String?,
+    current: T,
+    options: List<T>,
+    label: (T) -> String,
+    onPick: (T) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    ListItem(
+        onClick = { open = true },
+        supportingContent = { Text(listOfNotNull(label(current), about).joinToString(". ")) },
+    ) { Text(title) }
+    if (open) {
+        AlertDialog(
+            onDismissRequest = { open = false },
+            title = { Text(title) },
+            text = {
+                Column {
+                    for (option in options) {
+                        ListItem(
+                            selected = option == current,
+                            onClick = { open = false; onPick(option) },
+                            leadingContent = { RadioButton(selected = option == current, onClick = null) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        ) { Text(label(option)) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
+        )
+    }
 }
 
 @Composable

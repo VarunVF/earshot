@@ -1,0 +1,245 @@
+package io.github.varunvf.player.playback
+
+import android.content.Context
+import android.net.Uri
+import android.os.Looper
+import androidx.annotation.OptIn
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.test.utils.CapturingAudioSink
+import androidx.media3.test.utils.FakeClock
+import androidx.media3.test.utils.robolectric.CapturingRenderersFactory
+import androidx.media3.test.utils.robolectric.RobolectricUtil.runMainLooperUntil
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.varunvf.player.data.AppDatabase
+import io.github.varunvf.player.data.QueueRepository
+import io.github.varunvf.player.data.Track
+import io.github.varunvf.player.data.track
+import java.io.DataOutputStream
+import java.io.File
+import java.time.Duration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
+
+/** Runs the real player on real (silent) files, without a phone's speaker at the end of it. */
+@OptIn(UnstableApi::class)
+@RunWith(AndroidJUnit4::class)
+class PlaybackTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+    private val scope = MainScope()
+    private val clock = FakeClock(/* isAutoAdvancing = */ true)
+    private val player: ExoPlayer =
+        ExoPlayer.Builder(context, CapturingRenderersFactory(context, clock, CapturingAudioSink.create())).setClock(clock).build()
+    private val clicks = ArrayList<Pair<Int, Long>>()
+    private val practice = PracticeController(
+        db.practiceDao(),
+        scope,
+        object : Clicker {
+            override fun play(beats: Int, beatMs: Long) { clicks += beats to beatMs }
+            override fun stop() = Unit
+        },
+    )
+    private val queues = QueueRepository(db.queueDao())
+    private val keeper = PlaybackKeeper(player, queues, scope, onPlayed = {})
+    private val songs = listOf(song(1, 10), song(2, 100), song(3, 10))
+
+    @After
+    fun close() {
+        practice.detach()
+        scope.cancel()
+        player.release()
+        db.close()
+    }
+
+    /** A silent WAV file and the library's entry for it. */
+    private fun song(id: Long, seconds: Int): Track {
+        val file = File(context.cacheDir, "$id.wav")
+        val rate = 8000
+        val size = seconds * rate * 2
+        DataOutputStream(file.outputStream().buffered()).use { out ->
+            fun int(v: Int) = out.writeInt(Integer.reverseBytes(v))
+            fun short(v: Int) = out.writeShort(java.lang.Short.reverseBytes(v.toShort()).toInt())
+            out.writeBytes("RIFF"); int(36 + size); out.writeBytes("WAVEfmt "); int(16)
+            short(1); short(1); int(rate); int(rate * 2); short(2); short(16)
+            out.writeBytes("data"); int(size)
+            out.write(ByteArray(size))
+        }
+        return track(id, uri = Uri.fromFile(file).toString(), durationMs = seconds * 1000L)
+    }
+
+    private fun load(vararg tracks: Track, index: Int = 0, positionMs: Long = 0) {
+        read { db.trackDao().insertAll(tracks.toList()) }
+        player.setMediaItems(tracks.map { it.toMediaItem() }, index, positionMs)
+        player.prepare()
+        until { player.playbackState == Player.STATE_READY }
+    }
+
+    private fun until(condition: () -> Boolean) = runMainLooperUntil { condition() }
+
+    /** Reads the database without holding up the main thread, which the player's own saves need. */
+    private fun <T> read(query: suspend () -> T): T {
+        val result = CoroutineScope(Dispatchers.IO).async { query() }
+        until { result.isCompleted }
+        return runBlocking { result.await() }
+    }
+
+    private fun <T> waitFor(expected: T, query: suspend () -> T) {
+        var last = read(query)
+        repeat(200) {
+            if (last == expected) return
+            Thread.sleep(10)
+            last = read(query)
+        }
+        assertEquals(expected, last)
+    }
+
+    private fun startPractice() {
+        practice.attach(player)
+        practice.start()
+        until { practice.state.value != null }
+    }
+
+    @Test
+    fun loopsAPartAndSpeedsUp() {
+        load(songs[0], songs[1])
+        startPractice()
+        practice.change {
+            it.copy(speed = 50, semitones = 12, loopStartMs = 2000, loopEndMs = 4000, trainer = true, trainerTarget = 70, trainerStep = 15, trainerRepeats = 1)
+        }
+        assertEquals(0.5f, player.playbackParameters.speed)
+        assertEquals(2f, player.playbackParameters.pitch)
+
+        val jumps = ArrayList<Pair<Long, Long>>()
+        player.addListener(object : Player.Listener {
+            override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+                jumps += old.positionMs to new.positionMs
+            }
+        })
+        practice.play()
+        until { practice.state.value?.repeatsDone == 3 }
+        assertEquals(3, jumps.size)
+        jumps.forEach { (from, to) ->
+            // The test's clock can leap ahead before the main thread hears that the loop ended.
+            assertTrue("left the loop early, at $from", from >= 3990)
+            assertEquals(2000L, to)
+        }
+        // 50, 65, then no further than the target.
+        assertEquals(70, practice.state.value?.speed)
+        assertTrue(player.playWhenReady)
+
+        practice.stop()
+        assertEquals(1f, player.playbackParameters.speed)
+        until { player.currentMediaItemIndex == 1 }
+        assertEquals(3, jumps.count { it.second == 2000L })
+
+        // It's all there next time.
+        player.seekTo(0, 0)
+        startPractice()
+        assertEquals(4000L, practice.state.value?.practice?.loopEndMs)
+    }
+
+    @Test
+    fun repeatsTheWholeSongWithoutALoopThenLetsTheNextOnePlayNormally() {
+        load(songs[0], songs[1])
+        startPractice()
+        practice.change { it.copy(speed = 200) }
+        practice.play()
+        until { practice.state.value?.repeatsDone == 2 }
+        assertEquals(0, player.currentMediaItemIndex)
+
+        player.seekToNextMediaItem()
+        until { practice.state.value == null }
+        assertEquals(1f, player.playbackParameters.speed)
+        assertFalse(player.pauseAtEndOfMediaItems)
+    }
+
+    @Test
+    fun repeatsTheLastSongToo() {
+        load(songs[0])
+        startPractice()
+        practice.play()
+        until { practice.state.value?.repeatsDone == 2 }
+    }
+
+    @Test
+    fun countsInBeforeEachRepeat() {
+        load(songs[0], songs[1])
+        startPractice()
+        practice.change { it.copy(speed = 50, loopStartMs = 1000, loopEndMs = 2000, countInBeats = 4, bpm = 120) }
+        practice.play()
+        assertEquals(listOf(4 to 1000L), clicks) // Half speed, so the beats are twice as long.
+        assertTrue(practice.state.value!!.countingIn)
+        assertFalse(player.playWhenReady)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(4100))
+        assertTrue(player.playWhenReady)
+        until { practice.state.value!!.repeatsDone == 1 }
+        assertFalse(player.playWhenReady)
+        assertEquals(2, clicks.size)
+
+        practice.cancelCountIn()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(5000))
+        assertFalse(player.playWhenReady)
+    }
+
+    @Test
+    fun longSongsCarryOnWhereTheyStopped() {
+        keeper.resumeFromMs = 60_000
+        player.addListener(keeper)
+        load(songs[0], songs[1], songs[2])
+        player.seekTo(1, 45_000)
+        player.seekTo(2, 0)
+        waitFor(45_000L) { queues.resumePoint(2) }
+        player.seekTo(1, 0)
+        until { player.currentPosition == 45_000L }
+
+        // Choosing a place in it wins, and short songs start over.
+        player.seekTo(0, 5_000)
+        player.seekTo(1, 70_000)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(70_000L, player.currentPosition)
+        assertNull(read { queues.resumePoint(1) })
+    }
+
+    @Test
+    fun remembersTheQueueAndKeepsOthers() {
+        player.addListener(keeper)
+        read { queues.start("Evening", asNew = false) }
+        load(songs[0], songs[1], index = 1, positionMs = 20_000)
+        player.shuffleModeEnabled = true
+        val first = queues.activeId!!
+        waitFor(listOf(true, 20_000L, 1, listOf(1L, 2L))) {
+            QueueRepository(db.queueDao()).loadLastUsed()
+                ?.let { (queue, tracks) -> listOf(queue.shuffle, queue.positionMs, queue.currentIndex, tracks.map { it.id }) }
+        }
+
+        Thread.sleep(5) // So the two queues aren't started in the same millisecond.
+        read { queues.start("Morning", asNew = true) }
+        load(songs[2])
+        waitFor(listOf(3L)) { db.queueDao().tracks(queues.activeId!!).map { it.id } }
+        val back = read { queues.switchTo(first) }!!
+        assertEquals("Evening" to 2, back.queue.name to back.tracks.size)
+        assertEquals(20_000L, back.queue.positionMs)
+
+        // Playing something else reuses the current queue.
+        read { queues.start("Night", asNew = false) }
+        assertEquals(first, queues.activeId)
+        read { queues.delete(first) }
+        assertEquals("Night", read { db.queueDao().get(first) }?.name)
+    }
+}

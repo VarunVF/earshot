@@ -1,0 +1,112 @@
+package io.github.varunvf.player.playback
+
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.extractor.metadata.id3.InternalFrame
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.varunvf.player.data.Practice
+import io.github.varunvf.player.data.QueueRepository
+import io.github.varunvf.player.playback.PracticeController.Companion.sensible
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@OptIn(UnstableApi::class)
+@RunWith(AndroidJUnit4::class)
+class PlaybackLogicTest {
+    @Test
+    fun readsReplayGainFromEveryKindOfTag() {
+        val id3 = TextInformationFrame("TXXX", "replaygain_track_gain", listOf("-6.50 dB"))
+        assertEquals(-6.5f, ReplayGain.parse(listOf(id3)).trackDb)
+        val vorbis = listOf(VorbisComment("REPLAYGAIN_ALBUM_GAIN", "+2,1 dB"), VorbisComment("REPLAYGAIN_ALBUM_PEAK", "0.5"))
+        assertEquals(GainTags(albumDb = 2.1f, albumPeak = 0.5f), ReplayGain.parse(vorbis))
+        val mp4 = InternalFrame("com.apple.iTunes", "replaygain_track_gain", "-3 dB")
+        assertEquals(-3f, ReplayGain.parse(listOf(mp4)).trackDb)
+        assertEquals(4f, ReplayGain.parse(listOf(VorbisComment("R128_TRACK_GAIN", "-256"))).trackDb)
+        assertEquals(GainTags(), ReplayGain.parse(listOf(VorbisComment("REPLAYGAIN_TRACK_GAIN", "loud"))))
+    }
+
+    @Test
+    fun turnsSongsDownFreelyButUpOnlyAsFarAsTheyDoNotDistort() {
+        val tags = GainTags(trackDb = -6.0206f, albumDb = 5f, albumPeak = 0.7079f)
+        assertEquals(0.5f, ReplayGain.gainFor(tags, GainMode.Track).volume, 0.001f)
+        assertEquals(300f, ReplayGain.gainFor(tags, GainMode.Album).boostMillibels.toFloat(), 1f)
+        assertEquals(Gain(), ReplayGain.gainFor(tags, GainMode.Off))
+        assertEquals(Gain(), ReplayGain.gainFor(GainTags(), GainMode.Track))
+        assertEquals(1200, ReplayGain.gainFor(GainTags(trackDb = 40f), GainMode.Track).boostMillibels)
+    }
+
+    @Test
+    fun sleepTimerFadesOutAtTheEnd() {
+        var now = 0L
+        val timer = SleepTimer { now }
+        assertNull(timer.remainingMs())
+        assertEquals(1f, timer.fade())
+        timer.startMinutes(1)
+        now = 30_000
+        assertEquals(1f, timer.fade())
+        now = 52_500
+        assertEquals(0.5f, timer.fade())
+        now = 70_000
+        assertEquals(0L to 0f, timer.remainingMs() to timer.fade())
+        timer.startEndOfSong()
+        assertEquals(1f, timer.fade())
+    }
+
+    @Test
+    fun trainerSpeedsUpToItsTarget() {
+        val practice = Practice(1, speed = 60, trainer = true, trainerTarget = 72, trainerStep = 5, trainerRepeats = 2)
+        assertEquals(listOf(60, 60, 65, 65, 70, 70, 72, 72), (0..7).map(practice::speedAfter))
+        assertEquals(60, practice.copy(trainer = false).speedAfter(9))
+        assertEquals(60, practice.copy(trainerTarget = 50).speedAfter(9))
+    }
+
+    @Test
+    fun keepsPracticeSettingsInRange() {
+        val odd = Practice(1, speed = 5, semitones = 40, loopStartMs = -5, loopEndMs = 100, bpm = 5000, trainerRepeats = 0).sensible()
+        assertEquals(Practice(1, speed = 25, semitones = 12, loopStartMs = 0, loopEndMs = null, bpm = 300, trainerRepeats = 1), odd)
+        assertEquals(900L, Practice(1, loopEndMs = 900).sensible().loopEndMs)
+    }
+
+    @Test
+    fun countInMatchesTheTempo() {
+        assertEquals(500L, CountIn.beatMs(120, 100))
+        assertEquals(1000L, CountIn.beatMs(120, 50))
+        val sound = CountIn.render(beats = 3, beatMs = 500)
+        val beat = CountIn.SAMPLE_RATE / 2
+        assertEquals(beat * 3, sound.size)
+        for (b in 0 until 3) assertTrue(sound.slice(b * beat until b * beat + 200).any { it > 5000 })
+        assertTrue(sound.slice(beat / 2 until beat).all { it.toInt() == 0 })
+    }
+
+    @Test
+    fun tapsBecomeATempo() {
+        val taps = TapTempo()
+        assertNull(taps.tap(0))
+        assertEquals(120, taps.tap(500))
+        assertEquals(120, taps.tap(1000))
+        assertNull(taps.tap(9000)) // Starts over after a gap.
+        assertEquals(60, taps.tap(10_000))
+    }
+
+    @Test
+    fun aSongCountsAsPlayedOnce() {
+        val meter = HeardMeter(0)
+        assertFalse(meter.add(29_000, durationMs = 200_000))
+        assertTrue(meter.add(1_000, durationMs = 200_000))
+        assertFalse(meter.add(60_000, durationMs = 200_000))
+        assertTrue(HeardMeter(0).add(5_000, durationMs = 10_000))
+    }
+
+    @Test
+    fun remembersOnlyPlacesWorthGoingBackTo() {
+        assertFalse(QueueRepository.worthResuming(10_000, 3_600_000))
+        assertTrue(QueueRepository.worthResuming(1_800_000, 3_600_000))
+        assertFalse(QueueRepository.worthResuming(3_590_000, 3_600_000))
+    }
+}

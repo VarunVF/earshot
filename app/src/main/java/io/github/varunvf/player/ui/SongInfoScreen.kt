@@ -54,7 +54,7 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
                 actions = {
                     if (track != null) {
                         FavouriteButton(track) { vm.toggleFavourite(track) }
-                        OverflowMenu(listOf("Add to playlist" to { vm.addingToPlaylist = listOf(track) }))
+                        OverflowMenu(songMenu(vm, track).dropLast(1))
                     }
                 },
             )
@@ -93,7 +93,7 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
             }
             items(notes, key = { it.id }) { note ->
                 NoteRow(vm, note, onSeek = { at ->
-                    if (isCurrent) vm.player.seekTo(at) else vm.player.playTracks(listOf(track), 0, at)
+                    if (isCurrent) vm.player.seekTo(at) else vm.player.playTracks(listOf(track), 0, track.title, at)
                 })
             }
         }
@@ -103,7 +103,7 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
 @Composable
 private fun PlayButton(vm: MainViewModel, track: Track) {
     Button(
-        onClick = { vm.player.playTracks(listOf(track), 0) },
+        onClick = { vm.player.playTracks(listOf(track), 0, track.title) },
         enabled = !track.isMissing,
     ) { Text(if (track.isMissing) "File not found" else "Play") }
 }

@@ -93,7 +93,7 @@ fun GroupScreen(vm: MainViewModel, kind: GroupKind, key: String, onBack: () -> U
                 navigationIcon = { BackButton(onBack) },
                 actions = {
                     if (tracks.isNotEmpty()) {
-                        OverflowMenu(listOf("Add all to playlist" to { vm.addingToPlaylist = tracks }))
+                        OverflowMenu(listMenu(vm, tracks, group?.title.orEmpty()))
                     }
                 },
             )
@@ -115,14 +115,14 @@ fun GroupScreen(vm: MainViewModel, kind: GroupKind, key: String, onBack: () -> U
                         formatDuration(group.durationMs),
                     )
                     Text(facts.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    PlayButtons(vm, tracks)
+                    PlayButtons(vm, tracks, group.title)
                 }
             }
             itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
                 TrackRow(
                     track = track,
                     isCurrent = player.mediaId == track.id.toString(),
-                    onClick = { vm.player.playTracks(tracks, index) },
+                    onClick = { vm.player.playTracks(tracks, index, group.title) },
                     onFavourite = { vm.toggleFavourite(track) },
                     menu = songMenu(vm, track),
                     showArtist = kind != GroupKind.Artists,

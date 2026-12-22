@@ -1,0 +1,89 @@
+package io.github.varunvf.player.playback
+
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.sin
+
+/** Plays the clicks before a loop starts. */
+interface Clicker {
+    fun play(beats: Int, beatMs: Long)
+    fun stop()
+}
+
+class AudioClicker : Clicker {
+    private var track: AudioTrack? = null
+
+    override fun play(beats: Int, beatMs: Long) {
+        stop()
+        // If the phone can't play the clicks, the pause before the music still counts the beats.
+        runCatching {
+            val sound = CountIn.render(beats, beatMs)
+            track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build(),
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(CountIn.SAMPLE_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build(),
+                )
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(sound.size * 2)
+                .build()
+                .apply {
+                    write(sound, 0, sound.size)
+                    play()
+                }
+        }
+    }
+
+    override fun stop() {
+        track?.release()
+        track = null
+    }
+}
+
+object CountIn {
+    const val SAMPLE_RATE = 44_100
+    private const val CLICK_MS = 40
+
+    /** How long a beat lasts when the song's [bpm] is played at [speed] percent. */
+    fun beatMs(bpm: Int, speed: Int): Long = 60_000L * 100 / (bpm.coerceAtLeast(1) * speed.coerceAtLeast(1))
+
+    /** One click a beat, the first one higher. */
+    fun render(beats: Int, beatMs: Long): ShortArray {
+        val beatSamples = (beatMs * SAMPLE_RATE / 1000).toInt()
+        val sound = ShortArray(beatSamples * beats)
+        val clickSamples = minOf(CLICK_MS * SAMPLE_RATE / 1000, beatSamples)
+        for (beat in 0 until beats) {
+            val pitch = if (beat == 0) 1760.0 else 1175.0
+            for (i in 0 until clickSamples) {
+                val t = i.toDouble() / SAMPLE_RATE
+                sound[beat * beatSamples + i] = (sin(2 * PI * pitch * t) * exp(-t * 90) * 0.6 * Short.MAX_VALUE).toInt().toShort()
+            }
+        }
+        return sound
+    }
+}
+
+/** Works out a tempo from taps. */
+class TapTempo {
+    private val taps = ArrayDeque<Long>()
+
+    /** Returns beats per minute from the second tap on. A long gap starts over. */
+    fun tap(atMs: Long): Int? {
+        if (taps.isNotEmpty() && atMs - taps.last() > 2_000) taps.clear()
+        taps += atMs
+        if (taps.size > 8) taps.removeFirst()
+        if (taps.size < 2 || taps.last() == taps.first()) return null
+        return (60_000.0 * (taps.size - 1) / (taps.last() - taps.first())).toInt().coerceIn(30, 300)
+    }
+}

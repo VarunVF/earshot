@@ -228,3 +228,103 @@ interface SmartPlaylistDao {
     @Query("DELETE FROM smart_playlists WHERE id = :id")
     suspend fun delete(id: Long)
 }
+
+@Dao
+interface PracticeDao {
+    @Query("SELECT * FROM sections WHERE trackId = :trackId ORDER BY startMs, endMs")
+    fun observeSections(trackId: Long): Flow<List<Section>>
+
+    @Query("SELECT * FROM sections ORDER BY id")
+    suspend fun getAllSections(): List<Section>
+
+    @Upsert
+    suspend fun saveSection(section: Section)
+
+    @Query("DELETE FROM sections WHERE id = :id")
+    suspend fun deleteSection(id: Long)
+
+    @Query("SELECT * FROM practice WHERE trackId = :trackId")
+    suspend fun get(trackId: Long): Practice?
+
+    @Query("SELECT * FROM practice")
+    suspend fun getAll(): List<Practice>
+
+    /** Does nothing if the song has just left the library. */
+    @Transaction
+    suspend fun save(practice: Practice) {
+        if (trackExists(practice.trackId)) upsert(practice)
+    }
+
+    @Upsert
+    suspend fun upsert(practice: Practice)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM tracks WHERE id = :id)")
+    suspend fun trackExists(id: Long): Boolean
+}
+
+data class QueueSummary(val id: Long, val name: String, val songCount: Int, val lastUsedAt: Long)
+
+@Dao
+interface QueueDao {
+    @Query(
+        """
+        SELECT q.id, q.name, COUNT(e.id) AS songCount, q.lastUsedAt
+        FROM queues q LEFT JOIN queue_entries e ON e.queueId = q.id
+        GROUP BY q.id ORDER BY q.lastUsedAt DESC, q.id DESC
+        """,
+    )
+    fun observeAll(): Flow<List<QueueSummary>>
+
+    @Query("SELECT * FROM queues ORDER BY lastUsedAt DESC, id DESC LIMIT 1")
+    suspend fun lastUsed(): SavedQueue?
+
+    @Query("SELECT * FROM queues WHERE id = :id")
+    suspend fun get(id: Long): SavedQueue?
+
+    @Query("SELECT t.* FROM queue_entries e JOIN tracks t ON t.id = e.trackId WHERE e.queueId = :id ORDER BY e.position")
+    suspend fun tracks(id: Long): List<Track>
+
+    @Insert
+    suspend fun insert(queue: SavedQueue): Long
+
+    @Query("UPDATE queues SET name = :name WHERE id = :id")
+    suspend fun rename(id: Long, name: String)
+
+    @Query("UPDATE queues SET lastUsedAt = :at WHERE id = :id")
+    suspend fun markUsed(id: Long, at: Long)
+
+    @Query(
+        "UPDATE queues SET currentIndex = :index, positionMs = :positionMs, shuffle = :shuffle, repeatMode = :repeatMode WHERE id = :id",
+    )
+    suspend fun savePlace(id: Long, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int)
+
+    @Query("DELETE FROM queues WHERE id = :id")
+    suspend fun delete(id: Long)
+
+    @Query("DELETE FROM queue_entries WHERE queueId = :id")
+    suspend fun clear(id: Long)
+
+    @Query("SELECT id FROM tracks")
+    suspend fun trackIds(): List<Long>
+
+    @Insert
+    suspend fun insertEntries(entries: List<QueueEntry>)
+
+    @Transaction
+    suspend fun replaceTracks(id: Long, trackIds: List<Long>) {
+        if (get(id) == null) return
+        // A song can leave the library while it's still in the player.
+        val known = trackIds().toHashSet()
+        clear(id)
+        insertEntries(trackIds.filter { it in known }.mapIndexed { i, track -> QueueEntry(queueId = id, trackId = track, position = i) })
+    }
+
+    @Query("SELECT positionMs FROM resume_points WHERE trackId = :trackId")
+    suspend fun resumePoint(trackId: Long): Long?
+
+    @Query("INSERT OR REPLACE INTO resume_points (trackId, positionMs) SELECT id, :positionMs FROM tracks WHERE id = :trackId")
+    suspend fun saveResumePoint(trackId: Long, positionMs: Long)
+
+    @Query("DELETE FROM resume_points WHERE trackId = :trackId")
+    suspend fun clearResumePoint(trackId: Long)
+}
