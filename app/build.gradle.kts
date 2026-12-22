@@ -1,0 +1,136 @@
+import com.android.build.api.artifact.SingleArtifact
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
+}
+
+// Release signing comes from environment variables set by the release workflow
+// (see docs/CICD_SETUP.md). Without them, release builds come out unsigned.
+val releaseKeystore: String? = System.getenv("EARSHOT_KEYSTORE_PATH")
+
+android {
+    namespace = "io.github.varunvf.player"
+    compileSdk = 35
+
+    defaultConfig {
+        // Neutral ID on purpose: the app's display name can change without
+        // turning it into a different app for Android or the app stores.
+        applicationId = "io.github.varunvf.player"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = System.getenv("EARSHOT_VERSION_CODE")?.toInt() ?: 1
+        versionName = System.getenv("EARSHOT_VERSION_NAME") ?: "0.1.0"
+    }
+
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("EARSHOT_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("EARSHOT_KEY_ALIAS")
+                keyPassword = System.getenv("EARSHOT_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
+        }
+        debug {
+            // Lets a debug build sit next to the release build on the same phone.
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    // No Google-only dependency metadata blob in the APK (F-Droid requirement).
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    lint {
+        abortOnError = true
+        warningsAsErrors = false
+    }
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+}
+
+ksp {
+    arg("room.generateKotlin", "true")
+}
+
+dependencies {
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.androidx.media3.exoplayer)
+    implementation(libs.androidx.media3.session)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
+    implementation(libs.androidx.datastore.preferences)
+    debugImplementation(libs.androidx.compose.ui.tooling)
+    testImplementation(libs.junit)
+}
+
+/**
+ * Fails the build if the final merged manifest asks for any network permission,
+ * including one added by a library. This is what keeps "offline" verifiable.
+ */
+abstract class CheckNoNetworkPermissions : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val mergedManifest: RegularFileProperty
+
+    @TaskAction
+    fun check() {
+        val text = mergedManifest.get().asFile.readText()
+        val banned = listOf("INTERNET", "ACCESS_NETWORK_STATE", "ACCESS_WIFI_STATE", "CHANGE_NETWORK_STATE")
+        val found = banned.filter { text.contains("\"android.permission.$it\"") }
+        if (found.isNotEmpty()) {
+            throw GradleException(
+                "Earshot must never use network permissions, but the merged manifest declares: $found. " +
+                    "Find the library that adds it and remove it in AndroidManifest.xml with tools:node=\"remove\".",
+            )
+        }
+        logger.lifecycle("No network permissions in ${mergedManifest.get().asFile.name}.")
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val name = variant.name.replaceFirstChar { it.uppercase() }
+        val task = tasks.register<CheckNoNetworkPermissions>("check${name}NoNetworkPermissions") {
+            mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
+        }
+        tasks.named("check").configure { dependsOn(task) }
+    }
+}

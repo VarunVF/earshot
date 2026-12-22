@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older: back up the library database and settings to the device-to-device transfer only. -->
+<full-backup-content>
+    <include domain="database" path="earshot.db" />
+    <include domain="file" path="datastore/" />
+</full-backup-content>
