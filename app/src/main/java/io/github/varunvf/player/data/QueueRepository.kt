@@ -36,6 +36,9 @@ class QueueRepository(private val dao: QueueDao) {
     /** The queue that was playing last, with songs whose files are gone left in place. */
     suspend fun loadLastUsed(): LoadedQueue? = lock.withLock { dao.lastUsed()?.let { load(it) } }
 
+    /** Like [loadLastUsed], without making it the current queue. */
+    suspend fun peekLastUsed(): LoadedQueue? = dao.lastUsed()?.let { LoadedQueue(it, dao.tracks(it.id)) }
+
     /** Makes another queue the current one. */
     suspend fun switchTo(id: Long): LoadedQueue? = lock.withLock {
         dao.get(id)?.let { dao.markUsed(id, System.currentTimeMillis()); load(it) }

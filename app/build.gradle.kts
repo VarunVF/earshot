@@ -24,8 +24,8 @@ android {
         applicationId = "io.github.varunvf.player"
         minSdk = 26
         targetSdk = 36
-        versionCode = System.getenv("EARSHOT_VERSION_CODE")?.toInt() ?: 1
-        versionName = System.getenv("EARSHOT_VERSION_NAME") ?: "0.1.0"
+        versionCode = providers.gradleProperty("earshotVersionCode").get().toInt()
+        versionName = providers.gradleProperty("earshotVersionName").get()
     }
 
     signingConfigs {
@@ -108,6 +108,7 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.jaudiotagger)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     testImplementation(libs.junit)

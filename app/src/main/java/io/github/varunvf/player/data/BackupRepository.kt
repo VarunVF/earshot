@@ -85,6 +85,8 @@ class BackupRepository(
                 database.playlistDao().getAll().toJson { playlist ->
                     JSONObject().put("name", playlist.name).put("createdAt", playlist.createdAt)
                         .put("songs", JSONArray(entries[playlist.id].orEmpty().map { it.trackId }))
+                        // One for each song, empty where there's no note.
+                        .put("stageNotes", JSONArray(entries[playlist.id].orEmpty().map { it.note.orEmpty() }))
                 },
             )
             json.put(
@@ -111,6 +113,12 @@ class BackupRepository(
                 },
             )
             json.put("practice", database.practiceDao().getAll().toJson(::practiceToJson))
+            json.put(
+                "listens",
+                database.listenDao().getAll().toJson {
+                    JSONObject().put("song", it.trackId).put("at", it.startedAt).put("ms", it.heardMs).put("counted", it.counted)
+                },
+            )
         }
         return json.put("settings", settings.export())
     }
@@ -124,6 +132,11 @@ class BackupRepository(
             val notes = importNotes(json, songs)
             importLyrics(json, songs)
             importPractice(json, songs)
+            database.listenDao().insertAll(
+                json.objects("listens").mapNotNull { o ->
+                    songs[o.getLong("song")]?.let { Listen(it, o.getLong("at"), o.getLong("ms"), o.getBoolean("counted")) }
+                },
+            )
             RestoreResult(songs.size, missing, playlists, notes)
         }
         json.optJSONObject("settings")?.let { settings.import(it) }
@@ -178,12 +191,16 @@ class BackupRepository(
         for (playlist in json.objects("playlists")) {
             val name = playlist.getString("name")
             val backupIds = playlist.getJSONArray("songs")
-            val trackIds = (0 until backupIds.length()).mapNotNull { songs[backupIds.getLong(it)] }
+            val notes = playlist.optJSONArray("stageNotes")
+            val saved = (0 until backupIds.length()).mapNotNull { i ->
+                songs[backupIds.getLong(i)]?.let { it to notes?.optString(i)?.ifEmpty { null } }
+            }
+            val trackIds = saved.map { it.first }
             if (present[name] == trackIds) continue
             val unique = PlaylistRepository.uniqueName(name, names)
             // An earlier restore may already have added it under its new name.
             if (names.any { it.startsWith("$name (") && present[it] == trackIds }) continue
-            dao.create(Playlist(name = unique, createdAt = playlist.getLong("createdAt")), trackIds)
+            dao.createWithNotes(Playlist(name = unique, createdAt = playlist.getLong("createdAt")), saved)
             names += unique
             added++
         }

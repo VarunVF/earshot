@@ -153,12 +153,14 @@ fun PlaylistScreen(
     onBack: () -> Unit,
     onOpenPlayer: () -> Unit,
     onAddSongs: () -> Unit,
+    onStage: () -> Unit,
 ) {
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val saved by remember(playlistId) { vm.playlistTracks(playlistId) }.collectAsStateWithLifecycle(null)
     val player by vm.player.state.collectAsStateWithLifecycle()
     val name = playlists?.firstOrNull { it.id == playlistId }?.name.orEmpty()
     var renaming by rememberSaveable { mutableStateOf(false) }
+    var notingEntry by rememberSaveable { mutableStateOf<Long?>(null) }
     var deleting by rememberSaveable { mutableStateOf(false) }
 
     // A local copy, so songs move under the finger before the new order is saved.
@@ -210,6 +212,7 @@ fun PlaylistScreen(
                         buildList {
                             add("Rename" to { renaming = true })
                             if (tracks.isNotEmpty()) {
+                                add("Stage mode" to onStage)
                                 addAll(queueMenu(vm, tracks, name))
                                 add("Export as M3U" to { exportM3u.launch("${name.replace('/', '-')}.m3u8") })
                             }
@@ -246,9 +249,15 @@ fun PlaylistScreen(
                 TrackRow(
                     track = entry.track,
                     isCurrent = player.mediaId == entry.track.id.toString(),
+                    note = entry.stageNote,
                     onClick = { vm.player.playTracks(tracks, index, name) },
                     onFavourite = { vm.toggleFavourite(entry.track) },
-                    menu = songMenu(vm, entry.track, "Remove from playlist" to { vm.removeFromPlaylist(entry.entryId) }),
+                    menu = songMenu(
+                        vm,
+                        entry.track,
+                        "Stage note" to { notingEntry = entry.entryId },
+                        "Remove from playlist" to { vm.removeFromPlaylist(entry.entryId) },
+                    ),
                     modifier = Modifier
                         .then(if (dragged) Modifier else Modifier.animateItem())
                         .zIndex(if (dragged) 1f else 0f)
@@ -287,6 +296,9 @@ fun PlaylistScreen(
         }
     }
 
+    shown?.firstOrNull { it.entryId == notingEntry }?.let { entry ->
+        StageNoteDialog(entry, onSave = { vm.setStageNote(entry.entryId, it) }, onDismiss = { notingEntry = null })
+    }
     if (renaming) {
         PlaylistNameDialog(
             title = "Rename playlist",

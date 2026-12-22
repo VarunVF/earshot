@@ -4,7 +4,7 @@ name: Release
 #  - GitHub > Actions > Release > Run workflow, and type a version like 0.2.0
 #  - or push a version tag such as v0.2.0
 # Write the release's overview first, in fastlane/metadata/android/en-US/changelogs/<code>.txt,
-# where 0.3.0 is 300 and 1.2.3 is 10203. It goes at the top of the release, and F-Droid reads it too.
+# where 0.3.0 is 300 and 1.2.3 is 10203, and set the version in gradle.properties. The overview goes at the top of the release, and F-Droid reads it too.
 # Signing needs four repo secrets, which scripts/setup-release-signing.sh creates.
 on:
   push:
@@ -59,6 +59,11 @@ jobs:
             echo "::error::Write what's new in fastlane/metadata/android/en-US/changelogs/$code.txt first."
             exit 1
           fi
+          # The code itself says which version it is, so that F-Droid can build the same thing from the tag.
+          if ! grep -qx "earshotVersionName=$ver" gradle.properties || ! grep -qx "earshotVersionCode=$code" gradle.properties; then
+            echo "::error::Set earshotVersionName=$ver and earshotVersionCode=$code in gradle.properties first."
+            exit 1
+          fi
           echo "name=$ver" >> "$GITHUB_OUTPUT"
           echo "tag=v$ver" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
@@ -79,8 +84,6 @@ jobs:
           EARSHOT_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           EARSHOT_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           EARSHOT_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          EARSHOT_VERSION_NAME: ${{ steps.version.outputs.name }}
-          EARSHOT_VERSION_CODE: ${{ steps.version.outputs.code }}
         run: ./gradlew --stacktrace testDebugUnitTest assembleRelease checkReleaseNoNetworkPermissions
 
       - name: Verify signature and permissions

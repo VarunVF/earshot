@@ -1,0 +1,23 @@
+Earshot plays the music files on your phone. It has no internet permission, so Android won't let it go online. There are no ads, accounts or tracking.
+
+<b>Your library, as you want it</b>
+- Asks before adding anything, and lets you pick which folders count as music
+- Songs, albums, artists, folders and playlists, with sorting and search
+- Playlists that fill themselves from rules you set
+- M3U import and export, and backup to a single file
+- Tag editing for MP3, M4A, FLAC and Ogg Vorbis
+
+<b>For people who play along</b>
+- Loop part of a song, slow it down, change its key, and count in
+- Save sections by name, and let the speed go up as you repeat
+- Notes on a song or on a moment in it, shown on the seek bar
+- Lyrics from the song's file or an .lrc file
+- Stage mode: a setlist in large type that works with a foot pedal
+
+<b>For listening</b>
+- Several queues, a sleep timer, and long files that carry on where they stopped
+- Equaliser and ReplayGain
+- Home screen widget and Android Auto
+- Listening stats that stay on your phone
+
+Earshot is free and open source under GPL-3.0.

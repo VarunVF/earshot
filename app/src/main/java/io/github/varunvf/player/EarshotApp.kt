@@ -1,6 +1,7 @@
 package io.github.varunvf.player
 
 import android.app.Application
+import androidx.media3.common.Player
 import io.github.varunvf.player.data.AppDatabase
 import io.github.varunvf.player.data.BackupRepository
 import io.github.varunvf.player.data.CoverLoader
@@ -11,9 +12,13 @@ import io.github.varunvf.player.data.QueueRepository
 import io.github.varunvf.player.data.SettingsStore
 import io.github.varunvf.player.data.SmartPlaylistRepository
 import io.github.varunvf.player.data.SongFile
+import io.github.varunvf.player.data.TagEditor
+import io.github.varunvf.player.playback.Equaliser
 import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.playback.SleepTimer
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Holds the app-wide singletons. Everything stays on the device. */
 class EarshotApp : Application() {
@@ -25,8 +30,22 @@ class EarshotApp : Application() {
     val notes: NotesRepository by lazy { NotesRepository(this, database) }
     val backup: BackupRepository by lazy { BackupRepository(this, database, settings) }
     val queues: QueueRepository by lazy { QueueRepository(database.queueDao()) }
-    val practice: PracticeController by lazy { PracticeController(database.practiceDao(), MainScope()) }
+    val practice: PracticeController by lazy { PracticeController(database.practiceDao(), scope) }
     val sleepTimer = SleepTimer()
+    val equaliser = Equaliser()
+    val tags: TagEditor by lazy { TagEditor(this, database.trackDao()) }
+
+    /** For work that should finish even if a screen or the player closes. Runs on the main thread. */
+    val scope: CoroutineScope = MainScope()
+
+    /** Whether to stop after each song, which stage mode turns on while it's open. */
+    val stopAfterEachSong = MutableStateFlow(false)
+
+    /** What a voice assistant asked for, until it's playing. Empty means anything. */
+    val playRequest = MutableStateFlow<String?>(null)
+
+    /** The player, while the playback service is running. Use it on the main thread. */
+    var livePlayer: Player? = null
     val songFiles: SongFile by lazy { SongFile(this) }
     val covers: CoverLoader by lazy { CoverLoader(this) }
 }

@@ -39,7 +39,7 @@ import java.util.Locale
 
 /** Everything Earshot knows about a song, and the notes on it. */
 @Composable
-fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenPlayer: () -> Unit) {
+fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenPlayer: () -> Unit, onEditTags: () -> Unit) {
     val tracks by vm.tracks.collectAsStateWithLifecycle()
     val player by vm.player.state.collectAsStateWithLifecycle()
     val track = tracks.firstOrNull { it.id == trackId }
@@ -54,7 +54,9 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
                 actions = {
                     if (track != null) {
                         FavouriteButton(track) { vm.toggleFavourite(track) }
-                        OverflowMenu(songMenu(vm, track).dropLast(1))
+                        OverflowMenu(
+                            songMenu(vm, track).dropLast(1) + listOfNotNull(("Edit tags" to onEditTags).takeIf { !track.isMissing }),
+                        )
                     }
                 },
             )

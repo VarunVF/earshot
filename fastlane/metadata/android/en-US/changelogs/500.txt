@@ -1,0 +1,10 @@
+Extras for the stage, the car and the home screen.
+
+- Stage mode: a playlist as a setlist in large type, with notes and foot pedal control
+- Home screen widget
+- Equaliser
+- Edit tags in MP3, M4A, FLAC and Ogg files
+- Listening stats, kept on your phone
+- Browse and play from Android Auto
+
+Updating keeps your library. Not yet tried on a phone or in a car. Try tag editing on a copy first.

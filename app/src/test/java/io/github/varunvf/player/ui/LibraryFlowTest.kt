@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -202,5 +203,33 @@ class LibraryFlowTest {
         waitFor(hasText("1 song · Favourite: yes"))
         tap("Loved")
         waitFor("Lune")
+    }
+
+    @Test
+    fun keepsAStageNoteWithTheSong() {
+        runBlocking { app.playlists.create("Gig", listOf(1, 3)) }
+        waitFor("Playlists")
+        tap("Playlists")
+        waitFor("Gig")
+        tap("Gig")
+        waitFor("Lune")
+        compose.onNodeWithContentDescription("Options for Lune").performClick()
+        tap("Stage note")
+        waitFor("Save")
+        compose.onNode(hasSetTextAction()).performTextInput("Capo 2")
+        tap("Save")
+        waitFor("Capo 2")
+    }
+
+    @Test
+    fun setsTheEqualiser() {
+        compose.onNodeWithContentDescription("More options").performClick()
+        tap("Settings")
+        waitFor("Equaliser")
+        compose.onNodeWithText("Equaliser").performScrollTo().performClick()
+        waitFor("More bass")
+        tap("More bass")
+        waitFor("+6 dB")
+        assertEquals(true, runBlocking { app.settings.equaliser.first { it.on } }.on)
     }
 }

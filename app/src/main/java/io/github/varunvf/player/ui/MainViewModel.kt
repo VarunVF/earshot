@@ -14,6 +14,7 @@ import io.github.varunvf.player.data.FilledSmartPlaylist
 import io.github.varunvf.player.data.FolderSummary
 import io.github.varunvf.player.data.GroupKind
 import io.github.varunvf.player.data.GroupSort
+import io.github.varunvf.player.data.HeardTrack
 import io.github.varunvf.player.data.ImportedPlaylist
 import io.github.varunvf.player.data.LibraryViews
 import io.github.varunvf.player.data.Lyrics
@@ -28,9 +29,14 @@ import io.github.varunvf.player.data.Section
 import io.github.varunvf.player.data.SmartRules
 import io.github.varunvf.player.data.SongSort
 import io.github.varunvf.player.data.SortOrder
+import io.github.varunvf.player.data.Tags
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.TrackGroup
+import io.github.varunvf.player.playback.EqualiserSettings
 import io.github.varunvf.player.playback.GainMode
+import io.github.varunvf.player.playback.LibraryBrowser
+import io.github.varunvf.player.playback.Pedal
+import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.playback.PlayerConnection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -38,6 +44,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -133,6 +140,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var findingRestoredSongs by mutableStateOf(false)
 
     init {
+        viewModelScope.launch {
+            earshot.playRequest.filterNotNull().collect { query ->
+                player.awaitConnection()
+                earshot.playRequest.value = null
+                val found = LibraryBrowser(earshot.database).selectBySearch(query)
+                if (found == null) message = "Nothing in your library matches “$query”"
+                else player.playTracks(found.tracks, found.index, found.name)
+            }
+        }
         viewModelScope.launch {
             player.failures.collect { message = "Couldn't play $it. Its file may have been moved or deleted" }
         }
@@ -312,6 +328,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Keeps the songs a smart playlist has now as a normal playlist. */
     fun savePlaylistCopy(name: String, tracks: List<Track>, existing: List<PlaylistSummary>) =
         createPlaylist(PlaylistRepository.uniqueName(name, existing.map { it.name }), tracks)
+
+    fun setStageNote(entryId: Long, note: String) {
+        viewModelScope.launch { playlistStore.setStageNote(entryId, note) }
+    }
+
+    /** Stage mode stops after each song, unless the user would rather it didn't. */
+    fun onStage(on: Boolean) {
+        earshot.stopAfterEachSong.value = on && !stagePlaysOn.value
+    }
+
+    val stagePlaysOn: StateFlow<Boolean> = settings.stagePlaysOn.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    private val pedals = Pedal.entries.associateWith {
+        settings.pedalAction(it).stateIn(viewModelScope, SharingStarted.Eagerly, it.usual)
+    }
+
+    fun pedalAction(pedal: Pedal): StateFlow<PedalAction> = pedals.getValue(pedal)
+
+    fun setPedalAction(pedal: Pedal, action: PedalAction) {
+        viewModelScope.launch { settings.setPedalAction(pedal, action) }
+    }
+
+    fun setStagePlaysOn(on: Boolean) {
+        viewModelScope.launch { settings.setStagePlaysOn(on) }
+    }
+
+    /** Null until the settings have been read. */
+    val equaliser: StateFlow<EqualiserSettings?> = settings.equaliser.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val equaliserAvailable: StateFlow<Boolean?> = earshot.equaliser.available
+
+    /** Changes the sound straight away, and remembers it once [keep] is set. */
+    fun setEqualiser(new: EqualiserSettings, keep: Boolean = true) {
+        earshot.equaliser.apply(new)
+        if (keep) viewModelScope.launch { settings.setEqualiser(new) }
+    }
+
+    fun heardSince(since: Long): Flow<List<HeardTrack>> = earshot.database.listenDao().observeSince(since)
+
+    fun clearStats() {
+        viewModelScope.launch { earshot.database.listenDao().clear() }
+    }
+
+    suspend fun readTags(track: Track): Result<Tags> = runCatching { earshot.tags.read(track) }
+
+    /** Fails with a [SecurityException] if Android wants the user asked first. */
+    suspend fun writeTags(track: Track, tags: Tags): Result<Unit> = runCatching {
+        player.whileFileChanges(track.id) { earshot.tags.write(track, tags) }
+        message = "Saved the tags"
+    }
 
     fun deleteSmartPlaylist(id: Long) {
         viewModelScope.launch { earshot.smartPlaylists.delete(id) }
