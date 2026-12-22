@@ -11,6 +11,7 @@ import androidx.room.RoomDatabase
 //
 // 1: tracks and folder choices (0.1.0)
 // 2: playlists, files left out of scans, and path, track number, album artist and year
+// 3: notes, lyrics added by hand and smart playlists
 @Database(
     entities = [
         Track::class,
@@ -18,15 +19,21 @@ import androidx.room.RoomDatabase
         IgnoredFile::class,
         Playlist::class,
         PlaylistEntry::class,
+        Note::class,
+        SavedLyrics::class,
+        SmartPlaylist::class,
     ],
-    version = 2,
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    version = 3,
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
     exportSchema = true,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun trackDao(): TrackDao
     abstract fun folderDao(): FolderDao
     abstract fun playlistDao(): PlaylistDao
+    abstract fun noteDao(): NoteDao
+    abstract fun lyricsDao(): LyricsDao
+    abstract fun smartPlaylistDao(): SmartPlaylistDao
 
     companion object {
         const val FILE_NAME = "earshot.db"

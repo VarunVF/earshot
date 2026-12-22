@@ -6,6 +6,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -45,6 +46,7 @@ class PlaybackService : MediaSessionService() {
             .build()
 
         val trackDao = (application as EarshotApp).database.trackDao()
+        player.addListener(SkipUnplayable(player))
         player.addListener(object : Player.Listener {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val id = mediaItem?.mediaId?.toLongOrNull() ?: return
@@ -82,6 +84,23 @@ class PlaybackService : MediaSessionService() {
         session = null
         scope.cancel()
         super.onDestroy()
+    }
+
+    /** Moves on when a file can't be played, unless nothing in the queue seems to work. */
+    private class SkipUnplayable(private val player: Player) : Player.Listener {
+        private var failuresInARow = 0
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) failuresInARow = 0
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            failuresInARow++
+            if (player.hasNextMediaItem() && failuresInARow < minOf(player.mediaItemCount, 10)) {
+                player.seekToNextMediaItem()
+                player.prepare()
+            }
+        }
     }
 
     /** Media items from the UI carry their file address in requestMetadata; give it to the player. */

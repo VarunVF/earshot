@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -12,14 +13,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import io.github.varunvf.player.EarshotApp
+import io.github.varunvf.player.data.CoverLoader.CoverSize
+import io.github.varunvf.player.data.Track
 
 object AudioPermission {
     val name: String =
@@ -42,9 +52,30 @@ private val artColours = listOf(
     Color(0xFFEF5B8B) to Color(0xFFFF9A8B),
 )
 
-/** Placeholder cover art, coloured consistently per album. Real embedded art comes later. */
+/** A song's cover, or a coloured stand-in that's the same for the whole album if it has none. */
 @Composable
-fun CoverArt(seed: String, size: Dp, modifier: Modifier = Modifier, corner: Dp = 8.dp) {
+fun CoverArt(
+    track: Track?,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    corner: Dp = 8.dp,
+    resolution: CoverSize = CoverSize.Row,
+) {
+    val covers = (LocalContext.current.applicationContext as EarshotApp).covers
+    val cover by produceState(track?.let { covers.cached(it, resolution) }, track?.uri, track?.sizeBytes, resolution) {
+        value = track?.let { covers.cached(it, resolution) ?: covers.load(it, resolution) }
+    }
+    val bitmap = cover?.bitmap
+    if (bitmap != null) {
+        Image(
+            remember(bitmap) { bitmap.asImageBitmap() },
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = modifier.size(size).clip(RoundedCornerShape(corner)),
+        )
+        return
+    }
+    val seed = track?.album ?: track?.title.orEmpty()
     val (a, b) = artColours[Math.floorMod(seed.hashCode(), artColours.size)]
     Box(
         modifier = modifier

@@ -8,6 +8,9 @@ import androidx.room.PrimaryKey
 const val SOURCE_MEDIASTORE = "mediastore"
 const val SOURCE_PICKED = "picked"
 
+/** Stands in for the address of a song whose file isn't there. */
+const val MISSING_PREFIX = "missing:"
+
 /** One song in the library: either found by a scan or picked by hand. */
 @Entity(
     tableName = "tracks",
@@ -35,7 +38,10 @@ data class Track(
     val trackNumber: Int? = null,
     val albumArtist: String? = null,
     val year: Int? = null,
-)
+) {
+    /** The song is remembered, but its file isn't on the phone as far as Earshot knows. */
+    val isMissing: Boolean get() = uri.startsWith(MISSING_PREFIX)
+}
 
 /** Whether the user chose to include a top-level folder found by a scan. */
 @Entity(tableName = "folders")
@@ -72,4 +78,38 @@ data class PlaylistEntry(
     val playlistId: Long,
     val trackId: Long,
     val position: Int,
+)
+
+/** Something the user wrote about a song, either in general or about one moment in it. */
+@Entity(
+    tableName = "notes",
+    foreignKeys = [ForeignKey(Track::class, ["id"], ["trackId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index(value = ["trackId"])],
+)
+data class Note(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val trackId: Long,
+    /** Where in the song this is about. Null for a note about the whole song. */
+    val positionMs: Long?,
+    val text: String,
+    val createdAt: Long,
+)
+
+/** Lyrics the user added from a file. Lyrics inside the song itself are read when needed. */
+@Entity(
+    tableName = "lyrics",
+    foreignKeys = [ForeignKey(Track::class, ["id"], ["trackId"], onDelete = ForeignKey.CASCADE)],
+)
+data class SavedLyrics(
+    @PrimaryKey val trackId: Long,
+    val text: String,
+)
+
+/** A playlist that fills itself. [rules] is what [SmartRules.toJson] writes. */
+@Entity(tableName = "smart_playlists")
+data class SmartPlaylist(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val rules: String,
+    val createdAt: Long,
 )

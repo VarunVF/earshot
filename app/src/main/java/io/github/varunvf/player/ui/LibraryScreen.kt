@@ -66,6 +66,8 @@ fun LibraryScreen(
     onScan: () -> Unit,
     onOpenGroup: (GroupKind, String) -> Unit,
     onOpenPlaylist: (Long) -> Unit,
+    onOpenSmartPlaylist: (Long) -> Unit,
+    onNewSmartPlaylist: () -> Unit,
 ) {
     val tracks by vm.tracks.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(LibraryTab.Songs) }
@@ -137,7 +139,7 @@ fun LibraryScreen(
             tabStates.SaveableStateProvider(tab.name) {
                 when (tab) {
                     LibraryTab.Songs -> SongList(vm, query)
-                    LibraryTab.Playlists -> PlaylistList(vm, query, onOpenPlaylist)
+                    LibraryTab.Playlists -> PlaylistList(vm, query, onOpenPlaylist, onOpenSmartPlaylist, onNewSmartPlaylist)
                     LibraryTab.Albums -> GroupList(vm, GroupKind.Albums, query) { onOpenGroup(GroupKind.Albums, it) }
                     LibraryTab.Artists -> GroupList(vm, GroupKind.Artists, query) { onOpenGroup(GroupKind.Artists, it) }
                     LibraryTab.Folders -> GroupList(vm, GroupKind.Folders, query) { onOpenGroup(GroupKind.Folders, it) }
@@ -179,7 +181,7 @@ private fun SongList(vm: MainViewModel, query: String) {
                 isCurrent = player.mediaId == track.id.toString(),
                 onClick = { vm.player.playTracks(shown, index) },
                 onFavourite = { vm.toggleFavourite(track) },
-                menu = listOf("Add to playlist" to { vm.addingToPlaylist = listOf(track) }),
+                menu = songMenu(vm, track),
             )
         }
     }

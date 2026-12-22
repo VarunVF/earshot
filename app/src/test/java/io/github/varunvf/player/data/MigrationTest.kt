@@ -68,4 +68,28 @@ class MigrationTest {
         assertTrue(db.folderDao().getIgnored().isEmpty())
         db.close()
     }
+
+    @Test
+    fun updatingFrom020KeepsPlaylists() = runBlocking {
+        createOldDatabase(2).use { old ->
+            old.execSQL(
+                "INSERT INTO tracks VALUES (7, 'content://media/1', 'mediastore', 1, 'Tide', 'Kavi', 'Low Pressure', " +
+                    "185000, 'Music/Kavi', 'audio/mpeg', 4000000, 1700000000, 1, 12, 1700000500, '/x/Tide.mp3', 2, NULL, 2021)",
+            )
+            old.execSQL("INSERT INTO playlists VALUES (3, 'Evening', 5)")
+            old.execSQL("INSERT INTO playlist_entries VALUES (1, 3, 7, 0)")
+            old.execSQL("INSERT INTO ignored_files VALUES ('/x/Memo.m4a', 'Music')")
+        }
+
+        val db = AppDatabase.build(context)
+        assertEquals("/x/Tide.mp3", db.playlistDao().observeTracks(3).first().single().track.path)
+        assertEquals("/x/Memo.m4a", db.folderDao().getIgnored().single().path)
+
+        // Notes and lyrics go when their song does.
+        db.noteDao().save(Note(trackId = 7, positionMs = 1000, text = "Solo", createdAt = 1))
+        db.lyricsDao().saveAll(listOf(SavedLyrics(7, "la")))
+        db.trackDao().deleteIds(listOf(7))
+        assertTrue(db.noteDao().getAll().isEmpty() && db.lyricsDao().getAll().isEmpty())
+        db.close()
+    }
 }

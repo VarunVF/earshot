@@ -1,0 +1,126 @@
+package io.github.varunvf.player.data
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
+import java.util.zip.GZIPOutputStream
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class BackupTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val settings = SettingsStore(context)
+    private val oldPhone = database()
+    private val newPhone = database()
+    private val file = File(context.cacheDir, "earshot.backup")
+    private val uri = Uri.fromFile(file)
+
+    private fun database() = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+
+    @After
+    fun close() {
+        oldPhone.close()
+        newPhone.close()
+    }
+
+    private fun fillOldPhone() = runBlocking {
+        oldPhone.trackDao().insertAll(
+            listOf(
+                track(11, "Tide", "Kavi", favourite = true, playCount = 7, lastPlayedAt = 500),
+                track(12, "Lune", "Mira", year = 2020, trackNumber = 2),
+            ),
+        )
+        oldPhone.folderDao().upsertAll(listOf(FolderChoice("Music", true), FolderChoice("Recordings", false)))
+        oldPhone.playlistDao().create(Playlist(name = "Evening", createdAt = 1), listOf(12, 11, 12))
+        oldPhone.noteDao().save(Note(trackId = 11, positionMs = 61_000, text = "Bridge", createdAt = 2))
+        oldPhone.noteDao().save(Note(trackId = 12, positionMs = null, text = "Capo 2", createdAt = 3))
+        oldPhone.lyricsDao().saveAll(listOf(SavedLyrics(12, "la la")))
+        SmartPlaylistRepository(oldPhone).save(0, "Loved", SmartRules(listOf(SmartRule(SmartField.Favourite, SmartOp.Yes))))
+        settings.setSkipShortClips(false)
+        BackupRepository(context, oldPhone, settings).backUp(uri)
+        settings.setSkipShortClips(true)
+    }
+
+    private suspend fun playlist(db: AppDatabase, name: String): List<String> {
+        val id = db.playlistDao().getAll().single { it.name == name }.id
+        return db.playlistDao().observeTracks(id).first().map { it.track.title }
+    }
+
+    @Test
+    fun restoresOnANewPhoneAndFindsTheFilesOnTheNextScan() = runBlocking {
+        fillOldPhone()
+        val result = BackupRepository(context, newPhone, settings).restore(uri)
+        assertEquals(RestoreResult(songs = 2, missing = 2, playlists = 1, notes = 2), result)
+        assertEquals(listOf("Lune", "Tide", "Lune"), playlist(newPhone, "Evening"))
+        assertTrue(newPhone.trackDao().getAll().all { it.isMissing })
+        assertFalse(settings.skipShortClips.first())
+
+        // The same files, in another folder and with other addresses.
+        val phone = listOf(
+            found(71, "Tide", folder = "Songs").copy(durationMs = 211_000, sizeBytes = 1_000_011),
+            found(72, "Lune", folder = "Songs").copy(durationMs = 212_000, sizeBytes = 1_000_012),
+        )
+        val review = LibraryRepository(context, newPhone) { phone }.checkForChanges(skipShortClips = true)
+        assertTrue(review.newFiles.isEmpty() && review.missing.isEmpty())
+        val tide = newPhone.trackDao().getAll().single { it.title == "Tide" }
+        assertEquals("content://media/71", tide.uri)
+        assertEquals(Triple(true, 7, 500L), Triple(tide.favourite, tide.playCount, tide.lastPlayedAt))
+        assertEquals(listOf("Bridge"), newPhone.noteDao().observe(tide.id).first().map { it.text })
+    }
+
+    @Test
+    fun addsToWhatIsAlreadyThereWithoutDoublingIt() = runBlocking {
+        fillOldPhone()
+        newPhone.trackDao().insertAll(listOf(track(1, "Tide", playCount = 9, sizeBytes = 5), track(2, "Other")))
+        newPhone.playlistDao().create(Playlist(name = "Evening", createdAt = 1), listOf(2))
+        newPhone.folderDao().upsertAll(listOf(FolderChoice("Music", false)))
+        val backup = BackupRepository(context, newPhone, settings)
+
+        assertEquals(1, backup.restore(uri).missing)
+        assertEquals(listOf("Other"), playlist(newPhone, "Evening"))
+        assertEquals(listOf("Lune", "Tide", "Lune"), playlist(newPhone, "Evening (2)"))
+        val tide = newPhone.trackDao().getAll().single { it.title == "Tide" }
+        assertEquals(1L, tide.id)
+        assertEquals(true to 9, tide.favourite to tide.playCount)
+        assertFalse(newPhone.folderDao().getAll().single { it.path == "Music" }.included)
+
+        assertEquals(RestoreResult(songs = 2, missing = 1, playlists = 0, notes = 0), backup.restore(uri))
+        assertEquals(3, newPhone.trackDao().getAll().size)
+        assertEquals(2, newPhone.playlistDao().getAll().size)
+        assertEquals(1, newPhone.smartPlaylistDao().getAll().size)
+    }
+
+    @Test
+    fun turnsDownOtherFiles() {
+        val backup = BackupRepository(context, newPhone, settings)
+        fun restore(bytes: ByteArray) {
+            file.writeBytes(bytes)
+            assertThrows(NotABackupException::class.java) { runBlocking { backup.restore(uri) } }
+        }
+        fun packed(text: String) = java.io.ByteArrayOutputStream().also { out ->
+            GZIPOutputStream(out).use { it.write(text.toByteArray()) }
+        }.toByteArray()
+
+        restore("#EXTM3U".toByteArray())
+        restore(ByteArray(0))
+        restore(packed("not json"))
+        restore(packed("""{"app":"other"}"""))
+        restore(packed("""{"app":"earshot","format":99}"""))
+        restore(packed("""{"app":"earshot","format":1}""").copyOf(20))
+
+        // Damage part of the way through leaves the library as it was.
+        restore(packed("""{"app":"earshot","format":1,"folders":[{"path":"Music","included":true}],"songs":[],"notes":[{}]}"""))
+        assertTrue(runBlocking { newPhone.folderDao().getAll() }.isEmpty())
+    }
+}

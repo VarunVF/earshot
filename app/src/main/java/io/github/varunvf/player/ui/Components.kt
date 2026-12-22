@@ -114,7 +114,11 @@ fun TrackRow(
         modifier = modifier,
         supportingContent = {
             Text(
-                listOfNotNull(track.artist.takeIf { showArtist }, formatDuration(track.durationMs)).joinToString(" · "),
+                listOfNotNull(
+                    "File not found".takeIf { track.isMissing },
+                    track.artist.takeIf { showArtist },
+                    formatDuration(track.durationMs),
+                ).joinToString(" · "),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -122,7 +126,7 @@ fun TrackRow(
         leadingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 dragHandle?.invoke()
-                CoverArt(seed = track.album ?: track.title, size = 44.dp)
+                CoverArt(track, size = 44.dp)
             }
         },
         trailingContent = {
@@ -140,6 +144,11 @@ fun TrackRow(
         )
     }
 }
+
+/** What every list offers for a song, with anything else a list adds. */
+fun songMenu(vm: MainViewModel, track: Track, vararg extra: Pair<String, () -> Unit>): List<Pair<String, () -> Unit>> =
+    listOf<Pair<String, () -> Unit>>("Add to playlist" to { vm.addingToPlaylist = listOf(track) }) +
+        extra + ("Song info" to { vm.openingInfo = track.id })
 
 @Composable
 fun FavouriteButton(track: Track, onClick: () -> Unit) {
@@ -229,6 +238,7 @@ fun PlayButtons(vm: MainViewModel, tracks: List<Track>, modifier: Modifier = Mod
 @Composable
 fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit) {
     val state by vm.player.state.collectAsStateWithLifecycle()
+    val track by vm.currentTrack.collectAsStateWithLifecycle()
     if (state.mediaId == null) return
     Surface(tonalElevation = 3.dp, modifier = Modifier.clickable(onClick = onOpenPlayer)) {
         Row(
@@ -238,7 +248,7 @@ fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit) {
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CoverArt(seed = state.title.orEmpty(), size = 40.dp)
+            CoverArt(track, size = 40.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(state.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)

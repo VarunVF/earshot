@@ -1,6 +1,7 @@
 package io.github.varunvf.player.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -9,6 +10,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 
 private val Context.dataStore by preferencesDataStore(name = "settings")
 
@@ -73,4 +75,25 @@ class SettingsStore(private val context: Context) {
     suspend fun setGroupSort(kind: GroupKind, order: SortOrder<GroupSort>) {
         context.dataStore.edit { it[groupSortKey(kind)] = order.toString() }
     }
+
+    /** The user's preferences, for a backup. Leaves out what only makes sense on this phone. */
+    suspend fun export(): JSONObject {
+        val json = JSONObject()
+        for ((key, value) in context.dataStore.data.first().asMap()) {
+            if (key !in notBackedUp) json.put(key.name, value)
+        }
+        return json
+    }
+
+    /** Takes on preferences from a backup, skipping any this version doesn't have. */
+    suspend fun import(json: JSONObject) {
+        context.dataStore.edit { prefs ->
+            for (key in switches) if (json.has(key.name)) prefs[key] = json.optBoolean(key.name)
+            for (key in choices) if (json.has(key.name)) prefs[key] = json.optString(key.name)
+        }
+    }
+
+    private val notBackedUp: Set<Preferences.Key<*>> = setOf(setupDoneKey, dismissedUntilKey, detailsFilledKey)
+    private val switches = listOf(skipShortKey, checkOnOpenKey)
+    private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey
 }

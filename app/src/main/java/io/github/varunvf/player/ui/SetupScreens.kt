@@ -33,6 +33,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,8 +51,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 
 @Composable
-fun WelcomeScreen(onScan: () -> Unit, onSkip: () -> Unit) {
-    Scaffold { pad ->
+fun WelcomeScreen(vm: MainViewModel, onScan: () -> Unit, onSkip: () -> Unit) {
+    val restore = rememberRestore(vm)
+    Scaffold(snackbarHost = { MessageHost(vm) }) { pad ->
         Column(
             modifier = Modifier
                 .padding(pad)
@@ -80,6 +82,7 @@ fun WelcomeScreen(onScan: () -> Unit, onSkip: () -> Unit) {
             OutlinedButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) {
                 Text("No, I'll add music myself")
             }
+            TextButton(onClick = restore, modifier = Modifier.fillMaxWidth()) { Text("Restore from a backup") }
         }
     }
 }

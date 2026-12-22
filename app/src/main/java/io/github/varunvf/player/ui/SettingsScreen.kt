@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.BuildConfig
+import java.time.LocalDate
 import java.util.Locale
 
 @Composable
@@ -41,6 +42,14 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit, on
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.addFiles(uris)
     }
+    val pickLyrics = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) vm.addLyricsFolder(tree)
+    }
+    val saveBackup = rememberLauncherForActivityResult(
+        // A plain type, so the system picker doesn't add an ending of its own.
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri -> if (uri != null) vm.backUp(uri) }
+    val restore = rememberRestore(vm)
 
     Scaffold(
         topBar = {
@@ -82,6 +91,24 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit, on
                 trailingContent = { Switch(checked = skipShort, onCheckedChange = null) },
             ) { Text("Skip clips under 30 seconds") }
 
+            Section("Lyrics")
+            ListItem(
+                onClick = { pickLyrics.launch(null) },
+                supportingContent = { Text("Pick a folder of .lrc files. Each is matched to the song with the same file name") },
+            ) { Text("Add lyrics files") }
+
+            Section("Backup")
+            ListItem(
+                onClick = { saveBackup.launch("earshot-${LocalDate.now()}.backup") },
+                supportingContent = {
+                    Text("Saves playlists, notes, lyrics, favourites, play counts and settings to one file. Your music isn't included")
+                },
+            ) { Text("Back up") }
+            ListItem(
+                onClick = restore,
+                supportingContent = { Text("Adds what's in a backup to your library. Nothing is removed") },
+            ) { Text("Restore") }
+
             Section("Background playback")
             ListItem(
                 onClick = { openBatterySettings(context) },
@@ -99,6 +126,15 @@ fun SettingsScreen(vm: MainViewModel, onBack: () -> Unit, onScan: () -> Unit, on
             ) { Text("Earshot ${BuildConfig.VERSION_NAME}") }
         }
     }
+}
+
+/** Lets the user pick a backup to restore. */
+@Composable
+fun rememberRestore(vm: MainViewModel): () -> Unit {
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.restore(uri)
+    }
+    return { pick.launch(arrayOf("*/*")) }
 }
 
 @Composable

@@ -1,0 +1,295 @@
+package io.github.varunvf.player.data
+
+import android.content.Context
+import android.net.Uri
+import androidx.room.withTransaction
+import java.io.IOException
+import java.util.UUID
+import java.util.zip.GZIPInputStream
+import java.util.zip.GZIPOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+
+/** How a restore went. */
+data class RestoreResult(
+    val songs: Int,
+    /** Songs from the backup whose files Earshot hasn't found on this phone yet. */
+    val missing: Int,
+    val playlists: Int,
+    val notes: Int,
+)
+
+/** The file isn't an Earshot backup, or this version can't read it. The message is for the user. */
+class NotABackupException(message: String) : IOException(message)
+
+/**
+ * Saves everything the user has made in Earshot to one file, and brings it back. The music
+ * itself isn't included: songs are recorded by their details and matched up with files later.
+ */
+class BackupRepository(
+    private val context: Context,
+    private val database: AppDatabase,
+    private val settings: SettingsStore,
+) {
+    suspend fun backUp(uri: Uri) = withContext(Dispatchers.IO) {
+        val json = export().toString().toByteArray()
+        // "wt" empties the file first, in case the user chose to replace a longer one.
+        val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Couldn't open the file")
+        GZIPOutputStream(out).use { it.write(json) }
+    }
+
+    /**
+     * Adds what's in the backup to what's already here. Nothing is removed, and restoring the
+     * same backup twice changes nothing the second time.
+     */
+    suspend fun restore(uri: Uri): RestoreResult = withContext(Dispatchers.IO) {
+        val json = try {
+            val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't open the file")
+            JSONObject(String(GZIPInputStream(input).use { it.readUpTo(MAX_BACKUP_BYTES) }))
+        } catch (_: java.util.zip.ZipException) {
+            throw NotABackupException("That file isn't an Earshot backup")
+        } catch (_: java.io.EOFException) {
+            throw NotABackupException("That backup is cut short, so it can't be restored")
+        } catch (_: JSONException) {
+            throw NotABackupException("That file isn't an Earshot backup")
+        }
+        if (json.optString("app") != APP) throw NotABackupException("That file isn't an Earshot backup")
+        if (json.optInt("format") > FORMAT) {
+            throw NotABackupException("That backup is from a newer version of Earshot. Update Earshot, then try again")
+        }
+        try {
+            import(json)
+        } catch (_: JSONException) {
+            throw NotABackupException("That backup is damaged, so nothing was restored")
+        }
+    }
+
+    private suspend fun export(): JSONObject {
+        val json = JSONObject().put("app", APP).put("format", FORMAT).put("createdAt", System.currentTimeMillis())
+        database.withTransaction {
+            json.put("songs", database.trackDao().getAll().toJson(::songToJson))
+            json.put(
+                "folders",
+                database.folderDao().getAll().toJson { JSONObject().put("path", it.path).put("included", it.included) },
+            )
+            json.put(
+                "leftOut",
+                database.folderDao().getIgnored().toJson { JSONObject().put("path", it.path).put("folder", it.folder) },
+            )
+            val entries = database.playlistDao().getAllEntries().groupBy { it.playlistId }
+            json.put(
+                "playlists",
+                database.playlistDao().getAll().toJson { playlist ->
+                    JSONObject().put("name", playlist.name).put("createdAt", playlist.createdAt)
+                        .put("songs", JSONArray(entries[playlist.id].orEmpty().map { it.trackId }))
+                },
+            )
+            json.put(
+                "smartPlaylists",
+                database.smartPlaylistDao().getAll().toJson {
+                    JSONObject().put("name", it.name).put("rules", it.rules).put("createdAt", it.createdAt)
+                },
+            )
+            json.put(
+                "notes",
+                database.noteDao().getAll().toJson {
+                    JSONObject().put("song", it.trackId).putOpt("positionMs", it.positionMs)
+                        .put("text", it.text).put("createdAt", it.createdAt)
+                },
+            )
+            json.put(
+                "lyrics",
+                database.lyricsDao().getAll().toJson { JSONObject().put("song", it.trackId).put("text", it.text) },
+            )
+        }
+        return json.put("settings", settings.export())
+    }
+
+    private suspend fun import(json: JSONObject): RestoreResult {
+        val result = database.withTransaction {
+            val (songs, missing) = importSongs(json)
+            importFolders(json)
+            val playlists = importPlaylists(json, songs)
+            importSmartPlaylists(json)
+            val notes = importNotes(json, songs)
+            importLyrics(json, songs)
+            RestoreResult(songs.size, missing, playlists, notes)
+        }
+        json.optJSONObject("settings")?.let { settings.import(it) }
+        return result
+    }
+
+    /** Pairs each song in the backup with one in the library. Returns backup id to library id. */
+    private suspend fun importSongs(json: JSONObject): Pair<Map<Long, Long>, Int> {
+        val dao = database.trackDao()
+        val finder = SongFinder(dao.getAll())
+        val ids = HashMap<Long, Long>()
+        var missing = 0
+        for (song in json.objects("songs")) {
+            val saved = songFromJson(song)
+            val backupId = song.getLong("id")
+            val existing = finder.find(saved)
+            if (existing != null) {
+                dao.setHistory(
+                    existing.id,
+                    favourite = existing.favourite || saved.favourite,
+                    playCount = maxOf(existing.playCount, saved.playCount),
+                    lastPlayedAt = listOfNotNull(existing.lastPlayedAt, saved.lastPlayedAt).maxOrNull(),
+                )
+                ids[backupId] = existing.id
+                if (existing.isMissing) missing++
+            } else {
+                // Kept without a file. The next scan recognises the file and fills in its address.
+                ids[backupId] = dao.insert(
+                    saved.copy(uri = "$MISSING_PREFIX${UUID.randomUUID()}", source = SOURCE_MEDIASTORE, mediaStoreId = null),
+                )
+                missing++
+            }
+        }
+        return ids to missing
+    }
+
+    private suspend fun importFolders(json: JSONObject) {
+        val dao = database.folderDao()
+        val chosen = dao.getAll().mapTo(HashSet()) { it.path }
+        dao.upsertAll(
+            json.objects("folders").map { FolderChoice(it.getString("path"), it.getBoolean("included")) }
+                .filter { it.path !in chosen },
+        )
+        dao.ignore(json.objects("leftOut").map { IgnoredFile(it.getString("path"), it.getString("folder")) })
+    }
+
+    private suspend fun importPlaylists(json: JSONObject, songs: Map<Long, Long>): Int {
+        val dao = database.playlistDao()
+        val present = dao.getAll().associate { it.name to dao.trackIds(it.id) }
+        val names = present.keys.toMutableList()
+        var added = 0
+        for (playlist in json.objects("playlists")) {
+            val name = playlist.getString("name")
+            val backupIds = playlist.getJSONArray("songs")
+            val trackIds = (0 until backupIds.length()).mapNotNull { songs[backupIds.getLong(it)] }
+            if (present[name] == trackIds) continue
+            val unique = PlaylistRepository.uniqueName(name, names)
+            // An earlier restore may already have added it under its new name.
+            if (names.any { it.startsWith("$name (") && present[it] == trackIds }) continue
+            dao.create(Playlist(name = unique, createdAt = playlist.getLong("createdAt")), trackIds)
+            names += unique
+            added++
+        }
+        return added
+    }
+
+    private suspend fun importSmartPlaylists(json: JSONObject) {
+        val dao = database.smartPlaylistDao()
+        val present = dao.getAll().mapTo(HashSet()) { it.name to it.rules }
+        val names = present.mapTo(ArrayList()) { it.first }
+        for (playlist in json.objects("smartPlaylists")) {
+            val name = playlist.getString("name")
+            val rules = playlist.getString("rules")
+            if (present.any { (n, r) -> r == rules && (n == name || n.startsWith("$name (")) }) continue
+            val unique = PlaylistRepository.uniqueName(name, names)
+            dao.save(SmartPlaylist(name = unique, rules = rules, createdAt = playlist.getLong("createdAt")))
+            names += unique
+        }
+    }
+
+    private suspend fun importNotes(json: JSONObject, songs: Map<Long, Long>): Int {
+        val dao = database.noteDao()
+        val present = dao.getAll().mapTo(HashSet()) { Triple(it.trackId, it.positionMs, it.text) }
+        var added = 0
+        for (note in json.objects("notes")) {
+            val trackId = songs[note.getLong("song")] ?: continue
+            val position = note.longOrNull("positionMs")
+            val text = note.getString("text")
+            if (!present.add(Triple(trackId, position, text))) continue
+            dao.save(Note(trackId = trackId, positionMs = position, text = text, createdAt = note.getLong("createdAt")))
+            added++
+        }
+        return added
+    }
+
+    private suspend fun importLyrics(json: JSONObject, songs: Map<Long, Long>) {
+        val dao = database.lyricsDao()
+        val present = dao.getAll().mapTo(HashSet()) { it.trackId }
+        dao.saveAll(
+            json.objects("lyrics").mapNotNull { saved ->
+                songs[saved.getLong("song")]?.takeIf(present::add)?.let { SavedLyrics(it, saved.getString("text")) }
+            },
+        )
+    }
+
+    private fun songToJson(t: Track) = JSONObject()
+        .put("id", t.id)
+        .put("uri", t.uri)
+        .put("title", t.title)
+        .putOpt("artist", t.artist)
+        .putOpt("album", t.album)
+        .put("durationMs", t.durationMs)
+        .put("folder", t.folder)
+        .putOpt("mimeType", t.mimeType)
+        .put("sizeBytes", t.sizeBytes)
+        .put("dateAddedSec", t.dateAddedSec)
+        .put("favourite", t.favourite)
+        .put("playCount", t.playCount)
+        .putOpt("lastPlayedAt", t.lastPlayedAt)
+        .putOpt("path", t.path)
+        .putOpt("trackNumber", t.trackNumber)
+        .putOpt("albumArtist", t.albumArtist)
+        .putOpt("year", t.year)
+
+    private fun songFromJson(o: JSONObject) = Track(
+        uri = o.getString("uri"),
+        source = SOURCE_MEDIASTORE,
+        mediaStoreId = null,
+        title = o.getString("title"),
+        artist = o.textOrNull("artist"),
+        album = o.textOrNull("album"),
+        durationMs = o.getLong("durationMs"),
+        folder = o.getString("folder"),
+        mimeType = o.textOrNull("mimeType"),
+        sizeBytes = o.getLong("sizeBytes"),
+        dateAddedSec = o.getLong("dateAddedSec"),
+        favourite = o.getBoolean("favourite"),
+        playCount = o.getInt("playCount"),
+        lastPlayedAt = o.longOrNull("lastPlayedAt"),
+        path = o.textOrNull("path"),
+        trackNumber = o.longOrNull("trackNumber")?.toInt(),
+        albumArtist = o.textOrNull("albumArtist"),
+        year = o.longOrNull("year")?.toInt(),
+    )
+
+    /** Finds a backed-up song in the library, even if its file has moved since. Each is found once. */
+    private class SongFinder(library: List<Track>) {
+        private val free = library.associateByTo(HashMap()) { it.id }
+        private val byPath = library.filter { it.path?.startsWith("/") == true }.associateBy { it.path }
+        private val byFile = library.groupBy(::fileKey)
+
+        fun find(saved: Track): Track? {
+            val match = byPath[saved.path]?.takeIf { it.id in free }
+                ?: byFile[fileKey(saved)]?.filter { it.id in free }
+                    ?.let { same -> same.firstOrNull { it.uri == saved.uri } ?: same.singleOrNull() }
+            return match?.also { free.remove(it.id) }
+        }
+
+        private fun fileKey(t: Track) = Triple(t.sizeBytes, t.durationMs, t.title)
+    }
+
+    private fun <T> List<T>.toJson(item: (T) -> JSONObject) = JSONArray(map(item))
+
+    private fun JSONObject.objects(name: String): List<JSONObject> =
+        optJSONArray(name)?.let { a -> (0 until a.length()).map(a::getJSONObject) }.orEmpty()
+
+    private fun JSONObject.textOrNull(name: String) = if (isNull(name)) null else getString(name)
+    private fun JSONObject.longOrNull(name: String) = if (isNull(name)) null else getLong(name)
+
+    companion object {
+        private const val APP = "earshot"
+
+        /** Goes up only if older versions of Earshot couldn't read the file. Extra parts are fine. */
+        private const val FORMAT = 1
+        private const val MAX_BACKUP_BYTES = 256 * 1024 * 1024
+    }
+}
