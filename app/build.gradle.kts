@@ -12,7 +12,10 @@ val releaseKeystore: String? = System.getenv("EARSHOT_KEYSTORE_PATH")
 
 android {
     namespace = "io.github.varunvf.player"
-    compileSdk = 37
+    // Compose 1.13 needs the Android 17 QPR1 SDK (API 37.1).
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         // Neutral ID on purpose: the app's display name can change without
