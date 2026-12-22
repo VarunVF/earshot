@@ -8,4 +8,4 @@
 | 4 | Practice and polish | Practice mode: named sections, A–B loop, a speed trainer that ramps up, key shift, count-in. Sleep timer, resume for long files, multiple queues, gapless and ReplayGain. |
 | 5 | Extras | Stage mode and setlists with foot-pedal control, home screen widget, equaliser, tag editing, listening stats, Android Auto browsing, F-Droid release. |
 
-Before the first public release: turn on Room schema export so later versions can migrate the database without losing notes or playlists.
+Every change to the database needs a higher version number and a migration, so updates keep people's notes and playlists. The build saves each version's schema in `app/schemas`, and those files are committed.
