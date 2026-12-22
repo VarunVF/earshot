@@ -8,7 +8,7 @@ plugins {
 }
 
 // Release signing comes from environment variables set by the release workflow
-// (see docs/CICD_SETUP.md). Without them, release builds come out unsigned.
+// (.github/workflows/release.yml). Without them, release builds come out unsigned.
 val releaseKeystore: String? = System.getenv("EARSHOT_KEYSTORE_PATH")
 
 android {

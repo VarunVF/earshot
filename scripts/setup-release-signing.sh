@@ -9,6 +9,9 @@
 #   scripts/setup-release-signing.sh                    # make a new key in ~/earshot-signing
 #   scripts/setup-release-signing.sh path/to/key.jks    # use an existing key instead
 #
+# In a fork, set EARSHOT_REPO=you/earshot so the secrets go to your repo.
+# Android only installs an update signed with the same key, so back the key up.
+#
 # Needs: keytool (comes with any JDK), base64, and the GitHub CLI signed in (gh auth status).
 set -euo pipefail
 
