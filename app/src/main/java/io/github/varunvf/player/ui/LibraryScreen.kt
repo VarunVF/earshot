@@ -179,7 +179,7 @@ private fun SongList(vm: MainViewModel, query: String) {
             TrackRow(
                 track = track,
                 isCurrent = player.mediaId == track.id.toString(),
-                onClick = { vm.player.playTracks(shown, index) },
+                onClick = { vm.player.playTracks(shown, index, if (favouritesOnly) "Favourites" else "All songs") },
                 onFavourite = { vm.toggleFavourite(track) },
                 menu = songMenu(vm, track),
             )

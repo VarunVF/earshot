@@ -104,6 +104,13 @@ class BackupRepository(
                 "lyrics",
                 database.lyricsDao().getAll().toJson { JSONObject().put("song", it.trackId).put("text", it.text) },
             )
+            json.put(
+                "sections",
+                database.practiceDao().getAllSections().toJson {
+                    JSONObject().put("song", it.trackId).put("name", it.name).put("startMs", it.startMs).put("endMs", it.endMs)
+                },
+            )
+            json.put("practice", database.practiceDao().getAll().toJson(::practiceToJson))
         }
         return json.put("settings", settings.export())
     }
@@ -116,6 +123,7 @@ class BackupRepository(
             importSmartPlaylists(json)
             val notes = importNotes(json, songs)
             importLyrics(json, songs)
+            importPractice(json, songs)
             RestoreResult(songs.size, missing, playlists, notes)
         }
         json.optJSONObject("settings")?.let { settings.import(it) }
@@ -220,6 +228,48 @@ class BackupRepository(
             },
         )
     }
+
+    private suspend fun importPractice(json: JSONObject, songs: Map<Long, Long>) {
+        val dao = database.practiceDao()
+        val sections = dao.getAllSections().mapTo(HashSet()) { it.copy(id = 0) }
+        for (saved in json.objects("sections")) {
+            val trackId = songs[saved.getLong("song")] ?: continue
+            val section = Section(0, trackId, saved.getString("name"), saved.getLong("startMs"), saved.getLong("endMs"))
+            if (sections.add(section)) dao.saveSection(section)
+        }
+        val present = dao.getAll().mapTo(HashSet()) { it.trackId }
+        for (saved in json.objects("practice")) {
+            val trackId = songs[saved.getLong("song")] ?: continue
+            if (present.add(trackId)) dao.save(practiceFromJson(saved, trackId))
+        }
+    }
+
+    private fun practiceToJson(p: Practice) = JSONObject()
+        .put("song", p.trackId)
+        .put("speed", p.speed)
+        .put("semitones", p.semitones)
+        .putOpt("loopStartMs", p.loopStartMs)
+        .putOpt("loopEndMs", p.loopEndMs)
+        .put("countInBeats", p.countInBeats)
+        .put("bpm", p.bpm)
+        .put("trainer", p.trainer)
+        .put("trainerTarget", p.trainerTarget)
+        .put("trainerStep", p.trainerStep)
+        .put("trainerRepeats", p.trainerRepeats)
+
+    private fun practiceFromJson(o: JSONObject, trackId: Long) = Practice(
+        trackId = trackId,
+        speed = o.getInt("speed"),
+        semitones = o.getInt("semitones"),
+        loopStartMs = o.longOrNull("loopStartMs"),
+        loopEndMs = o.longOrNull("loopEndMs"),
+        countInBeats = o.getInt("countInBeats"),
+        bpm = o.getInt("bpm"),
+        trainer = o.getBoolean("trainer"),
+        trainerTarget = o.getInt("trainerTarget"),
+        trainerStep = o.getInt("trainerStep"),
+        trainerRepeats = o.getInt("trainerRepeats"),
+    )
 
     private fun songToJson(t: Track) = JSONObject()
         .put("id", t.id)

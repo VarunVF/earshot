@@ -1,0 +1,10 @@
+Practice along, and more ways to listen.
+
+- Practice mode: loop part of a song, change speed and key, save named sections, speed up as you repeat, and count in
+- Sleep timer with a fade-out
+- Long songs carry on where they stopped
+- Queues you can edit, set aside and return to
+- ReplayGain, off until you turn it on
+- A song counts as played after 30 seconds, or half of a short one
+
+Updating keeps your library. Not yet tried on a phone, so how loops and key changes sound is unchecked.

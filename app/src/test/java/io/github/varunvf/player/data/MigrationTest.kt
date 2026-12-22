@@ -92,4 +92,24 @@ class MigrationTest {
         assertTrue(db.noteDao().getAll().isEmpty() && db.lyricsDao().getAll().isEmpty())
         db.close()
     }
+
+    @Test
+    fun updatingFrom030KeepsNotes() = runBlocking {
+        createOldDatabase(3).use { old ->
+            old.execSQL(
+                "INSERT INTO tracks VALUES (7, 'content://media/1', 'mediastore', 1, 'Tide', 'Kavi', 'Low Pressure', " +
+                    "185000, 'Music/Kavi', 'audio/mpeg', 4000000, 1700000000, 1, 12, 1700000500, '/x/Tide.mp3', 2, NULL, 2021)",
+            )
+            old.execSQL("INSERT INTO notes VALUES (1, 7, 61000, 'Bridge', 5)")
+            old.execSQL("INSERT INTO smart_playlists VALUES (1, 'Loved', '{}', 5)")
+        }
+
+        val db = AppDatabase.build(context)
+        assertEquals(Note(1, 7, 61_000, "Bridge", 5), db.noteDao().getAll().single())
+        assertEquals("Loved", db.smartPlaylistDao().getAll().single().name)
+        db.practiceDao().save(Practice(7, speed = 80))
+        db.practiceDao().save(Practice(99)) // Not in the library, so there's nothing to save it for.
+        assertEquals(listOf(7L), db.practiceDao().getAll().map { it.trackId })
+        db.close()
+    }
 }

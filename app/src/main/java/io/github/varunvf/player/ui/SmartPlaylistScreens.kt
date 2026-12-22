@@ -79,6 +79,7 @@ fun SmartPlaylistScreen(
                             buildList {
                                 add("Edit rules" to onEdit)
                                 if (tracks.isNotEmpty()) {
+                                    addAll(queueMenu(vm, tracks, playlist.name))
                                     add("Save as normal playlist" to { vm.savePlaylistCopy(playlist.name, tracks, normal.orEmpty()) })
                                 }
                                 add("Delete smart playlist" to { deleting = true })
@@ -104,14 +105,14 @@ fun SmartPlaylistScreen(
                         else "${songCount(tracks.size)} · ${formatDuration(tracks.sumOf { it.durationMs })}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (tracks.isNotEmpty()) PlayButtons(vm, tracks)
+                    if (tracks.isNotEmpty()) PlayButtons(vm, tracks, playlist.name)
                 }
             }
             itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
                 TrackRow(
                     track = track,
                     isCurrent = player.mediaId == track.id.toString(),
-                    onClick = { vm.player.playTracks(tracks, index) },
+                    onClick = { vm.player.playTracks(tracks, index, playlist.name) },
                     onFavourite = { vm.toggleFavourite(track) },
                     menu = songMenu(vm, track),
                 )

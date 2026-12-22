@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Repeat
@@ -47,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,10 +60,10 @@ import io.github.varunvf.player.data.formatDuration
 import io.github.varunvf.player.playback.PlayerUiState
 import kotlinx.coroutines.delay
 
-private enum class PlayerPane(val label: String) { Cover("Cover"), Lyrics("Lyrics"), Notes("Notes") }
+private enum class PlayerPane(val label: String) { Cover("Cover"), Lyrics("Lyrics"), Notes("Notes"), Practice("Practice") }
 
 @Composable
-fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit) {
+fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onOpenQueue: () -> Unit) {
     val state by vm.player.state.collectAsStateWithLifecycle()
     val track by vm.currentTrack.collectAsStateWithLifecycle()
     var pane by rememberSaveable { mutableStateOf(PlayerPane.Cover) }
@@ -79,7 +81,13 @@ fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("Now playing") },
                 navigationIcon = { BackButton(onBack) },
-                actions = { track?.let { OverflowMenu(songMenu(vm, it)) } },
+                actions = {
+                    SleepTimerButton(vm.sleepTimer)
+                    IconButton(onClick = onOpenQueue) {
+                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Queue")
+                    }
+                    track?.let { OverflowMenu(songMenu(vm, it)) }
+                },
             )
         },
         snackbarHost = { MessageHost(vm) },
@@ -112,7 +120,7 @@ fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit) {
     }
 }
 
-/** The cover, lyrics or notes, with tabs to switch between them. */
+/** The cover, lyrics, notes or practice tools, with tabs to switch between them. */
 @Composable
 private fun PanePicker(
     vm: MainViewModel,
@@ -142,8 +150,11 @@ private fun PanePicker(
             }
             // A new song starts afresh, so the last one's lyrics don't linger while its file is read.
             else -> key(track.id) {
-                if (pane == PlayerPane.Lyrics) LyricsPane(vm, track, position)
-                else NotesList(vm, track, position = position, onSeek = vm.player::seekTo)
+                when (pane) {
+                    PlayerPane.Lyrics -> LyricsPane(vm, track, position)
+                    PlayerPane.Practice -> PracticePane(vm, track, position)
+                    else -> NotesList(vm, track, position = position, onSeek = vm.player::seekTo)
+                }
             }
         }
     }
@@ -151,6 +162,8 @@ private fun PanePicker(
 
 @Composable
 private fun Controls(vm: MainViewModel, state: PlayerUiState, track: Track?, position: Long) {
+    val practice by vm.practice.state.collectAsStateWithLifecycle()
+    val countingIn = practice?.countingIn == true
     val notes by remember(track?.id) { vm.notesFor(track?.id ?: 0) }.collectAsStateWithLifecycle(emptyList())
 
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -171,7 +184,10 @@ private fun Controls(vm: MainViewModel, state: PlayerUiState, track: Track?, pos
         }
         if (track != null) FavouriteButton(track) { vm.toggleFavourite(track) }
     }
-    SeekBar(state.durationMs, position, notes, onSeek = vm.player::seekTo)
+    val loop = practice?.practice?.let { p ->
+        if (p.loopStartMs == null && p.loopEndMs == null) null else (p.loopStartMs ?: 0)..(p.loopEndMs ?: state.durationMs)
+    }
+    SeekBar(state.durationMs, position, notes, onSeek = vm.player::seekTo, loop = loop)
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -187,8 +203,8 @@ private fun Controls(vm: MainViewModel, state: PlayerUiState, track: Track?, pos
         }
         FilledIconButton(onClick = vm.player::togglePlay, modifier = Modifier.size(72.dp)) {
             Icon(
-                if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                contentDescription = if (state.isPlaying) "Pause" else "Play",
+                if (state.isPlaying || countingIn) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = if (state.isPlaying || countingIn) "Pause" else "Play",
                 modifier = Modifier.size(36.dp),
             )
         }
@@ -210,9 +226,9 @@ private fun Controls(vm: MainViewModel, state: PlayerUiState, track: Track?, pos
     }
 }
 
-/** The seek bar, with a dot for each timestamped note, and the note for this moment under it. */
+/** The seek bar, with a dot for each timestamped note, a line for the part that repeats, and the note for this moment under it. */
 @Composable
-fun SeekBar(durationMs: Long, position: Long, notes: List<Note>, onSeek: (Long) -> Unit) {
+fun SeekBar(durationMs: Long, position: Long, notes: List<Note>, onSeek: (Long) -> Unit, loop: LongRange? = null) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     val duration = durationMs.coerceAtLeast(1L).toFloat()
     val seekBar = remember(duration) { SliderState(value = 0f, trackRange = 0f..duration) }
@@ -221,6 +237,7 @@ fun SeekBar(durationMs: Long, position: Long, notes: List<Note>, onSeek: (Long) 
     }
     val timed = remember(notes) { notes.filter { it.positionMs != null } }
     val dot = MaterialTheme.colorScheme.secondary
+    val line = MaterialTheme.colorScheme.primary
 
     Text(
         noteAt(timed, dragging?.toLong() ?: position)?.text.orEmpty(),
@@ -241,11 +258,14 @@ fun SeekBar(durationMs: Long, position: Long, notes: List<Note>, onSeek: (Long) 
             dragging = null
         },
     )
-    if (timed.isNotEmpty() && durationMs > 0) {
+    if ((timed.isNotEmpty() || loop != null) && durationMs > 0) {
         Canvas(Modifier.fillMaxWidth().height(6.dp)) {
+            fun at(ms: Long) = Offset((ms / duration).coerceIn(0f, 1f) * size.width, size.height / 2)
+            if (loop != null) {
+                drawLine(line, at(loop.first), at(loop.last), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+            }
             for (note in timed) {
-                val fraction = (note.positionMs!! / duration).coerceIn(0f, 1f)
-                drawCircle(dot, radius = 3.dp.toPx(), center = Offset(fraction * size.width, size.height / 2))
+                drawCircle(dot, radius = 3.dp.toPx(), center = at(note.positionMs!!))
             }
         }
     } else {

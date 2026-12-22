@@ -147,8 +147,20 @@ fun TrackRow(
 
 /** What every list offers for a song, with anything else a list adds. */
 fun songMenu(vm: MainViewModel, track: Track, vararg extra: Pair<String, () -> Unit>): List<Pair<String, () -> Unit>> =
-    listOf<Pair<String, () -> Unit>>("Add to playlist" to { vm.addingToPlaylist = listOf(track) }) +
-        extra + ("Song info" to { vm.openingInfo = track.id })
+    listOf<Pair<String, () -> Unit>>(
+        "Play next" to { vm.enqueue(listOf(track), next = true) },
+        "Add to queue" to { vm.enqueue(listOf(track), next = false) },
+        "Add to playlist" to { vm.addingToPlaylist = listOf(track) },
+    ) + extra + ("Song info" to { vm.openingInfo = track.id })
+
+/** What to do with a whole list of songs called [name], besides playing it now. */
+fun queueMenu(vm: MainViewModel, tracks: List<Track>, name: String): List<Pair<String, () -> Unit>> = listOf(
+    "Play in a new queue" to { vm.player.playTracks(tracks, 0, name, asNew = true) },
+    "Add all to queue" to { vm.enqueue(tracks, next = false) },
+)
+
+fun listMenu(vm: MainViewModel, tracks: List<Track>, name: String): List<Pair<String, () -> Unit>> =
+    queueMenu(vm, tracks, name) + ("Add all to playlist" to { vm.addingToPlaylist = tracks })
 
 @Composable
 fun FavouriteButton(track: Track, onClick: () -> Unit) {
@@ -219,14 +231,14 @@ private fun DirectionIcon(descending: Boolean) {
 }
 
 @Composable
-fun PlayButtons(vm: MainViewModel, tracks: List<Track>, modifier: Modifier = Modifier) {
+fun PlayButtons(vm: MainViewModel, tracks: List<Track>, name: String, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { vm.player.playTracks(tracks, 0) }, enabled = tracks.isNotEmpty()) {
+        Button(onClick = { vm.player.playTracks(tracks, 0, name) }, enabled = tracks.isNotEmpty()) {
             Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Play")
         }
-        OutlinedButton(onClick = { vm.player.shuffleTracks(tracks) }, enabled = tracks.isNotEmpty()) {
+        OutlinedButton(onClick = { vm.player.shuffleTracks(tracks, name) }, enabled = tracks.isNotEmpty()) {
             Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Shuffle")

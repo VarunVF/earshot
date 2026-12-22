@@ -210,6 +210,7 @@ fun PlaylistScreen(
                         buildList {
                             add("Rename" to { renaming = true })
                             if (tracks.isNotEmpty()) {
+                                addAll(queueMenu(vm, tracks, name))
                                 add("Export as M3U" to { exportM3u.launch("${name.replace('/', '-')}.m3u8") })
                             }
                             add("Delete playlist" to { deleting = true })
@@ -233,7 +234,7 @@ fun PlaylistScreen(
                         else "${songCount(tracks.size)} · ${formatDuration(tracks.sumOf { it.durationMs })}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (tracks.isNotEmpty()) PlayButtons(vm, tracks)
+                    if (tracks.isNotEmpty()) PlayButtons(vm, tracks, name)
                     OutlinedButton(onClick = onAddSongs) {
                         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Text("Add songs", Modifier.padding(start = 8.dp))
@@ -245,7 +246,7 @@ fun PlaylistScreen(
                 TrackRow(
                     track = entry.track,
                     isCurrent = player.mediaId == entry.track.id.toString(),
-                    onClick = { vm.player.playTracks(tracks, index) },
+                    onClick = { vm.player.playTracks(tracks, index, name) },
                     onFavourite = { vm.toggleFavourite(entry.track) },
                     menu = songMenu(vm, entry.track, "Remove from playlist" to { vm.removeFromPlaylist(entry.entryId) }),
                     modifier = Modifier

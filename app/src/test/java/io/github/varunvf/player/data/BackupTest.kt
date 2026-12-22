@@ -47,9 +47,13 @@ class BackupTest {
         oldPhone.noteDao().save(Note(trackId = 12, positionMs = null, text = "Capo 2", createdAt = 3))
         oldPhone.lyricsDao().saveAll(listOf(SavedLyrics(12, "la la")))
         SmartPlaylistRepository(oldPhone).save(0, "Loved", SmartRules(listOf(SmartRule(SmartField.Favourite, SmartOp.Yes))))
+        oldPhone.practiceDao().saveSection(Section(trackId = 11, name = "Bridge", startMs = 60_000, endMs = 80_000))
+        oldPhone.practiceDao().save(Practice(11, speed = 70, loopEndMs = 80_000, trainer = true))
         settings.setSkipShortClips(false)
+        settings.setResumeFromMinutes(30)
         BackupRepository(context, oldPhone, settings).backUp(uri)
         settings.setSkipShortClips(true)
+        settings.setResumeFromMinutes(0)
     }
 
     private suspend fun playlist(db: AppDatabase, name: String): List<String> {
@@ -76,6 +80,8 @@ class BackupTest {
         val tide = newPhone.trackDao().getAll().single { it.title == "Tide" }
         assertEquals("content://media/71", tide.uri)
         assertEquals(Triple(true, 7, 500L), Triple(tide.favourite, tide.playCount, tide.lastPlayedAt))
+        assertEquals(Practice(tide.id, speed = 70, loopEndMs = 80_000, trainer = true), newPhone.practiceDao().get(tide.id))
+        assertEquals(30, settings.resumeFromMinutes.first())
         assertEquals(listOf("Bridge"), newPhone.noteDao().observe(tide.id).first().map { it.text })
     }
 
@@ -99,6 +105,7 @@ class BackupTest {
         assertEquals(3, newPhone.trackDao().getAll().size)
         assertEquals(2, newPhone.playlistDao().getAll().size)
         assertEquals(1, newPhone.smartPlaylistDao().getAll().size)
+        assertEquals(1, newPhone.practiceDao().getAllSections().size)
     }
 
     @Test

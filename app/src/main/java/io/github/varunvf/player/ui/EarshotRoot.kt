@@ -17,7 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.varunvf.player.data.GroupKind
 
-private enum class Screen { Library, NowPlaying, Settings, Folders, Review, Album, Artist, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo }
+private enum class Screen { Library, NowPlaying, Settings, Folders, Review, Album, Artist, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue }
 
 /** A screen and what it shows: a playlist's id, or the key of an album, artist or folder. */
 private data class Route(val screen: Screen, val arg: String = "")
@@ -100,7 +100,8 @@ private fun MainFlow(vm: MainViewModel) {
                 onOpenSmartPlaylist = { open(Route(Screen.SmartPlaylist, it.toString())) },
                 onNewSmartPlaylist = { open(Route(Screen.EditSmartPlaylist, "0")) },
             )
-            Screen.NowPlaying -> NowPlayingScreen(vm, onBack = back)
+            Screen.NowPlaying -> NowPlayingScreen(vm, onBack = back, onOpenQueue = { open(Route(Screen.Queue)) })
+            Screen.Queue -> QueueScreen(vm, onBack = back)
             Screen.Settings -> SettingsScreen(
                 vm,
                 onBack = back,
