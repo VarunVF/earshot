@@ -1,9 +1,17 @@
 name: Release
 
-# Runs when you push a version tag such as v0.1.0. See docs/CICD_SETUP.md.
+# Two ways to release (see docs/CICD_SETUP.md):
+#  - GitHub > Actions > Release > Run workflow, and type a version like 0.2.0
+#  - or push a version tag such as v0.2.0
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, like 0.2.0. Must be higher than the last release."
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -23,17 +31,29 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: Work out version from tag
+      - name: Work out version
         id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          ver="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            ver="${INPUT_VERSION#v}"
+          else
+            ver="${GITHUB_REF_NAME#v}"
+          fi
           if [[ ! "$ver" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "::error::Tag must look like v1.2.3, got $GITHUB_REF_NAME"
+            echo "::error::Version must look like 1.2.3, got '$ver'"
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]] && gh release view "v$ver" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release v$ver already exists. Pick a higher version."
             exit 1
           fi
           # 1.2.3 -> 10203. Always increases as versions increase, as Android requires.
           code=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
           echo "name=$ver" >> "$GITHUB_OUTPUT"
+          echo "tag=v$ver" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
       - name: Restore signing key
@@ -76,8 +96,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.name }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          gh release create "$GITHUB_REF_NAME" "earshot-$VERSION.apk" SHA256SUMS.txt \
+          # Creates the tag on this commit if it doesn't exist yet (the "Run workflow" route).
+          gh release create "$TAG" "earshot-$VERSION.apk" SHA256SUMS.txt \
+            --target "$GITHUB_SHA" \
             --title "Earshot $VERSION" \
             --generate-notes
 
