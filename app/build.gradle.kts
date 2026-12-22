@@ -1,9 +1,7 @@
 import com.android.build.api.artifact.SingleArtifact
-import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
 }
@@ -14,14 +12,14 @@ val releaseKeystore: String? = System.getenv("EARSHOT_KEYSTORE_PATH")
 
 android {
     namespace = "io.github.varunvf.player"
-    compileSdk = 35
+    compileSdk = 37
 
     defaultConfig {
         // Neutral ID on purpose: the app's display name can change without
         // turning it into a different app for Android or the app stores.
         applicationId = "io.github.varunvf.player"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         versionCode = System.getenv("EARSHOT_VERSION_CODE")?.toInt() ?: 1
         versionName = System.getenv("EARSHOT_VERSION_NAME") ?: "0.1.0"
     }
@@ -71,10 +69,6 @@ android {
         abortOnError = true
         warningsAsErrors = false
     }
-}
-
-kotlin {
-    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
 }
 
 ksp {
