@@ -1,8 +1,9 @@
 name: Release
 
-# Two ways to release (see docs/CICD_SETUP.md):
+# Two ways to release:
 #  - GitHub > Actions > Release > Run workflow, and type a version like 0.2.0
 #  - or push a version tag such as v0.2.0
+# Signing needs four repo secrets, which scripts/setup-release-signing.sh creates.
 on:
   push:
     tags: ["v*.*.*"]
@@ -61,7 +62,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           if [[ -z "$KEYSTORE_BASE64" ]]; then
-            echo "::error::The KEYSTORE_BASE64 secret is missing. Follow docs/CICD_SETUP.md to add it."
+            echo "::error::The KEYSTORE_BASE64 secret is missing. Run scripts/setup-release-signing.sh to add it."
             exit 1
           fi
           echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"

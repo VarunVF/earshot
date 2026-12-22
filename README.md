@@ -46,7 +46,7 @@ Other useful tasks:
 
 ## CI/CD
 
-GitHub Actions builds, lints and tests every push and pull request, and turns version tags into signed releases. One-time setup for releases: [docs/CICD_SETUP.md](docs/CICD_SETUP.md).
+GitHub Actions lints, tests and builds every pull request and every push to `main`, and turns version tags into signed releases. Each release comes with a `SHA256SUMS.txt` to check your download against.
 
 ## Licence
 
