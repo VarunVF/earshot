@@ -9,14 +9,21 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.varunvf.player.EarshotApp
+import io.github.varunvf.player.data.AudioFormat
+import io.github.varunvf.player.data.FilledSmartPlaylist
 import io.github.varunvf.player.data.FolderSummary
 import io.github.varunvf.player.data.GroupKind
 import io.github.varunvf.player.data.GroupSort
 import io.github.varunvf.player.data.ImportedPlaylist
 import io.github.varunvf.player.data.LibraryViews
+import io.github.varunvf.player.data.Lyrics
+import io.github.varunvf.player.data.NotABackupException
+import io.github.varunvf.player.data.Note
+import io.github.varunvf.player.data.PlaylistRepository
 import io.github.varunvf.player.data.PlaylistSummary
 import io.github.varunvf.player.data.PlaylistTrack
 import io.github.varunvf.player.data.ScanReview
+import io.github.varunvf.player.data.SmartRules
 import io.github.varunvf.player.data.SongSort
 import io.github.varunvf.player.data.SortOrder
 import io.github.varunvf.player.data.Track
@@ -27,6 +34,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -67,6 +75,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val playlists: StateFlow<List<PlaylistSummary>?> =
         playlistStore.all.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val smartPlaylists: StateFlow<List<FilledSmartPlaylist>?> =
+        earshot.smartPlaylists.all.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** The song that's playing, as the library has it. */
+    val currentTrack: StateFlow<Track?> =
+        combine(player.state.map { it.mediaId }.distinctUntilChanged(), library.allTracks) { id, tracks ->
+            tracks.firstOrNull { it.id.toString() == id }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     fun playlistTracks(id: Long): Flow<List<PlaylistTrack>> = playlistStore.tracksIn(id)
 
     val setupDone: StateFlow<Boolean?> =
@@ -103,6 +120,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Songs waiting for the user to pick a playlist for them. */
     var addingToPlaylist by mutableStateOf<List<Track>?>(null)
     var importedPlaylist by mutableStateOf<ImportedPlaylist?>(null)
+
+    /** A song whose info screen should open. */
+    var openingInfo by mutableStateOf<Long?>(null)
+
+    /** Set after a restore, to look for the files of the songs it brought back. */
+    var findingRestoredSongs by mutableStateOf(false)
+
+    init {
+        viewModelScope.launch {
+            player.failures.collect { message = "Couldn't play $it. Its file may have been moved or deleted" }
+        }
+    }
 
     fun scan() {
         if (scanning) return
@@ -271,6 +300,75 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun saveSmartPlaylist(id: Long, name: String, rules: SmartRules) {
+        viewModelScope.launch { earshot.smartPlaylists.save(id, name, rules) }
+    }
+
+    /** Keeps the songs a smart playlist has now as a normal playlist. */
+    fun savePlaylistCopy(name: String, tracks: List<Track>, existing: List<PlaylistSummary>) =
+        createPlaylist(PlaylistRepository.uniqueName(name, existing.map { it.name }), tracks)
+
+    fun deleteSmartPlaylist(id: Long) {
+        viewModelScope.launch { earshot.smartPlaylists.delete(id) }
+    }
+
+    fun notesFor(trackId: Long): Flow<List<Note>> = earshot.notes.notesFor(trackId)
+
+    fun saveNote(note: Note) {
+        viewModelScope.launch { earshot.notes.save(note) }
+    }
+
+    fun deleteNote(note: Note) {
+        viewModelScope.launch { earshot.notes.delete(note) }
+    }
+
+    /** The song's lyrics: ones the user added if there are any, or else the ones in its file. */
+    fun lyricsFor(track: Track): Flow<SongLyrics> = earshot.notes.savedLyrics(track.id).map { added ->
+        SongLyrics(added ?: earshot.songFiles.lyrics(track), addedByUser = added != null)
+    }
+
+    fun addLyrics(track: Track, uri: Uri) {
+        viewModelScope.launch {
+            message = runCatching { earshot.notes.addLyrics(track.id, uri) }.fold(
+                { if (it) "Added lyrics to ${track.title}" else "That file has no lyrics in it" },
+                { "Couldn't read that file" },
+            )
+        }
+    }
+
+    fun removeLyrics(track: Track) {
+        viewModelScope.launch { earshot.notes.removeLyrics(track.id) }
+    }
+
+    fun addLyricsFolder(tree: Uri) {
+        viewModelScope.launch {
+            message = runCatching { earshot.notes.addLyricsFolder(tree) }.fold(
+                { if (it == 0) "No .lrc files there match your songs" else "Added lyrics to ${songCount(it)}" },
+                { "Couldn't read that folder" },
+            )
+        }
+    }
+
+    suspend fun audioFormat(track: Track): AudioFormat? = earshot.songFiles.format(track)
+
+    fun backUp(uri: Uri) {
+        viewModelScope.launch {
+            message = runCatching { earshot.backup.backUp(uri) }.fold({ "Backup saved" }, { "Couldn't save the backup there" })
+        }
+    }
+
+    fun restore(uri: Uri) {
+        viewModelScope.launch {
+            runCatching { earshot.backup.restore(uri) }
+                .onSuccess {
+                    message = "Restored ${songCount(it.songs)}, ${it.playlists} new playlists and ${it.notes} new notes"
+                    if (setupDone.value != true) settings.setSetupDone(true)
+                    if (it.missing > 0) findingRestoredSongs = true
+                }
+                .onFailure { message = (it as? NotABackupException)?.message ?: "Couldn't read that file" }
+        }
+    }
+
     fun setSongSort(order: SortOrder<SongSort>) {
         viewModelScope.launch { settings.setSongSort(order) }
     }
@@ -300,6 +398,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Sorted(SortOrder(default), emptyList()))
 }
+
+data class SongLyrics(val lyrics: Lyrics?, val addedByUser: Boolean)
 
 /** A list with the order it's in, so screens can tell a new order from a change to the songs. */
 data class Sorted<S : Enum<S>, T>(val order: SortOrder<S>, val items: List<T>)

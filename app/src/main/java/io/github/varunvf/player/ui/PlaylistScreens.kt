@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,8 +67,15 @@ import io.github.varunvf.player.data.formatDuration
 
 /** The Playlists tab. */
 @Composable
-fun PlaylistList(vm: MainViewModel, query: String, onOpen: (Long) -> Unit) {
+fun PlaylistList(
+    vm: MainViewModel,
+    query: String,
+    onOpen: (Long) -> Unit,
+    onOpenSmart: (Long) -> Unit,
+    onNewSmart: () -> Unit,
+) {
     val playlists by vm.playlists.collectAsStateWithLifecycle()
+    val smart by vm.smartPlaylists.collectAsStateWithLifecycle()
     var naming by rememberSaveable { mutableStateOf(false) }
     // File managers disagree on the type of an M3U file, so allow any and check the contents.
     val pickM3u = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -74,25 +83,43 @@ fun PlaylistList(vm: MainViewModel, query: String, onOpen: (Long) -> Unit) {
     }
     val all = playlists ?: return
     val shown = remember(all, query) { all.filter { it.name.contains(query.trim(), ignoreCase = true) } }
+    val shownSmart = remember(smart, query) {
+        smart.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }
+    }
 
     LazyColumn(Modifier.fillMaxSize()) {
         item(key = "actions") {
-            Row(
+            FlowRow(
                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(onClick = { naming = true }) { Text("New playlist") }
+                OutlinedButton(onClick = onNewSmart) { Text("New smart playlist") }
                 OutlinedButton(onClick = { pickM3u.launch(arrayOf("*/*")) }) { Text("Import M3U") }
             }
         }
-        if (all.isEmpty()) {
+        if (all.isEmpty() && smart?.isEmpty() == true) {
             item(key = "empty") {
                 Text(
-                    "No playlists yet. Make one here, or bring one over from another player as an M3U file.",
+                    "No playlists yet. Make one here, or bring one over from another player as an M3U file. " +
+                        "A smart playlist fills itself with the songs that fit your rules.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp),
                 )
             }
+        }
+        items(shownSmart, key = { "smart-${it.id}" }) { playlist ->
+            ListItem(
+                onClick = { onOpenSmart(playlist.id) },
+                supportingContent = {
+                    Text(
+                        "${songCount(playlist.tracks.size)} · ${playlist.rules.describe()}",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                leadingContent = { Icon(Icons.Filled.AutoAwesome, contentDescription = "Smart playlist") },
+            ) { Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
         items(shown, key = { it.id }) { playlist ->
             ListItem(
@@ -220,10 +247,7 @@ fun PlaylistScreen(
                     isCurrent = player.mediaId == entry.track.id.toString(),
                     onClick = { vm.player.playTracks(tracks, index) },
                     onFavourite = { vm.toggleFavourite(entry.track) },
-                    menu = listOf(
-                        "Add to another playlist" to { vm.addingToPlaylist = listOf(entry.track) },
-                        "Remove from playlist" to { vm.removeFromPlaylist(entry.entryId) },
-                    ),
+                    menu = songMenu(vm, entry.track, "Remove from playlist" to { vm.removeFromPlaylist(entry.entryId) }),
                     modifier = Modifier
                         .then(if (dragged) Modifier else Modifier.animateItem())
                         .zIndex(if (dragged) 1f else 0f)

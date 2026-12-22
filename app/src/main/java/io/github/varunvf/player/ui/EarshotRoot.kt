@@ -17,7 +17,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.varunvf.player.data.GroupKind
 
-private enum class Screen { Library, NowPlaying, Settings, Folders, Review, Album, Artist, Folder, Playlist, AddSongs }
+private enum class Screen { Library, NowPlaying, Settings, Folders, Review, Album, Artist, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo }
 
 /** A screen and what it shows: a playlist's id, or the key of an album, artist or folder. */
 private data class Route(val screen: Screen, val arg: String = "")
@@ -42,7 +42,7 @@ fun EarshotRoot(vm: MainViewModel = viewModel()) {
 private fun SetupFlow(vm: MainViewModel) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     if (step == 0) {
-        WelcomeScreen(onScan = { step = 1 }, onSkip = vm::finishSetup)
+        WelcomeScreen(vm, onScan = { step = 1 }, onSkip = vm::finishSetup)
     } else {
         FolderPickerScreen(vm, onCancel = { step = 0 }, onDone = vm::finishSetup)
     }
@@ -69,6 +69,14 @@ private fun MainFlow(vm: MainViewModel) {
     val scan = { open(Route(if (hasChosenFolders) Screen.Review else Screen.Folders)) }
 
     LaunchedEffect(Unit) { vm.checkOnOpen() }
+    LaunchedEffect(vm.openingInfo) {
+        vm.openingInfo?.let { open(Route(Screen.SongInfo, it.toString())) }
+        vm.openingInfo = null
+    }
+    LaunchedEffect(vm.findingRestoredSongs) {
+        if (vm.findingRestoredSongs) open(Route(Screen.Review))
+        vm.findingRestoredSongs = false
+    }
     BackHandler(enabled = stack.size > 1) { back() }
 
     val route = stack.last()
@@ -89,6 +97,8 @@ private fun MainFlow(vm: MainViewModel) {
                     open(Route(screen, key))
                 },
                 onOpenPlaylist = { open(Route(Screen.Playlist, it.toString())) },
+                onOpenSmartPlaylist = { open(Route(Screen.SmartPlaylist, it.toString())) },
+                onNewSmartPlaylist = { open(Route(Screen.EditSmartPlaylist, "0")) },
             )
             Screen.NowPlaying -> NowPlayingScreen(vm, onBack = back)
             Screen.Settings -> SettingsScreen(
@@ -115,6 +125,15 @@ private fun MainFlow(vm: MainViewModel) {
                 onAddSongs = { open(Route(Screen.AddSongs, route.arg)) },
             )
             Screen.AddSongs -> AddSongsScreen(vm, route.arg.toLong(), onBack = back)
+            Screen.SmartPlaylist -> SmartPlaylistScreen(
+                vm,
+                route.arg.toLong(),
+                onBack = back,
+                onOpenPlayer = openPlayer,
+                onEdit = { open(Route(Screen.EditSmartPlaylist, route.arg)) },
+            )
+            Screen.EditSmartPlaylist -> EditSmartPlaylistScreen(vm, route.arg.toLong(), onBack = back)
+            Screen.SongInfo -> SongInfoScreen(vm, route.arg.toLong(), onBack = back, onOpenPlayer = openPlayer)
         }
     }
 

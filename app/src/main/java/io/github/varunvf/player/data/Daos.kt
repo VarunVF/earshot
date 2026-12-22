@@ -46,6 +46,9 @@ interface TrackDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(tracks: List<Track>)
 
+    @Insert
+    suspend fun insert(track: Track): Long
+
     /** Also removes the tracks from every playlist. */
     @Query("DELETE FROM tracks WHERE id IN (:ids)")
     suspend fun deleteIds(ids: List<Long>)
@@ -62,6 +65,9 @@ interface TrackDao {
 
     @Query("UPDATE tracks SET playCount = playCount + 1, lastPlayedAt = :at WHERE id = :id")
     suspend fun markPlayed(id: Long, at: Long)
+
+    @Query("UPDATE tracks SET favourite = :favourite, playCount = :playCount, lastPlayedAt = :lastPlayedAt WHERE id = :id")
+    suspend fun setHistory(id: Long, favourite: Boolean, playCount: Int, lastPlayedAt: Long?)
 }
 
 @Dao
@@ -122,6 +128,12 @@ interface PlaylistDao {
     )
     fun observeTracks(playlistId: Long): Flow<List<PlaylistTrack>>
 
+    @Query("SELECT * FROM playlists ORDER BY id")
+    suspend fun getAll(): List<Playlist>
+
+    @Query("SELECT * FROM playlist_entries ORDER BY playlistId, position, id")
+    suspend fun getAllEntries(): List<PlaylistEntry>
+
     @Query("SELECT name FROM playlists")
     suspend fun names(): List<String>
 
@@ -166,4 +178,53 @@ interface PlaylistDao {
     suspend fun reorder(entryIds: List<Long>) {
         entryIds.forEachIndexed { position, id -> setPosition(id, position) }
     }
+}
+
+@Dao
+interface NoteDao {
+    /** General notes first, then in the order they come up in the song. */
+    @Query("SELECT * FROM notes WHERE trackId = :trackId ORDER BY positionMs IS NOT NULL, positionMs, createdAt")
+    fun observe(trackId: Long): Flow<List<Note>>
+
+    @Query("SELECT DISTINCT trackId FROM notes")
+    fun observeTracksWithNotes(): Flow<List<Long>>
+
+    @Query("SELECT * FROM notes ORDER BY id")
+    suspend fun getAll(): List<Note>
+
+    @Upsert
+    suspend fun save(note: Note)
+
+    @Query("DELETE FROM notes WHERE id = :id")
+    suspend fun delete(id: Long)
+}
+
+@Dao
+interface LyricsDao {
+    @Query("SELECT text FROM lyrics WHERE trackId = :trackId")
+    fun observe(trackId: Long): Flow<String?>
+
+    @Query("SELECT * FROM lyrics")
+    suspend fun getAll(): List<SavedLyrics>
+
+    @Upsert
+    suspend fun saveAll(lyrics: List<SavedLyrics>)
+
+    @Query("DELETE FROM lyrics WHERE trackId = :trackId")
+    suspend fun delete(trackId: Long)
+}
+
+@Dao
+interface SmartPlaylistDao {
+    @Query("SELECT * FROM smart_playlists ORDER BY name COLLATE NOCASE")
+    fun observeAll(): Flow<List<SmartPlaylist>>
+
+    @Query("SELECT * FROM smart_playlists ORDER BY id")
+    suspend fun getAll(): List<SmartPlaylist>
+
+    @Upsert
+    suspend fun save(playlist: SmartPlaylist): Long
+
+    @Query("DELETE FROM smart_playlists WHERE id = :id")
+    suspend fun delete(id: Long)
 }

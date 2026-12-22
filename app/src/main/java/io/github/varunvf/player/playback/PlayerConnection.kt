@@ -6,12 +6,16 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import io.github.varunvf.player.data.Track
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class PlayerUiState(
@@ -29,9 +33,18 @@ class PlayerConnection(context: Context) {
     private val _state = MutableStateFlow(PlayerUiState())
     val state: StateFlow<PlayerUiState> = _state.asStateFlow()
 
+    private val _failures = MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+    /** Titles of songs that couldn't be played. */
+    val failures: SharedFlow<String> = _failures.asSharedFlow()
+
     private var controller: MediaController? = null
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = publish()
+
+        override fun onPlayerError(error: PlaybackException) {
+            controller?.mediaMetadata?.title?.let { _failures.tryEmit(it.toString()) }
+        }
     }
     private val future = MediaController.Builder(
         context,
@@ -65,9 +78,9 @@ class PlayerConnection(context: Context) {
 
     fun position(): Long = controller?.currentPosition ?: 0L
 
-    fun playTracks(tracks: List<Track>, startIndex: Int) {
+    fun playTracks(tracks: List<Track>, startIndex: Int, positionMs: Long = 0) {
         val c = controller ?: return
-        c.setMediaItems(tracks.map { it.toMediaItem() }, startIndex, 0L)
+        c.setMediaItems(tracks.map { it.toMediaItem() }, startIndex, positionMs)
         c.prepare()
         c.play()
     }

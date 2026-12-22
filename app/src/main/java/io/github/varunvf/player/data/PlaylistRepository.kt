@@ -46,18 +46,9 @@ class PlaylistRepository(private val context: Context, database: AppDatabase) {
 
     /** Reads an M3U file and makes a playlist from the songs in it that are in the library. */
     suspend fun importM3u(uri: Uri): ImportedPlaylist = withContext(Dispatchers.IO) {
-        val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
-            // A playlist is a few hundred kilobytes at most; anything bigger is some other file.
-            val out = java.io.ByteArrayOutputStream()
-            val buffer = ByteArray(8192)
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                out.write(buffer, 0, n)
-                if (out.size() > MAX_M3U_BYTES) throw IOException("Too big to be a playlist")
-            }
-            out.toByteArray()
-        } ?: throw IOException("Couldn't open the file")
+        // A playlist is a few hundred kilobytes at most; anything bigger is some other file.
+        val bytes = context.contentResolver.openInputStream(uri)?.use { it.readUpTo(MAX_M3U_BYTES) }
+            ?: throw IOException("Couldn't open the file")
 
         val parsed = M3u.parse(bytes)
         val name = parsed.name ?: fileName(uri)?.substringBeforeLast('.')?.ifBlank { null } ?: "Imported playlist"

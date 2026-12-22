@@ -3,6 +3,8 @@ name: Release
 # Two ways to release:
 #  - GitHub > Actions > Release > Run workflow, and type a version like 0.2.0
 #  - or push a version tag such as v0.2.0
+# Write the release's overview first, in fastlane/metadata/android/en-US/changelogs/<code>.txt,
+# where 0.3.0 is 300 and 1.2.3 is 10203. It goes at the top of the release, and F-Droid reads it too.
 # Signing needs four repo secrets, which scripts/setup-release-signing.sh creates.
 on:
   push:
@@ -53,6 +55,10 @@ jobs:
           fi
           # 1.2.3 -> 10203. Always increases as versions increase, as Android requires.
           code=$(( BASH_REMATCH[1] * 10000 + BASH_REMATCH[2] * 100 + BASH_REMATCH[3] ))
+          if [[ ! -s "fastlane/metadata/android/en-US/changelogs/$code.txt" ]]; then
+            echo "::error::Write what's new in fastlane/metadata/android/en-US/changelogs/$code.txt first."
+            exit 1
+          fi
           echo "name=$ver" >> "$GITHUB_OUTPUT"
           echo "tag=v$ver" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
@@ -98,11 +104,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.name }}
           TAG: ${{ steps.version.outputs.tag }}
+          CODE: ${{ steps.version.outputs.code }}
         run: |
           # Creates the tag on this commit if it doesn't exist yet (the "Run workflow" route).
           gh release create "$TAG" "earshot-$VERSION.apk" SHA256SUMS.txt \
             --target "$GITHUB_SHA" \
             --title "Earshot $VERSION" \
+            --notes-file "fastlane/metadata/android/en-US/changelogs/$CODE.txt" \
             --generate-notes
 
       - name: Remove signing key

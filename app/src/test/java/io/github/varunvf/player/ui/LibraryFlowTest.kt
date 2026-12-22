@@ -7,12 +7,15 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
@@ -166,5 +169,38 @@ class LibraryFlowTest {
         waitFor("Sort: Length")
         assertEquals(listOf("Tide", "Harbour", "Lune"), order("Harbour", "Lune", "Tide"))
         assertEquals(SortOrder(SongSort.Duration), runBlocking { app.settings.songSort.first() })
+    }
+
+    @Test
+    fun writesANoteFromTheSongInfoScreen() {
+        waitFor("Tide")
+        compose.onNodeWithContentDescription("Options for Tide").performClick()
+        tap("Song info")
+        waitFor("Album")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Note about the song"))
+        tap("Note about the song")
+        waitFor("Save")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextInput("Capo on the second fret")
+        tap("Save")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Whole song", substring = true))
+        val saved = runBlocking { app.database.noteDao().getAll().single() }
+        assertEquals(1L to "Capo on the second fret", saved.trackId to saved.text)
+    }
+
+    @Test
+    fun makesASmartPlaylistThatFillsItself() {
+        waitFor("Playlists")
+        tap("Playlists")
+        waitFor("New smart playlist")
+        tap("New smart playlist")
+        waitFor("Name")
+        compose.onNodeWithText("Name").performTextInput("Loved")
+        tap("Save")
+        waitFor(hasText("0 songs · Favourite: yes"))
+        runBlocking { app.library.setFavourite(3, true) }
+        waitFor(hasText("1 song · Favourite: yes"))
+        tap("Loved")
+        waitFor("Lune")
     }
 }

@@ -66,7 +66,7 @@ fun GroupList(vm: MainViewModel, kind: GroupKind, query: String, onOpen: (String
                     },
                     leadingContent = {
                         when (kind) {
-                            GroupKind.Albums -> CoverArt(seed = group.title, size = 48.dp)
+                            GroupKind.Albums -> CoverArt(group.tracks.first(), size = 48.dp)
                             GroupKind.Artists -> Icon(Icons.Filled.Person, contentDescription = null)
                             GroupKind.Folders -> Icon(Icons.Filled.Folder, contentDescription = null)
                         }
@@ -124,7 +124,7 @@ fun GroupScreen(vm: MainViewModel, kind: GroupKind, key: String, onBack: () -> U
                     isCurrent = player.mediaId == track.id.toString(),
                     onClick = { vm.player.playTracks(tracks, index) },
                     onFavourite = { vm.toggleFavourite(track) },
-                    menu = listOf("Add to playlist" to { vm.addingToPlaylist = listOf(track) }),
+                    menu = songMenu(vm, track),
                     showArtist = kind != GroupKind.Artists,
                 )
             }

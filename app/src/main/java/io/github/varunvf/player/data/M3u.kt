@@ -1,7 +1,5 @@
 package io.github.varunvf.player.data
 
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
 import java.text.Normalizer
 import kotlin.math.abs
 
@@ -27,7 +25,7 @@ object M3u {
         var label: String? = null
         var duration: Int? = null
         val entries = ArrayList<M3uEntry>()
-        for (raw in decode(bytes).lineSequence()) {
+        for (raw in decodeText(bytes).lineSequence()) {
             val line = raw.trim()
             when {
                 line.isEmpty() -> Unit
@@ -139,19 +137,4 @@ object M3u {
         }
         return out.toString("UTF-8")
     }
-
-    /** .m3u8 files are UTF-8. Older .m3u files often use the Windows Western encoding. */
-    private fun decode(bytes: ByteArray): String {
-        val text = when {
-            bytes.startsWith(0xFF, 0xFE) || bytes.startsWith(0xFE, 0xFF) -> String(bytes, Charsets.UTF_16)
-            else -> try {
-                Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString()
-            } catch (_: CharacterCodingException) {
-                String(bytes, charset("windows-1252"))
-            }
-        }
-        return text.removePrefix("\uFEFF")
-    }
-
-    private fun ByteArray.startsWith(a: Int, b: Int) = size >= 2 && this[0] == a.toByte() && this[1] == b.toByte()
 }

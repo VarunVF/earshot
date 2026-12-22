@@ -1,0 +1,11 @@
+Get to know your music.
+
+- Notes on songs, in general or at a moment, shown on the seek bar
+- Lyrics from the song or .lrc files, following along if timed
+- Cover art
+- Song info
+- Smart playlists that fill themselves from your rules
+- Backup and restore in one file
+- Skips files that can't be played
+
+Updating keeps your library. Not yet tried on a phone: playback, file pickers and cover art have only had automated checks.
