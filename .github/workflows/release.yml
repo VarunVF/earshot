@@ -74,7 +74,7 @@ jobs:
           EARSHOT_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           EARSHOT_VERSION_NAME: ${{ steps.version.outputs.name }}
           EARSHOT_VERSION_CODE: ${{ steps.version.outputs.code }}
-        run: ./gradlew --stacktrace testReleaseUnitTest assembleRelease checkReleaseNoNetworkPermissions
+        run: ./gradlew --stacktrace testDebugUnitTest assembleRelease checkReleaseNoNetworkPermissions
 
       - name: Verify signature and permissions
         env:
