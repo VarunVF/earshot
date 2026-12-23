@@ -5,6 +5,7 @@ import android.media.AudioFormat as PcmFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.core.net.toUri
 import java.io.File
@@ -13,7 +14,13 @@ import java.nio.ByteOrder
 import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -23,59 +30,114 @@ class WaveformBuilder(private val bars: Int, private val durationUs: Long) {
     private val squares = DoubleArray(bars)
     private val counts = LongArray(bars)
 
+    /** The bar that's being added to. */
+    private var newest = 0
+
     /** [level] is one sample, from -1 to 1. */
     fun add(timeUs: Long, level: Float) {
         val bar = (timeUs * bars / durationUs.coerceAtLeast(1)).toInt()
         if (bar !in 0 until bars) return
+        newest = maxOf(newest, bar)
         squares[bar] += (level * level).toDouble()
         counts[bar]++
     }
 
     /** From 0 to 100, where the loudest bar is 100. */
-    fun build(): ByteArray {
-        val levels = DoubleArray(bars) { if (counts[it] == 0L) 0.0 else sqrt(squares[it] / counts[it]) }
-        val most = levels.max()
-        return ByteArray(bars) { if (most <= 0) 0 else (levels[it] / most * 100).toInt().toByte() }
+    fun build(): ByteArray = levels(bars, loudest = 0.0)
+
+    /**
+     * The bars that are finished, while the song is being read in order. The loudest part may be yet to come, so
+     * a quiet start is drawn small, and louder parts seldom shrink what's there already.
+     */
+    fun soFar(): ByteArray = levels(newest, USUALLY_LOUDEST)
+
+    private fun levels(count: Int, loudest: Double): ByteArray {
+        val levels = DoubleArray(count) { if (counts[it] == 0L) 0.0 else sqrt(squares[it] / counts[it]) }
+        val most = maxOf(levels.maxOrNull() ?: 0.0, loudest)
+        return ByteArray(count) { if (most <= 0) 0 else (levels[it] / most * 100).toInt().toByte() }
     }
+
+    private companion object {
+        const val USUALLY_LOUDEST = 0.2
+    }
+}
+
+/** What there is to draw of a song's shape. Levels are from 0 to 100. */
+sealed interface SongShape {
+    /** The song is being read, and [levels] are the first of [WaveformLoader.BARS]. */
+    class Reading(val levels: ByteArray) : SongShape
+
+    class Whole(val levels: ByteArray) : SongShape
+
+    /** Longer than [WaveformLoader.LONGEST_MS]. */
+    data object TooLong : SongShape
+
+    data object Unreadable : SongShape
 }
 
 /**
  * Draws a song's shape and finds where its sounds start, by decoding all of it once. The results are
  * small, so they're kept in the cache.
  */
-class WaveformLoader(private val context: Context) {
+open class WaveformLoader(private val context: Context) {
     private val recentShapes = LruCache<String, ByteArray>(8)
     private val recentOnsets = LruCache<String, ByteArray>(2)
 
     /** One at a time, because each uses one of the phone's few decoders. */
     private val lock = Mutex()
 
-    /** How loud the song is along its length. Null if it's very long, or can't be decoded here. */
-    suspend fun load(track: Track): ByteArray? = read(track, SHAPES, recentShapes) { it.size == BARS }
+    /** The song that's being decoded, and its shape so far, whichever of [shape] and [onsets] asked for it. */
+    private val reading = MutableStateFlow<Pair<String, ByteArray>?>(null)
 
-    /** Null in the same cases as [load]. */
-    suspend fun onsets(track: Track): Onsets? = read(track, ONSETS, recentOnsets) { it.isNotEmpty() }?.let(::Onsets)
+    /** How loud the song is along its length, as it's being read and then all of it. */
+    fun shape(track: Track): Flow<SongShape> = channelFlow {
+        if (track.durationMs > LONGEST_MS) return@channelFlow send(SongShape.TooLong)
+        saved(track, SHAPES, recentShapes)?.let { return@channelFlow send(SongShape.Whole(it)) }
+        send(SongShape.Reading(ByteArray(0)))
+        val watching = launch {
+            reading.collect { now -> if (now?.first == nameOf(track)) send(SongShape.Reading(now.second)) }
+        }
+        val levels = read(track, SHAPES, recentShapes)
+        watching.cancelAndJoin()
+        send(if (levels == null) SongShape.Unreadable else SongShape.Whole(levels))
+    }.conflate()
 
-    private suspend fun read(track: Track, folder: String, recent: LruCache<String, ByteArray>, isWhole: (ByteArray) -> Boolean): ByteArray? {
+    /** Null if the song is very long, or can't be decoded here. */
+    suspend fun onsets(track: Track): Onsets? = read(track, ONSETS, recentOnsets)?.let(::Onsets)
+
+    private fun nameOf(track: Track) = "${track.id}-${track.sizeBytes}-${track.durationMs}"
+
+    private fun file(track: Track, folder: String) = File(File(context.cacheDir, folder).apply { mkdirs() }, nameOf(track))
+
+    private suspend fun saved(track: Track, folder: String, recent: LruCache<String, ByteArray>): ByteArray? =
+        recent.get(nameOf(track)) ?: withContext(Dispatchers.IO) {
+            runCatching { file(track, folder).readBytes() }.getOrNull()
+                ?.takeIf { if (folder == SHAPES) it.size == BARS else it.isNotEmpty() }
+                ?.also { recent.put(nameOf(track), it) }
+        }
+
+    private suspend fun read(track: Track, folder: String, recent: LruCache<String, ByteArray>): ByteArray? {
         if (track.isMissing || track.durationMs !in 1..LONGEST_MS) return null
-        val name = "${track.id}-${track.sizeBytes}-${track.durationMs}"
-        recent.get(name)?.let { return it }
+        saved(track, folder, recent)?.let { return it }
         return withContext(Dispatchers.IO) {
             lock.withLock {
-                fun file(folder: String) = File(File(context.cacheDir, folder).apply { mkdirs() }, name)
-                val saved = runCatching { file(folder).readBytes() }.getOrNull()?.takeIf(isWhole)
-                val found = saved ?: runCatching { decode(track) { ensureActive() } }
-                    .onFailure { ensureActive() }
-                    .getOrNull()
-                    ?.also { made -> made.forEach { (kind, bytes) -> runCatching { file(kind).writeBytes(bytes) } } }
-                    ?.get(folder)
-                found?.also { recent.put(name, it) }
+                // It may have been read while waiting.
+                saved(track, folder, recent) ?: try {
+                    runCatching { decode(track, { reading.value = nameOf(track) to it }) { ensureActive() } }
+                        .onFailure { ensureActive() }
+                        .getOrNull()
+                        ?.also { made -> made.forEach { (kind, bytes) -> runCatching { file(track, kind).writeBytes(bytes) } } }
+                        ?.get(folder)
+                        ?.also { recent.put(nameOf(track), it) }
+                } finally {
+                    reading.value = null
+                }
             }
         }
     }
 
     /** What to keep about the song, by the folder it goes in. */
-    private fun decode(track: Track, checkActive: () -> Unit): Map<String, ByteArray>? {
+    protected open fun decode(track: Track, onProgress: (ByteArray) -> Unit, checkActive: () -> Unit): Map<String, ByteArray>? {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -106,6 +168,7 @@ class WaveformLoader(private val context: Context) {
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var idle = 0
+            var shownAt = 0L
             while (true) {
                 checkActive()
                 if (!inputDone) {
@@ -126,6 +189,11 @@ class WaveformLoader(private val context: Context) {
                         idle = 0
                         decoder.getOutputBuffer(slot)?.let { measure(it, info, float, rate, channels, waveform, onsets) }
                         decoder.releaseOutputBuffer(slot, false)
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - shownAt >= SHOW_EVERY_MS) {
+                            shownAt = now
+                            onProgress(waveform.soFar())
+                        }
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return result()
                     }
                 }
@@ -163,9 +231,10 @@ class WaveformLoader(private val context: Context) {
 
     companion object {
         const val BARS = 400
-        private const val SHAPES = "waveforms"
-        private const val ONSETS = "onsets"
-        private const val LONGEST_MS = 20 * 60_000L
+        const val LONGEST_MS = 20 * 60_000L
+        const val SHAPES = "waveforms"
+        const val ONSETS = "onsets"
+        private const val SHOW_EVERY_MS = 100L
         private const val WAIT_US = 5_000L
 
         /** Not a multiple of two, so it looks at both sides of a stereo song. */

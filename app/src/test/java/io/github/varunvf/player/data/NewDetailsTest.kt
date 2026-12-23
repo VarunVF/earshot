@@ -65,6 +65,18 @@ class NewDetailsTest {
     }
 
     @Test
+    fun drawsTheFinishedPartOfASongThatsBeingRead() {
+        val builder = WaveformBuilder(bars = 4, durationUs = 4_000)
+        assertEquals(0, builder.soFar().size)
+        fun read(us: IntProgression, level: Float) = us.forEach { builder.add(it.toLong(), level) }
+        read(0 until 1_500 step 10, 0.1f)
+        assertArrayEquals(byteArrayOf(50), builder.soFar()) // Quiet so far, and may get louder.
+        read(1_500 until 2_000 step 10, 0.1f)
+        read(2_000 until 3_100 step 10, 0.4f)
+        assertArrayEquals(byteArrayOf(25, 25, 100), builder.soFar())
+    }
+
+    @Test
     fun looksBackOverAYear() {
         fun at(month: Int, day: Int) = LocalDate.of(2026, month, day).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
         val tide = track(1, "Tide", "Kavi")
