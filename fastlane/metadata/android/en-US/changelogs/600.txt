@@ -1,9 +1,11 @@
-A new look, with everyday things closer to hand.
+A new look, and better practice and stage tools.
 
 - A bar at the bottom for Library, Playlists, Favourites and Settings
-- Redesigned player, song info, notes and setup screens
-- Ready-made playlists: Most played, Recently added, Not heard in a while and Has notes
-- Tap a note's dot on the seek bar to go straight to it
-- New lettering and icons, in dark and light
+- Redesigned player, practice, song info and setup screens
+- Ready-made playlists, such as Most played and Not heard in a while
+- Practice on a waveform, loop several sections, and add gaps between repeats
+- Stage options for each song
+- Playing something else no longer wipes a queue you've changed
+- A heart in the notification
 
-Updating keeps your library. The new look has been checked in screenshots, but not yet on a phone.
+Updating keeps your library. Not yet tried on a phone.

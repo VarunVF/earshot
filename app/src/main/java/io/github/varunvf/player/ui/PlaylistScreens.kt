@@ -285,7 +285,7 @@ fun PlaylistScreen(
                     menu = songMenu(
                         vm,
                         entry.track,
-                        "Stage note" to { notingEntry = entry.entryId },
+                        "On stage" to { notingEntry = entry.entryId },
                         "Remove from playlist" to { vm.removeFromPlaylist(entry.entryId) },
                     ),
                     modifier = Modifier
@@ -327,7 +327,7 @@ fun PlaylistScreen(
     }
 
     shown?.firstOrNull { it.entryId == notingEntry }?.let { entry ->
-        StageNoteDialog(entry, onSave = { vm.setStageNote(entry.entryId, it) }, onDismiss = { notingEntry = null })
+        StageOptionsDialog(entry, onSave = { note, options -> vm.setStageOptions(entry.entryId, note, options) }, onDismiss = { notingEntry = null })
     }
     if (renaming) {
         PlaylistNameDialog(

@@ -26,18 +26,25 @@ import io.github.varunvf.player.data.PlaylistTrack
 import io.github.varunvf.player.data.QueueSummary
 import io.github.varunvf.player.data.ScanReview
 import io.github.varunvf.player.data.Section
+import io.github.varunvf.player.data.SettingsStore
 import io.github.varunvf.player.data.SmartRules
 import io.github.varunvf.player.data.SongSort
 import io.github.varunvf.player.data.SortOrder
 import io.github.varunvf.player.data.Tags
+import io.github.varunvf.player.data.TempoAndKey
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.TrackGroup
+import io.github.varunvf.player.data.YearReview
 import io.github.varunvf.player.playback.EqualiserSettings
 import io.github.varunvf.player.playback.GainMode
+import io.github.varunvf.player.playback.HeadsetButton
 import io.github.varunvf.player.playback.LibraryBrowser
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.playback.PlayerConnection
+import io.github.varunvf.player.playback.StageOptions
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -266,6 +273,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun addFolder(tree: Uri) {
+        viewModelScope.launch {
+            message = "Looking through that folder…"
+            message = runCatching { library.addPickedFolder(tree) }.fold(
+                { if (it == 0) "No new songs in that folder" else "Added ${songCount(it)}" },
+                { "Couldn't read that folder" },
+            )
+        }
+    }
+
     fun toggleFavourite(track: Track) {
         viewModelScope.launch { library.setFavourite(track.id, !track.favourite) }
     }
@@ -336,8 +353,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun savePlaylistCopy(name: String, tracks: List<Track>, existing: List<PlaylistSummary>) =
         createPlaylist(PlaylistRepository.uniqueName(name, existing.map { it.name }), tracks)
 
-    fun setStageNote(entryId: Long, note: String) {
-        viewModelScope.launch { playlistStore.setStageNote(entryId, note) }
+    fun setStageOptions(entryId: Long, note: String, options: StageOptions) {
+        viewModelScope.launch {
+            playlistStore.setStageNote(entryId, note)
+            playlistStore.setStageOptions(entryId, options.startMs, options.trimDb, options.playsOn)
+        }
+    }
+
+    val stageActions: Flow<PedalAction> = earshot.stageActions
+    private val headset = HeadsetButton.entries.associateWith {
+        settings.headsetAction(it).stateIn(viewModelScope, SharingStarted.Eagerly, it.usual)
+    }
+
+    fun headsetAction(button: HeadsetButton): StateFlow<PedalAction> = headset.getValue(button)
+
+    fun setHeadsetAction(button: HeadsetButton, action: PedalAction) {
+        viewModelScope.launch { settings.setHeadsetAction(button, action) }
     }
 
     fun onStage(on: Boolean) {
@@ -370,6 +401,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun heardSince(since: Long): Flow<List<HeardTrack>> = earshot.database.listenDao().observeSince(since)
+
+    /** The result is null inside if nothing was heard that year. */
+    fun yearReview(year: Int): Flow<Result<YearReview?>> {
+        val range = YearReview.range(year)
+        return earshot.database.listenDao().observeBetween(range.first, range.last + 1)
+            .map { Result.success(YearReview.of(year, it)) }
+            .flowOn(Dispatchers.Default)
+    }
+
+    val firstListenYear: Flow<Int?> = earshot.database.listenDao().observeFirst().map { first ->
+        first?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).year }
+    }
 
     fun clearStats() {
         viewModelScope.launch { earshot.database.listenDao().clear() }
@@ -443,6 +486,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onFailure { message = (it as? NotABackupException)?.message ?: "Couldn't read that file" }
         }
     }
+
+    suspend fun tempoAndKey(track: Track): TempoAndKey = earshot.songFiles.tempoAndKey(track)
+
+    suspend fun waveform(track: Track): ByteArray? = earshot.waveforms.load(track)
+
+    val referenceTone = earshot.referenceTone
+    val tuningHz: StateFlow<Int> = settings.tuningHz.stateIn(viewModelScope, SharingStarted.Eagerly, 440)
+
+    fun setTuningHz(hz: Int) {
+        val allowed = hz.coerceIn(SettingsStore.TUNINGS)
+        if (referenceTone.playing.value) referenceTone.start(allowed)
+        viewModelScope.launch { settings.setTuningHz(allowed) }
+    }
+
+    val wallpaperColours: StateFlow<Boolean> = settings.wallpaperColours.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setWallpaperColours(on: Boolean) {
+        viewModelScope.launch { settings.setWallpaperColours(on) }
+    }
+
+    /** Every note, by the song it's about, for searching. */
+    val allNotes: StateFlow<Map<Long, List<Note>>> =
+        earshot.notes.all.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val queues: StateFlow<List<QueueSummary>> =
         earshot.queues.all.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

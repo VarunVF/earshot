@@ -156,7 +156,8 @@ private fun Pane(
             }
             return@Column
         }
-        Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        val edge = if (pane == PlayerPane.Practice) 16.dp else 28.dp
+        Row(Modifier.fillMaxWidth().padding(start = edge, end = edge - 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(pane.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
             IconButton(onClick = { onPick(PlayerPane.Cover) }) {
                 Icon(EarshotIcons.Close, contentDescription = "Show the cover")
@@ -191,6 +192,15 @@ private fun Controls(
     // Picking the pane that's open goes back to the cover.
     val toggle = { p: PlayerPane -> onPick(if (pane == p) PlayerPane.Cover else p) }
 
+    // Practice needs the room, and has its own way to move through the song.
+    if (pane == PlayerPane.Practice) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) { MainControls(vm, playing) }
+        return
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
@@ -236,19 +246,7 @@ private fun Controls(
                 modifier = Modifier.size(26.dp),
             )
         }
-        IconButton(onClick = vm.player::previous) {
-            Icon(EarshotIcons.Previous, contentDescription = "Previous song", modifier = Modifier.size(30.dp))
-        }
-        FilledIconButton(onClick = vm.player::togglePlay, modifier = Modifier.size(76.dp)) {
-            Icon(
-                if (playing) EarshotIcons.Pause else EarshotIcons.Play,
-                contentDescription = if (playing) "Pause" else "Play",
-                modifier = Modifier.size(32.dp),
-            )
-        }
-        IconButton(onClick = vm.player::next) {
-            Icon(EarshotIcons.Next, contentDescription = "Next song", modifier = Modifier.size(30.dp))
-        }
+        MainControls(vm, playing)
         IconButton(onClick = vm.player::cycleRepeat) {
             Icon(
                 if (state.repeatMode == Player.REPEAT_MODE_ONE) EarshotIcons.RepeatOne else EarshotIcons.Repeat,
@@ -275,6 +273,24 @@ private fun Controls(
         )
         SleepTimerTool(vm.sleepTimer, each)
         PlayerTool("Queue", EarshotIcons.Queue, false, onOpenQueue, each)
+    }
+}
+
+/** Previous, play and next. */
+@Composable
+private fun MainControls(vm: MainViewModel, playing: Boolean) {
+    IconButton(onClick = vm.player::previous) {
+        Icon(EarshotIcons.Previous, contentDescription = "Previous song", modifier = Modifier.size(30.dp))
+    }
+    FilledIconButton(onClick = vm.player::togglePlay, modifier = Modifier.size(76.dp)) {
+        Icon(
+            if (playing) EarshotIcons.Pause else EarshotIcons.Play,
+            contentDescription = if (playing) "Pause" else "Play",
+            modifier = Modifier.size(32.dp),
+        )
+    }
+    IconButton(onClick = vm.player::next) {
+        Icon(EarshotIcons.Next, contentDescription = "Next song", modifier = Modifier.size(30.dp))
     }
 }
 

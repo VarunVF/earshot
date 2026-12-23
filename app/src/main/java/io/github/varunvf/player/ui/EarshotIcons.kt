@@ -17,6 +17,7 @@ object EarshotIcons {
     val Search by lined("M5 11a6 6 0 1 0 12 0a6 6 0 1 0-12 0M20 20l-4.5-4.5")
     val Close by lined("M6 6l12 12M18 6L6 18")
     val Plus by lined("M12 5v14M5 12h14")
+    val Minus by lined("M5 12h14")
     val More by lined("M12 5h.01M12 12h.01M12 19h.01", width = 3.2f)
     val Back by lined("M15 6l-6 6 6 6")
     val Down by lined("M6 9l6 6 6-6")
