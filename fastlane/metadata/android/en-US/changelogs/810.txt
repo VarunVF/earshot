@@ -1,0 +1,7 @@
+Edits a song's details right where they are in Song info.
+
+- Tap the pencil and the screen stays as it is, with a line under the words you can change
+- Your notes and the player stay on screen while you edit
+- Empty a field to see what the file says, which is what it goes back to
+
+Updating keeps your library.
