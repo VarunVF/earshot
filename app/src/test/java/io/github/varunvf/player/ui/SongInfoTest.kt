@@ -3,13 +3,15 @@ package io.github.varunvf.player.ui
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
@@ -70,8 +72,11 @@ class SongInfoTest {
         assertEquals(SongDetails("gemini_01", "Kavi", "Music", trackNumber = 2007), details())
 
         edit()
-        compose.onNodeWithText("Go back to the file's details").performScrollTo().performClick()
+        val goBack = hasText("Go back to the file's details")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(goBack)
+        compose.onNode(goBack).performClick()
         compose.onNodeWithText("Save").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
         waitFor(hasText("Unknown artist"))
         assertEquals(SongDetails("gemini_01", album = "Music", trackNumber = 2003), details())
     }

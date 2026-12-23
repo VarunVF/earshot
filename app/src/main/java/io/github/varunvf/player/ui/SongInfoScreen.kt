@@ -6,9 +6,14 @@ import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,25 +23,25 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -46,10 +51,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -79,53 +93,34 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
     var discarding by rememberSaveable { mutableStateOf(false) }
 
     val editing = form
-    if (track != null && editing != null) {
-        val inFile = changedFrom ?: track.details
-        fun changes() = form?.toDetails(inFile)?.takeIf { it != track.details }
-        val close = { if (changes() != null) discarding = true else form = null }
-        BackHandler(onBack = close)
-        EditDetails(
-            track,
-            format,
-            inFile,
-            editing,
-            onChange = { form = it },
-            onChangeCover = { vm.changingCover = track },
-            onClose = close,
-            onSave = {
-                changes()?.let { vm.saveDetails(track.id, it) }
-                form = null
-            },
-            messages = { MessageHost(vm) },
-        )
-        if (discarding) {
-            AlertDialog(
-                onDismissRequest = { discarding = false },
-                title = { Text("Discard your changes?") },
-                confirmButton = {
-                    TextButton(onClick = {
-                        discarding = false
-                        form = null
-                    }) { Text("Discard") }
-                },
-                dismissButton = { TextButton(onClick = { discarding = false }) { Text("Keep editing") } },
-            )
-        }
-        return
-    }
+    val inFile = changedFrom ?: track?.details
+    fun changes() = inFile?.let { form?.toDetails(it) }?.takeIf { it != track?.details }
+    val stopEditing = { if (changes() != null) discarding = true else form = null }
+    BackHandler(enabled = editing != null, onBack = stopEditing)
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Song info") },
-                navigationIcon = { BackButton(onBack) },
+                navigationIcon = {
+                    if (editing == null) {
+                        BackButton(onBack)
+                    } else {
+                        IconButton(onClick = stopEditing) { Icon(EarshotIcons.Close, contentDescription = "Stop editing") }
+                    }
+                },
                 actions = {
-                    if (track != null) {
+                    if (track != null && editing != null) {
+                        TextButton(onClick = {
+                            changes()?.let { vm.saveDetails(track.id, it) }
+                            form = null
+                        }) { Text("Save") }
+                    } else if (track != null) {
                         IconButton(onClick = { form = DetailsForm(track.details) }) {
                             Icon(EarshotIcons.Edit, contentDescription = "Edit details")
                         }
                         FavouriteButton(track) { vm.toggleFavourite(track) }
-                            OverflowMenu(
+                        OverflowMenu(
                             songMenu(vm, track).mapNotNull { (label, action) ->
                                 when (label) {
                                     "Song info" -> null
@@ -142,9 +137,10 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
         bottomBar = { MiniPlayer(vm, onOpenPlayer) },
         snackbarHost = { MessageHost(vm) },
     ) { pad ->
-        if (track == null) return@Scaffold
+        if (track == null || inFile == null) return@Scaffold
         val isCurrent = player.mediaId == track.id.toString()
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        val edit = editing?.let { Editing(it, DetailsForm(inFile)) { new -> form = new } }
+        LazyColumn(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()) {
             item(key = "header") {
                 Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -152,9 +148,19 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ChangeableCover(track) { vm.changingCover = track }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(track.title, style = MaterialTheme.typography.titleLarge)
-                        Text(track.artist ?: "Unknown artist", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(Modifier.weight(1f)) {
+                        val padding = PaddingValues(vertical = 2.dp)
+                        val title = MaterialTheme.typography.titleLarge
+                        val artist = LocalTextStyle.current.copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (edit == null) {
+                            Text(track.title, Modifier.padding(padding), style = title)
+                            Text(track.artist ?: "Unknown artist", Modifier.padding(padding), style = artist)
+                        } else {
+                            Field("Title", edit.form.title, edit.file.title, title, padding) { edit.onChange(edit.form.copy(title = it)) }
+                            Field("Artist", edit.form.artist, edit.file.artist.ifEmpty { "Unknown artist" }, artist, padding) {
+                                edit.onChange(edit.form.copy(artist = it))
+                            }
+                        }
                         if (track.isMissing) Text("File not found", color = MaterialTheme.colorScheme.error)
                     }
                     if (!track.isMissing) {
@@ -165,7 +171,33 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
                     }
                 }
             }
-            item(key = "facts") { Facts(track, format) }
+            item(key = "facts") {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    if (edit != null) EditableFacts(edit)
+                    SelectionContainer {
+                        Column {
+                            if (edit == null) Facts(detailFacts(track, format))
+                            Facts(fileFacts(track, format))
+                        }
+                    }
+                }
+            }
+            if (edit != null) {
+                item(key = "about") {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(
+                            "Changes stay in Earshot. The song's file isn't touched.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (edit.form.toDetails(inFile) != inFile) {
+                            OutlinedButton(onClick = { form = edit.file }, Modifier.padding(top = 8.dp)) {
+                                Text("Go back to the file's details")
+                            }
+                        }
+                    }
+                }
+            }
             item(key = "notes") { SectionLabel("Your notes") }
             items(notes, key = { it.id }) { note ->
                 NoteCard(vm, note, onSeek = { at ->
@@ -174,6 +206,20 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
             }
             item(key = "add") { AddNote(vm, track, if (isCurrent) vm.player::position else null) }
         }
+    }
+
+    if (discarding) {
+        AlertDialog(
+            onDismissRequest = { discarding = false },
+            title = { Text("Discard your changes?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    discarding = false
+                    form = null
+                }) { Text("Discard") }
+            },
+            dismissButton = { TextButton(onClick = { discarding = false }) { Text("Keep editing") } },
+        )
     }
 }
 
@@ -218,65 +264,8 @@ private val formSaver = listSaver<DetailsForm?, String>(
     restore = { if (it.size < 7) null else DetailsForm(it[0], it[1], it[2], it[3], it[4], it[5], it[6]) },
 )
 
-/** Song info with its fields open for editing. */
-@Composable
-private fun EditDetails(
-    track: Track,
-    format: AudioFormat?,
-    inFile: SongDetails,
-    form: DetailsForm,
-    onChange: (DetailsForm) -> Unit,
-    onChangeCover: () -> Unit,
-    onClose: () -> Unit,
-    onSave: () -> Unit,
-    messages: @Composable () -> Unit,
-) {
-    val file = DetailsForm(inFile)
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Edit song") },
-                navigationIcon = {
-                    IconButton(onClick = onClose) { Icon(EarshotIcons.Close, contentDescription = "Stop editing") }
-                },
-                actions = { TextButton(onClick = onSave) { Text("Save") } },
-            )
-        },
-        snackbarHost = messages,
-    ) { pad ->
-        Column(
-            Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()
-                .verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    ChangeableCover(track, onChangeCover)
-                    Field("Title", form.title, file.title, Modifier.weight(1f), lines = 3) { onChange(form.copy(title = it)) }
-                }
-                Field("Artist", form.artist, file.artist) { onChange(form.copy(artist = it)) }
-                Field("Album", form.album, file.album) { onChange(form.copy(album = it)) }
-                Field("Album artist", form.albumArtist, file.albumArtist) { onChange(form.copy(albumArtist = it)) }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Field("Track", form.trackNumber, file.trackNumber, Modifier.weight(1f), digits = 3) {
-                        onChange(form.copy(trackNumber = it))
-                    }
-                    Field("Year", form.year, file.year, Modifier.weight(1f), digits = 4) { onChange(form.copy(year = it)) }
-                }
-                Field("Genre", form.genre, file.genre) { onChange(form.copy(genre = it)) }
-                Text(
-                    "Changes stay in Earshot. The song's file isn't touched.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (form.toDetails(inFile) != inFile) {
-                    OutlinedButton(onClick = { onChange(file) }) { Text("Go back to the file's details") }
-                }
-            }
-            FactList(fileFacts(track, format))
-        }
-    }
-}
+/** What's in the fields, next to what the song's file says. */
+private class Editing(val form: DetailsForm, val file: DetailsForm, val onChange: (DetailsForm) -> Unit)
 
 /** A new cover is kept as soon as it's picked, even while the details are still being edited. */
 @Composable
@@ -293,51 +282,97 @@ private fun ChangeableCover(track: Track, onClick: () -> Unit) {
     )
 }
 
-/** Shows [inFile] underneath when it's empty, since that's what an empty field goes back to. */
+/**
+ * Text that can be changed where it stands. It takes up the same room as [Text] with [padding]
+ * would, and only a line under the words shows that it's a field. [hint] shows faintly while it's empty.
+ */
 @Composable
 private fun Field(
     label: String,
     value: String,
-    inFile: String,
+    hint: String,
+    style: TextStyle,
+    padding: PaddingValues,
     modifier: Modifier = Modifier,
-    lines: Int = 1,
     digits: Int? = null,
     onChange: (String) -> Unit,
 ) {
-    OutlinedTextField(
+    val colours = MaterialTheme.colorScheme
+    val interactions = remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    val colour = if (style.color.isSpecified) style.color else colours.onSurface
+    val line = if (focused) colours.primary else colour
+    // How far the words reach. The field itself is never narrower than about ten letters.
+    var reach by remember { mutableFloatStateOf(0f) }
+    val measure = { layout: TextLayoutResult -> reach = (0 until layout.lineCount).maxOf(layout::getLineRight) }
+    BasicTextField(
         value = value,
         onValueChange = { typed ->
             onChange(if (digits == null) typed.replace('\n', ' ') else typed.filter { it in '0'..'9' }.take(digits))
         },
-        label = { Text(label) },
-        supportingText = if (value.isNotBlank() || inFile.isEmpty()) {
-            null
-        } else {
-            ({ Text("From the file: $inFile", maxLines = 1, overflow = TextOverflow.Ellipsis) })
-        },
-        singleLine = lines == 1,
-        maxLines = lines,
+        textStyle = style.copy(color = colour),
+        onTextLayout = { if (value.isNotEmpty()) measure(it) },
+        cursorBrush = SolidColor(colours.primary),
+        interactionSource = interactions,
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Words,
             keyboardType = if (digits == null) KeyboardType.Text else KeyboardType.Number,
             imeAction = ImeAction.Next,
         ),
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().semantics { text = AnnotatedString(label) },
+        decorationBox = { field ->
+            // The whole width can be tapped, though the line is only as long as the words.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        val thick = (if (focused) 2.dp else 1.dp).toPx()
+                        val length = reach.coerceIn(minOf(16.dp.toPx(), size.width), size.width)
+                        drawRect(line, Offset(0f, size.height - thick), Size(length, thick))
+                    }
+                    .padding(padding),
+            ) {
+                if (value.isEmpty()) {
+                    Text(
+                        hint.ifEmpty { "Add" },
+                        style = style,
+                        color = colours.onSurfaceVariant.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = measure,
+                    )
+                }
+                field()
+            }
+        },
     )
 }
 
+/** The same rows as [detailFacts], and in the same places, but with every value open for editing. */
 @Composable
-private fun Facts(track: Track, format: AudioFormat?) {
-    FactList(
-        listOfNotNull(
-            track.album?.let { "Album" to (if (track.year == null) it else "$it (${track.year})") },
-            track.albumArtist?.takeIf { it != track.artist }?.let { "Album artist" to it },
-            track.trackNumber?.let { "Track" to trackLabel(it) },
-            track.year?.takeIf { track.album == null }?.let { "Year" to it.toString() },
-            (track.genre ?: format?.genre)?.let { "Genre" to it },
-        ) + fileFacts(track, format),
-    )
+private fun EditableFacts(edit: Editing) {
+    val form = edit.form
+    val file = edit.file
+
+    @Composable
+    fun Row(label: String, value: String, hint: String, digits: Int? = null, onChange: (String) -> Unit) = FactRow(label) {
+        Field(label, value, hint, MaterialTheme.typography.bodyMedium, factPadding, Modifier.weight(1f), digits, onChange)
+    }
+    Row("Album", form.album, file.album) { edit.onChange(form.copy(album = it)) }
+    Row("Album artist", form.albumArtist, file.albumArtist) { edit.onChange(form.copy(albumArtist = it)) }
+    Row("Track", form.trackNumber, file.trackNumber, digits = 3) { edit.onChange(form.copy(trackNumber = it)) }
+    Row("Year", form.year, file.year, digits = 4) { edit.onChange(form.copy(year = it)) }
+    Row("Genre", form.genre, file.genre) { edit.onChange(form.copy(genre = it)) }
 }
+
+/** The facts that can be edited, besides the title and artist at the top. */
+private fun detailFacts(track: Track, format: AudioFormat?): List<Pair<String, String>> = listOfNotNull(
+    track.album?.let { "Album" to it },
+    track.albumArtist?.takeIf { it != track.artist }?.let { "Album artist" to it },
+    track.trackNumber?.let { "Track" to trackLabel(it) },
+    track.year?.let { "Year" to it.toString() },
+    (track.genre ?: format?.genre)?.let { "Genre" to it },
+)
 
 /** The facts that can't be edited. */
 @Composable
@@ -369,21 +404,24 @@ private fun fileFacts(track: Track, format: AudioFormat?): List<Pair<String, Str
 }
 
 @Composable
-private fun FactList(facts: List<Pair<String, String>>) {
-    SelectionContainer {
-        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            for ((label, value) in facts) {
-                Row(Modifier.fillMaxWidth()) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.width(96.dp),
-                    )
-                    Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-        }
+private fun Facts(facts: List<Pair<String, String>>) {
+    for ((label, value) in facts) {
+        FactRow(label) { Text(value, Modifier.weight(1f).padding(factPadding), style = MaterialTheme.typography.bodyMedium) }
+    }
+}
+
+private val factPadding = PaddingValues(vertical = 5.dp)
+
+@Composable
+private fun FactRow(label: String, value: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth()) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.width(96.dp).padding(factPadding),
+        )
+        value()
     }
 }
 
