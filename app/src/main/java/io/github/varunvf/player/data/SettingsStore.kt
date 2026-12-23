@@ -41,6 +41,7 @@ class SettingsStore(private val context: Context) {
     private val equaliserOnKey = booleanPreferencesKey("equaliser_on")
     private val equaliserLevelsKey = stringPreferencesKey("equaliser_levels")
     private val stageAutoKey = booleanPreferencesKey("stage_plays_on")
+    private val stageExplainedKey = booleanPreferencesKey("stage_explained")
     private val wallpaperColoursKey = booleanPreferencesKey("wallpaper_colours")
     private val closedPracticeGroupsKey = stringSetPreferencesKey("practice_groups_closed")
     private val tuningKey = intPreferencesKey("tuning_a_hz")
@@ -78,6 +79,9 @@ class SettingsStore(private val context: Context) {
 
     /** Whether stage mode starts the next song by itself. */
     val stagePlaysOn: Flow<Boolean> = context.dataStore.data.map { it[stageAutoKey] ?: false }
+
+    /** Whether the user has read what stage mode is for. */
+    val stageExplained: Flow<Boolean> = context.dataStore.data.map { it[stageExplainedKey] ?: false }
 
     fun pedalAction(pedal: Pedal): Flow<PedalAction> = context.dataStore.data.map { prefs ->
         PedalAction.entries.firstOrNull { it.name == prefs[pedalKey(pedal)] } ?: pedal.usual
@@ -140,6 +144,10 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[stageAutoKey] = on }
     }
 
+    suspend fun setStageExplained() {
+        context.dataStore.edit { it[stageExplainedKey] = true }
+    }
+
     suspend fun setPedalAction(pedal: Pedal, action: PedalAction) {
         context.dataStore.edit { it[pedalKey(pedal)] = action.name }
     }
@@ -191,7 +199,7 @@ class SettingsStore(private val context: Context) {
     }
 
     private val notBackedUp: Set<Preferences.Key<*>> = setOf(setupDoneKey, dismissedUntilKey, detailsFilledKey)
-    private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey, wallpaperColoursKey)
+    private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey, stageExplainedKey, wallpaperColoursKey)
     private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey + equaliserLevelsKey +
         Pedal.entries.map(::pedalKey) + HeadsetButton.entries.map(::headsetKey)
     private val numbers = listOf(resumeMinutesKey, tuningKey)

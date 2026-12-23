@@ -383,6 +383,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val stagePlaysOn: StateFlow<Boolean> = settings.stagePlaysOn.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** Null until the settings have been read. */
+    val stageExplained: StateFlow<Boolean?> = settings.stageExplained.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun setStageExplained() {
+        viewModelScope.launch { settings.setStageExplained() }
+    }
+
     private val pedals = Pedal.entries.associateWith {
         settings.pedalAction(it).stateIn(viewModelScope, SharingStarted.Eagerly, it.usual)
     }

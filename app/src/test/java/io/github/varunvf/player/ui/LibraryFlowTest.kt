@@ -266,6 +266,27 @@ class LibraryFlowTest {
     }
 
     @Test
+    fun explainsStageModeTheFirstTime() {
+        runBlocking { app.playlists.create("Gig", listOf(1, 3)) }
+        waitFor("Playlists")
+        tap("Playlists")
+        waitFor("Built automatically")
+        scrollTo("Gig")
+        tap("Gig")
+        waitFor("Stage mode")
+        tap("Stage mode")
+        waitFor("Got it")
+        tap("Got it")
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Got it").fetchSemanticsNodes().isEmpty() }
+
+        compose.onNodeWithContentDescription("Leave stage mode").performClick()
+        waitFor("Stage mode")
+        tap("Stage mode")
+        waitFor(hasContentDescription("Leave stage mode"))
+        compose.onNodeWithText("Got it").assertDoesNotExist()
+    }
+
+    @Test
     fun setsTheEqualiser() {
         tap("Settings")
         waitFor("Equaliser")
