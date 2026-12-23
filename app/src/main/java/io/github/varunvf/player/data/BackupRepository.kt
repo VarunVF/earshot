@@ -85,8 +85,6 @@ class BackupRepository(
                 database.playlistDao().getAll().toJson { playlist ->
                     JSONObject().put("name", playlist.name).put("createdAt", playlist.createdAt)
                         .put("songs", JSONArray(entries[playlist.id].orEmpty().map { it.trackId }))
-                        // One for each song, empty where there's no note.
-                        .put("stageNotes", JSONArray(entries[playlist.id].orEmpty().map { it.note.orEmpty() }))
                         .put("stageOptions", JSONArray(entries[playlist.id].orEmpty().map(::stageOptionsToJson)))
                 },
             )
@@ -192,7 +190,6 @@ class BackupRepository(
         for (playlist in json.objects("playlists")) {
             val name = playlist.getString("name")
             val backupIds = playlist.getJSONArray("songs")
-            val notes = playlist.optJSONArray("stageNotes")
             val options = playlist.optJSONArray("stageOptions")
             val saved = (0 until backupIds.length()).mapNotNull { i ->
                 val option = options?.optJSONObject(i)
@@ -201,7 +198,6 @@ class BackupRepository(
                         playlistId = 0,
                         trackId = it,
                         position = i,
-                        note = notes?.optString(i)?.ifEmpty { null },
                         startMs = option?.optLong("startMs") ?: 0,
                         trimDb = option?.optInt("trimDb") ?: 0,
                         playsOn = if (option?.has("playsOn") == true) option.getBoolean("playsOn") else null,
@@ -238,13 +234,24 @@ class BackupRepository(
         val dao = database.noteDao()
         val present = dao.getAll().mapTo(HashSet()) { Triple(it.trackId, it.positionMs, it.text) }
         var added = 0
+        suspend fun add(note: Note) {
+            if (!present.add(Triple(note.trackId, note.positionMs, note.text))) return
+            dao.save(note)
+            added++
+        }
         for (note in json.objects("notes")) {
             val trackId = songs[note.getLong("song")] ?: continue
-            val position = note.longOrNull("positionMs")
-            val text = note.getString("text")
-            if (!present.add(Triple(trackId, position, text))) continue
-            dao.save(Note(trackId = trackId, positionMs = position, text = text, createdAt = note.getLong("createdAt")))
-            added++
+            add(Note(trackId = trackId, positionMs = note.longOrNull("positionMs"), text = note.getString("text"), createdAt = note.getLong("createdAt")))
+        }
+        // Before 0.8.5, playlists had notes of their own for stage mode: one for each song, or empty.
+        for (playlist in json.objects("playlists")) {
+            val stageNotes = playlist.optJSONArray("stageNotes") ?: continue
+            val backupIds = playlist.getJSONArray("songs")
+            for (i in 0 until backupIds.length()) {
+                val trackId = songs[backupIds.getLong(i)] ?: continue
+                val text = stageNotes.optString(i).trim()
+                if (text.isNotEmpty()) add(Note(trackId = trackId, positionMs = null, text = text, createdAt = json.optLong("createdAt")))
+            }
         }
         return added
     }

@@ -360,11 +360,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun savePlaylistCopy(name: String, tracks: List<Track>, existing: List<PlaylistSummary>) =
         createPlaylist(PlaylistRepository.uniqueName(name, existing.map { it.name }), tracks)
 
-    fun setStageOptions(entryId: Long, note: String, options: StageOptions) {
-        viewModelScope.launch {
-            playlistStore.setStageNote(entryId, note)
-            playlistStore.setStageOptions(entryId, options.startMs, options.trimDb, options.playsOn)
-        }
+    fun setStageOptions(entryId: Long, options: StageOptions) {
+        viewModelScope.launch { playlistStore.setStageOptions(entryId, options.startMs, options.trimDb, options.playsOn) }
     }
 
     val stageActions: Flow<PedalAction> = earshot.stageActions

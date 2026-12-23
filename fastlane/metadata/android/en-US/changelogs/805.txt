@@ -2,6 +2,8 @@ Makes stage mode easier to find, and shows what Earshot can do.
 
 - Every playlist you've made now has a "Stage mode" button, under Play and Shuffle
 - The first time you open it, a short explanation says what it's for and how to set it up
+- Stage mode shows the notes you add to a song in the player. Notes on the whole song stay up, and notes at a moment appear when the song gets there
+- Songs no longer have a separate stage note. Any you wrote is now a note on the song
 - Setting up Earshot starts with a quick look at its main features. You can open it any time from Settings, under About
 - The back button goes back a step during setup, instead of closing the app
 

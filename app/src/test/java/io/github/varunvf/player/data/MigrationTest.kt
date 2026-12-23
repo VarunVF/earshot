@@ -127,11 +127,7 @@ class MigrationTest {
         }
 
         val db = AppDatabase.build(context)
-        db.playlistDao().setNote(2, "Capo 2")
-        assertEquals(
-            listOf(8L to null, 7L to "Capo 2"),
-            db.playlistDao().observeTracks(3).first().map { it.track.id to it.stageNote },
-        )
+        assertEquals(listOf(8L, 7L), db.playlistDao().observeTracks(3).first().map { it.track.id })
         db.listenDao().save(7, 100, 60_000, true)
         db.listenDao().save(99, 100, 60_000, true) // Not in the library.
         assertEquals(listOf(Listen(7, 100, 60_000, true)), db.listenDao().getAll())
@@ -154,12 +150,46 @@ class MigrationTest {
         val db = AppDatabase.build(context)
         assertEquals(null, db.trackDao().getAll().single().genre)
         val entry = db.playlistDao().observeTracks(3).first().single()
-        assertEquals(listOf("Capo 2", 0L, 0, null), listOf(entry.stageNote, entry.stageStartMs, entry.stageTrimDb, entry.stagePlaysOn))
+        assertEquals(listOf<Any?>(0L, 0, null), listOf(entry.stageStartMs, entry.stageTrimDb, entry.stagePlaysOn))
         assertEquals(
             Practice(7, 80, -1, 1000, 9000, 4, 112, true, 100, 5, 2, bpmChosen = true),
             db.practiceDao().get(7),
         )
         assertEquals(false, db.queueDao().get(1)?.edited)
+        assertEquals("Capo 2", db.noteDao().getAll().single().text)
+        db.close()
+    }
+
+    @Test
+    fun updatingFrom084KeepsStageNotesOnTheSongs() = runBlocking {
+        createOldDatabase(8).use { old ->
+            for (id in 7..8) {
+                old.execSQL(
+                    "INSERT INTO tracks (id, uri, source, title, durationMs, folder, sizeBytes, dateAddedSec, favourite, playCount) " +
+                        "VALUES ($id, 'content://media/$id', 'mediastore', 'Song $id', 185000, 'Music', 4000000, 1700000000, 1, 12)",
+                )
+            }
+            old.execSQL("INSERT INTO playlists VALUES (3, 'Evening', 5), (4, 'Gig', 6)")
+            old.execSQL(
+                "INSERT INTO playlist_entries (id, playlistId, trackId, position, note, startMs, trimDb, playsOn) VALUES " +
+                    "(1, 3, 8, 0, 'Capo 2', 5000, -3, 1), (2, 3, 7, 1, NULL, 0, 0, NULL), " +
+                    "(3, 4, 8, 0, 'Capo 2 ', 0, 0, NULL), (4, 4, 8, 1, 'Softly', 0, 0, NULL), (5, 4, 7, 2, 'Drop D', 0, 0, NULL)",
+            )
+            old.execSQL("INSERT INTO notes VALUES (1, 7, NULL, 'Drop D', 5), (2, 8, 61000, 'Capo 2', 5)")
+        }
+
+        val db = AppDatabase.build(context)
+        val notes = db.noteDao().getAll()
+        assertEquals(
+            setOf(Triple(7L, null, "Drop D"), Triple(8L, 61_000L, "Capo 2"), Triple(8L, null, "Capo 2"), Triple(8L, null, "Softly")),
+            notes.map { Triple(it.trackId, it.positionMs, it.text) }.toSet(),
+        )
+        assertEquals(4, notes.size)
+        assertTrue(notes.all { it.id <= 2 || it.createdAt > 1_700_000_000_000 })
+        assertEquals(
+            listOf(PlaylistEntry(1, 3, 8, 0, 5000, -3, true), PlaylistEntry(2, 3, 7, 1), PlaylistEntry(3, 4, 8, 0), PlaylistEntry(4, 4, 8, 1), PlaylistEntry(5, 4, 7, 2)),
+            db.playlistDao().getAllEntries(),
+        )
         db.close()
     }
 }

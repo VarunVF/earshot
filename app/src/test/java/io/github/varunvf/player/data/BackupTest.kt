@@ -10,9 +10,12 @@ import io.github.varunvf.player.playback.EqualiserSettings
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import java.io.File
+import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -54,7 +57,6 @@ class BackupTest {
         oldPhone.practiceDao().saveSection(Section(trackId = 11, name = "Bridge", startMs = 60_000, endMs = 80_000))
         oldPhone.practiceDao().save(Practice(11, speed = 70, loopStartMs = 10_000, loopEndMs = 80_000, trainer = true, cents = -8, gapMs = 2000, parts = "10000-20000,60000-80000", bpmChosen = true, repeatsDone = 3, beatAtMs = 12_340))
         oldPhone.playlistDao().observeTracks(1).first().let {
-            oldPhone.playlistDao().setNote(it[1].entryId, "Capo 2")
             oldPhone.playlistDao().setStageOptions(it[1].entryId, 5_000, -3, false)
         }
         oldPhone.listenDao().save(11, 400, 90_000, true)
@@ -99,7 +101,6 @@ class BackupTest {
         assertEquals(EqualiserSettings(true, EqualiserCurve(listOf(3f, 0f, -2f, 0f, 1f))), settings.equaliser.first())
         assertEquals(listOf(Listen(tide.id, 400, 90_000, true)), newPhone.listenDao().getAll())
         val evening = newPhone.playlistDao().getAll().single().id
-        assertEquals(listOf(null, "Capo 2", null), newPhone.playlistDao().observeTracks(evening).first().map { it.stageNote })
         val options = newPhone.playlistDao().observeTracks(evening).first().map { Triple(it.stageStartMs, it.stageTrimDb, it.stagePlaysOn) }
         assertEquals(listOf(Triple(0L, 0, null), Triple(5_000L, -3, false), Triple(0L, 0, null)), options)
         assertEquals(30, settings.resumeFromMinutes.first())
@@ -128,6 +129,24 @@ class BackupTest {
         assertEquals(1, newPhone.smartPlaylistDao().getAll().size)
         assertEquals(1, newPhone.practiceDao().getAllSections().size)
         assertEquals(1, newPhone.listenDao().getAll().size)
+    }
+
+    @Test
+    fun keepsStageNotesFromOlderBackupsOnTheSongs() = runBlocking {
+        fillOldPhone()
+        val json = JSONObject(GZIPInputStream(file.inputStream()).use { String(it.readBytes()) })
+        // Lune already has the note "Capo 2", and is in the playlist twice.
+        json.getJSONArray("playlists").getJSONObject(0).put("stageNotes", JSONArray(listOf("Capo 2", "Softly", "Last one")))
+        GZIPOutputStream(file.outputStream()).use { it.write(json.toString().toByteArray()) }
+
+        val backup = BackupRepository(context, newPhone, settings)
+        assertEquals(4, backup.restore(uri).notes)
+        assertEquals(0, backup.restore(uri).notes)
+        val titles = newPhone.trackDao().getAll().associate { it.id to it.title }
+        assertEquals(
+            setOf(Triple("Tide", 61_000L, "Bridge"), Triple("Lune", null, "Capo 2"), Triple("Tide", null, "Softly"), Triple("Lune", null, "Last one")),
+            newPhone.noteDao().getAll().map { Triple(titles[it.trackId], it.positionMs, it.text) }.toSet(),
+        )
     }
 
     @Test

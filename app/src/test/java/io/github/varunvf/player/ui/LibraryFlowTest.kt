@@ -250,7 +250,6 @@ class LibraryFlowTest {
         compose.onNodeWithContentDescription("Options for Lune").performClick()
         tap("On stage")
         waitFor("Save")
-        compose.onNode(hasSetTextAction() and hasText("Note")).performTextInput("Capo 2")
         val start = compose.onNode(hasSetTextAction() and hasText("Start at"))
         start.performTextReplacement("soon")
         compose.onNodeWithText("Save").assertIsNotEnabled()
@@ -258,7 +257,6 @@ class LibraryFlowTest {
         compose.onNodeWithContentDescription("Quieter").performScrollTo().performClick().performClick()
         compose.onNodeWithText("Go straight on").performScrollTo().performClick()
         tap("Save")
-        waitFor("Capo 2")
         val lune = runBlocking {
             app.playlists.tracksIn(app.playlists.all.first().single().id).first { songs -> songs.any { it.stageStartMs > 0 } }
         }.last()
