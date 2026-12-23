@@ -22,7 +22,8 @@ import androidx.room.RoomDatabase
 // 8: where the user tapped a beat (0.8.2)
 // 9: stage notes became ordinary notes on the song (0.8.5)
 // 10: songs taken out of the library (0.8.6)
-// 11: what the file says about songs whose details were changed in Earshot (0.8.9)
+// 11: covers the user has chosen (0.8.7)
+// 12: what the file says about songs whose details were changed in Earshot (0.8.9)
 @Database(
     entities = [
         Track::class,
@@ -41,7 +42,7 @@ import androidx.room.RoomDatabase
         Listen::class,
         FileDetails::class,
     ],
-    version = 11,
+    version = 12,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -52,6 +53,7 @@ import androidx.room.RoomDatabase
         AutoMigration(from = 7, to = 8),
         AutoMigration(from = 9, to = 10),
         AutoMigration(from = 10, to = 11),
+        AutoMigration(from = 11, to = 12),
     ],
     exportSchema = true,
 )

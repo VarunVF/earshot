@@ -122,6 +122,7 @@ class LibraryBrowser(private val database: AppDatabase) {
         // Other apps can't open the file, and don't need to.
         .setUri(null as Uri?)
         .setRequestMetadata(MediaItem.RequestMetadata.EMPTY)
+        .setMediaMetadata(track.toMediaItem().mediaMetadata.buildUpon().setArtworkUri(null).build())
         .build()
 
     /** Splits a song's id into the song and the list it's from. */

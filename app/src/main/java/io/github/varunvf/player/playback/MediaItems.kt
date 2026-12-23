@@ -19,6 +19,8 @@ fun Track.toMediaItem(stage: StageOptions? = null): MediaItem = MediaItem.Builde
             .setDurationMs(durationMs.takeIf { it > 0 })
             .setIsPlayable(true)
             .setIsBrowsable(false)
+            // Takes the place of a cover in the file. Without one, the player uses that.
+            .setArtworkUri(cover?.let(CoverBitmapLoader::address))
             .setExtras(stage?.toBundle())
             .build(),
     )

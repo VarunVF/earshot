@@ -193,6 +193,7 @@ private fun MainFlow(vm: MainViewModel) {
     }
 
     AddToPlaylistDialog(vm)
+    CoverChanger(vm)
     ImportedPlaylistDialog(vm)
 }
 

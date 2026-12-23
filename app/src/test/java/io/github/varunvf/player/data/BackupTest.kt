@@ -1,6 +1,7 @@
 package io.github.varunvf.player.data
 
 import android.content.Context
+import android.graphics.Color
 import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -17,19 +18,25 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class BackupTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val settings = SettingsStore(context)
     private val oldPhone = database()
     private val newPhone = database()
+    private val oldCovers = CustomCovers(context, oldPhone.trackDao(), File(context.filesDir, "old-covers"))
+    private val newCovers = CustomCovers(context, newPhone.trackDao(), File(context.filesDir, "new-covers"))
     private val file = File(context.cacheDir, "earshot.backup")
     private val uri = Uri.fromFile(file)
 
@@ -64,7 +71,7 @@ class BackupTest {
         settings.setEqualiser(EqualiserSettings(true, EqualiserCurve(listOf(3f, 0f, -2f, 0f, 1f))))
         settings.setSkipShortClips(false)
         settings.setResumeFromMinutes(30)
-        BackupRepository(context, oldPhone, settings).backUp(uri)
+        BackupRepository(context, oldPhone, settings, oldCovers).backUp(uri)
         settings.setPedalAction(Pedal.Back, PedalAction.Nothing)
         settings.setEqualiser(EqualiserSettings(false, EqualiserCurve.Flat))
         settings.setSkipShortClips(true)
@@ -79,7 +86,7 @@ class BackupTest {
     @Test
     fun restoresOnANewPhoneAndFindsTheFilesOnTheNextScan() = runBlocking {
         fillOldPhone()
-        val result = BackupRepository(context, newPhone, settings).restore(uri)
+        val result = BackupRepository(context, newPhone, settings, newCovers).restore(uri)
         assertEquals(RestoreResult(songs = 2, missing = 2, playlists = 1, notes = 2), result)
         assertEquals(listOf("Lune", "Tide", "Lune"), playlist(newPhone, "Evening"))
         assertTrue(newPhone.trackDao().getAll().all { it.isMissing })
@@ -110,14 +117,14 @@ class BackupTest {
     @Test
     fun removedSongsStayRemovedOnANewPhoneAndComeBackFromAnOlderBackup() = runBlocking {
         fillOldPhone()
-        val backup = BackupRepository(context, oldPhone, settings)
+        val backup = BackupRepository(context, oldPhone, settings, oldCovers)
         oldPhone.trackDao().setRemoved(listOf(11), 9)
         backup.restore(uri)
         assertEquals(listOf("Lune", "Tide"), oldPhone.trackDao().observeAll().first().map { it.title })
 
         oldPhone.trackDao().setRemoved(listOf(11), 9)
         backup.backUp(uri)
-        BackupRepository(context, newPhone, settings).restore(uri)
+        BackupRepository(context, newPhone, settings, newCovers).restore(uri)
         assertEquals(listOf("Lune", "Lune"), playlist(newPhone, "Evening"))
         val tide = newPhone.trackDao().observeRemoved().first().single()
         assertEquals("Tide" to 9L, tide.title to tide.removedAt)
@@ -131,7 +138,7 @@ class BackupTest {
         newPhone.trackDao().insertAll(listOf(track(1, "Tide", playCount = 9, sizeBytes = 5), track(2, "Other")))
         newPhone.playlistDao().create(Playlist(name = "Evening", createdAt = 1), listOf(2))
         newPhone.folderDao().upsertAll(listOf(FolderChoice("Music", false)))
-        val backup = BackupRepository(context, newPhone, settings)
+        val backup = BackupRepository(context, newPhone, settings, newCovers)
 
         assertEquals(1, backup.restore(uri).missing)
         assertEquals(listOf("Other"), playlist(newPhone, "Evening"))
@@ -157,7 +164,7 @@ class BackupTest {
         json.getJSONArray("playlists").getJSONObject(0).put("stageNotes", JSONArray(listOf("Capo 2", "Softly", "Last one")))
         GZIPOutputStream(file.outputStream()).use { it.write(json.toString().toByteArray()) }
 
-        val backup = BackupRepository(context, newPhone, settings)
+        val backup = BackupRepository(context, newPhone, settings, newCovers)
         assertEquals(4, backup.restore(uri).notes)
         assertEquals(0, backup.restore(uri).notes)
         val titles = newPhone.trackDao().getAll().associate { it.id to it.title }
@@ -168,8 +175,33 @@ class BackupTest {
     }
 
     @Test
+    fun bringsBackCoversUnlessTheSongHasAnother() = runBlocking {
+        fillOldPhone()
+        val blue = Uri.fromFile(picture(context, Color.BLUE))
+        for (id in 11L..12L) oldCovers.set(id, blue)
+        BackupRepository(context, oldPhone, settings, oldCovers).backUp(uri)
+        newPhone.trackDao().insertAll(listOf(track(12, "Lune", "Mira")))
+        val own = newCovers.set(12, Uri.fromFile(picture(context, Color.RED)))!!.cover
+
+        BackupRepository(context, newPhone, settings, newCovers).restore(uri)
+        val songs = newPhone.trackDao().getAll().associateBy { it.title }
+        assertEquals(own, songs.getValue("Lune").cover)
+        val restored = songs.getValue("Tide").cover!!
+        assertArrayEquals(oldCovers.bytes(restored), newCovers.bytes(restored))
+
+        // Cut short among the covers, nothing at all is restored.
+        file.writeBytes(file.readBytes().let { it.copyOf(it.size - 40) })
+        newPhone.trackDao().deleteIds(listOf(songs.getValue("Tide").id))
+        assertThrows(NotABackupException::class.java) {
+            runBlocking { BackupRepository(context, newPhone, settings, newCovers).restore(uri) }
+        }
+        assertEquals(listOf("Lune"), newPhone.trackDao().getAll().map { it.title })
+        assertNull(newCovers.bytes(restored))
+    }
+
+    @Test
     fun turnsDownOtherFiles() {
-        val backup = BackupRepository(context, newPhone, settings)
+        val backup = BackupRepository(context, newPhone, settings, newCovers)
         fun restore(bytes: ByteArray) {
             file.writeBytes(bytes)
             assertThrows(NotABackupException::class.java) { runBlocking { backup.restore(uri) } }

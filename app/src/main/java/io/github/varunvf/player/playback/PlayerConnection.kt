@@ -171,7 +171,7 @@ class PlayerConnection(
         }
     }
 
-    /** Shows a song's new details wherever it is in the queue, without interrupting it. */
+    /** Shows a song's new details or cover wherever it is in the queue, without interrupting it. */
     fun showChanges(track: Track) {
         val c = controller ?: return
         for (i in 0 until c.mediaItemCount) {

@@ -5,6 +5,7 @@ package io.github.varunvf.player.ui
 import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -43,7 +45,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -84,11 +90,13 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
             inFile,
             editing,
             onChange = { form = it },
+            onChangeCover = { vm.changingCover = track },
             onClose = close,
             onSave = {
                 changes()?.let { vm.saveDetails(track.id, it) }
                 form = null
             },
+            messages = { MessageHost(vm) },
         )
         if (discarding) {
             AlertDialog(
@@ -143,7 +151,7 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CoverArt(track, size = 88.dp, corner = 16.dp, resolution = CoverSize.Full)
+                    ChangeableCover(track) { vm.changingCover = track }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(track.title, style = MaterialTheme.typography.titleLarge)
                         Text(track.artist ?: "Unknown artist", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -218,8 +226,10 @@ private fun EditDetails(
     inFile: SongDetails,
     form: DetailsForm,
     onChange: (DetailsForm) -> Unit,
+    onChangeCover: () -> Unit,
     onClose: () -> Unit,
     onSave: () -> Unit,
+    messages: @Composable () -> Unit,
 ) {
     val file = DetailsForm(inFile)
     Scaffold(
@@ -232,6 +242,7 @@ private fun EditDetails(
                 actions = { TextButton(onClick = onSave) { Text("Save") } },
             )
         },
+        snackbarHost = messages,
     ) { pad ->
         Column(
             Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()
@@ -240,7 +251,7 @@ private fun EditDetails(
         ) {
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    CoverArt(track, size = 88.dp, corner = 16.dp, resolution = CoverSize.Full)
+                    ChangeableCover(track, onChangeCover)
                     Field("Title", form.title, file.title, Modifier.weight(1f), lines = 3) { onChange(form.copy(title = it)) }
                 }
                 Field("Artist", form.artist, file.artist) { onChange(form.copy(artist = it)) }
@@ -265,6 +276,21 @@ private fun EditDetails(
             FactList(fileFacts(track, format))
         }
     }
+}
+
+/** A new cover is kept as soon as it's picked, even while the details are still being edited. */
+@Composable
+private fun ChangeableCover(track: Track, onClick: () -> Unit) {
+    CoverArt(
+        track,
+        size = 88.dp,
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = "Change cover" },
+        corner = 16.dp,
+        resolution = CoverSize.Full,
+    )
 }
 
 /** Shows [inFile] underneath when it's empty, since that's what an empty field goes back to. */

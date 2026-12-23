@@ -7,6 +7,7 @@ Earshot plays the music files on your phone. It has no internet permission, so A
 - Playlists that fill themselves from rules you set
 - M3U import and export, and backup to a single file
 - Edit a song's title, artist and other details in Earshot, without changing the file
+- Your own cover images, and a different pattern for each song without one
 
 <b>For people who play along</b>
 - Loop part of a song, slow it down, change its key, and count in

@@ -89,6 +89,16 @@ interface TrackDao {
     @Query("SELECT favourite FROM tracks WHERE id = :id")
     fun observeFavourite(id: Long): Flow<Boolean?>
 
+    @Query("UPDATE tracks SET cover = :cover WHERE id = :id")
+    suspend fun setCover(id: Long, cover: String?)
+
+    @Query("UPDATE tracks SET cover = :cover WHERE id = :id AND cover IS NULL")
+    suspend fun setCoverIfNone(id: Long, cover: String)
+
+    /** Counts removed songs too, as they can come back. */
+    @Query("SELECT DISTINCT cover FROM tracks WHERE cover IS NOT NULL")
+    suspend fun coversInUse(): List<String>
+
     @Query("UPDATE tracks SET genre = :genre WHERE id = :id")
     suspend fun setGenre(id: Long, genre: String)
 

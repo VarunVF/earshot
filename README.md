@@ -29,6 +29,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 - **Playlists** you reorder by dragging, with M3U import and export.
 - **Smart playlists** that fill themselves. Most played, Recently added, Not heard in a while and Has notes come ready-made, and you can set rules for your own.
 - **Edit a song's details**, such as its title, artist or genre. Your changes stay in Earshot, and the file isn't touched.
+- **Your own covers.** Pick an image for any song. Songs without a cover get their own pattern and initials.
 - **Backup** and restore in a single file.
 
 ### For playing along

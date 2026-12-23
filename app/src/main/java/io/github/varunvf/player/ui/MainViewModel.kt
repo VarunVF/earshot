@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.varunvf.player.EarshotApp
+import io.github.varunvf.player.PlayerWidget
 import io.github.varunvf.player.data.AudioFormat
 import io.github.varunvf.player.data.FilledSmartPlaylist
 import io.github.varunvf.player.data.FolderSummary
@@ -151,6 +152,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var addingToPlaylist by mutableStateOf<List<Track>?>(null)
     var importedPlaylist by mutableStateOf<ImportedPlaylist?>(null)
 
+    /** A song that the user is choosing a cover for. */
+    var changingCover by mutableStateOf<Track?>(null)
+
     /** A song whose info screen should open. */
     var openingInfo by mutableStateOf<Long?>(null)
 
@@ -158,6 +162,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var findingRestoredSongs by mutableStateOf(false)
 
     init {
+        viewModelScope.launch { earshot.customCovers.deleteUnused() }
         viewModelScope.launch {
             earshot.playRequest.filterNotNull().collect { query ->
                 player.awaitConnection()
@@ -317,6 +322,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun toggleFavourite(track: Track) {
         viewModelScope.launch { library.setFavourite(track.id, !track.favourite) }
+    }
+
+    /** Makes [image] the song's cover, or goes back to its usual one if that's null. */
+    fun setCover(trackId: Long, image: Uri?) {
+        viewModelScope.launch {
+            runCatching { earshot.customCovers.run { if (image == null) remove(trackId) else set(trackId, image) } }
+                .onSuccess { track ->
+                    track?.let(player::showChanges)
+                    PlayerWidget.refresh(earshot)
+                }
+                .onFailure { message = "Couldn't use that image" }
+        }
     }
 
     fun createPlaylist(name: String, tracks: List<Track> = emptyList(), onCreated: (Long) -> Unit = {}) {

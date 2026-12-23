@@ -26,6 +26,8 @@ class SongDetailsTest {
 
     private fun database() = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
 
+    private fun covers(db: AppDatabase) = CustomCovers(context, db.trackDao(), File(context.filesDir, "test-covers"))
+
     @After
     fun close() = db.close()
 
@@ -95,11 +97,11 @@ class SongDetailsTest {
         editor.save(2, song(2).details.copy(genre = "Jazz"))
         val file = Uri.fromFile(File(context.cacheDir, "edits.backup"))
         val settings = SettingsStore(context)
-        BackupRepository(context, db, settings).backUp(file)
+        BackupRepository(context, db, settings, covers(db)).backUp(file)
 
         // On a new phone, before the files are found and after.
         val other = database()
-        BackupRepository(context, other, settings).restore(file)
+        BackupRepository(context, other, settings, covers(other)).restore(file)
         assertEquals(setOf("Tide", "Lune"), other.trackDao().getAll().map { it.title }.toSet())
         val scan = LibraryRepository(context, other) { phone }.checkForChanges(false)
         assertTrue(scan.newFiles.isEmpty() && scan.missing.isEmpty())
@@ -109,7 +111,7 @@ class SongDetailsTest {
 
         // Where the song has been changed differently since, that stays. Restoring twice adds nothing.
         SongEditor(other).save(tide.id, tide.details.copy(title = "Tide (live)"))
-        BackupRepository(context, other, settings).restore(file)
+        BackupRepository(context, other, settings, covers(other)).restore(file)
         assertEquals(listOf("Lune" to "Jazz", "Tide (live)" to null), other.trackDao().getAll().map { it.title to it.genre }.sortedBy { it.first })
         other.close()
     }
