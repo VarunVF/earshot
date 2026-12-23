@@ -1,0 +1,82 @@
+package io.github.varunvf.player.ui
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class NumberEntryTest {
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun type(text: String) = compose.onNode(hasSetTextAction()).performTextReplacement(text)
+
+    @Test
+    fun takesOnlyNumbersThatFit() {
+        var speed by mutableIntStateOf(100)
+        compose.setContent { Stepper("Speed", speed, 25..200, { speed += it }, { speed = it }, "$speed%", "%") }
+        compose.onNodeWithContentDescription("Speed, 100%").performClick()
+        type("500")
+        compose.onNodeWithText("It has to be from 25 to 200").assertExists()
+        compose.onNodeWithText("Set").assertIsNotEnabled()
+        type("fast")
+        compose.onNodeWithText("Type a whole number").assertExists()
+        type("")
+        compose.onNodeWithText("Set").assertIsNotEnabled()
+        type("200")
+        compose.onNodeWithText("Set").performClick()
+        assertEquals(200, speed)
+        compose.onNodeWithContentDescription("Speed: more").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Speed: less").assertIsEnabled()
+    }
+
+    @Test
+    fun hasAButtonForMinus() {
+        var key by mutableIntStateOf(0)
+        compose.setContent { Stepper("Key", key, -12..12, {}, { key = it }) }
+        compose.onNodeWithContentDescription("Key, 0").performClick()
+        type("3")
+        compose.onNodeWithText("+/−").performClick()
+        compose.onNodeWithText("Set").performClick()
+        assertEquals(-3, key)
+    }
+
+    @Test
+    fun takesOnlyTimesThatFit() {
+        var time: Long? by mutableStateOf(null)
+        compose.setContent { TimeDialog("Start", 70_050, 0L..79_540L, { time = it }, {}) }
+        compose.onNodeWithText("From 0:00.0 to 1:19.5").assertExists()
+        fun seconds(text: String) = compose.onNodeWithText("Seconds").performTextReplacement(text)
+        seconds("19.6")
+        compose.onNodeWithText("It has to be from 0:00.0 to 1:19.5").assertExists()
+        seconds("75")
+        compose.onNodeWithText("Type minutes, and seconds up to 59.9").assertExists()
+        compose.onNodeWithText("Set").assertIsNotEnabled()
+        seconds("12.5")
+        compose.onNodeWithText("Set").performClick()
+        assertEquals(72_500L, time)
+    }
+
+    @Test
+    fun readsTypedNumbers() {
+        assertEquals(listOf(80, 3, -2, -2, null, null), listOf("80", "+3", "-2", " −2 ", "", "1.5").map(::readWhole))
+        fun time(min: String, sec: String) = readTime(min, sec)
+        assertEquals(listOf(65_300L, 75_000L, 120_000L, 500L), listOf(time("1", "5.3"), time("", "75"), time("2", ""), time("0", ",5")))
+        assertEquals(listOf(null, null, null), listOf(time("1", "75"), time("-1", "5"), time("1", "x")))
+    }
+}

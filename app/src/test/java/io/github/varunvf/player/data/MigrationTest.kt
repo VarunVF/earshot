@@ -156,7 +156,7 @@ class MigrationTest {
         val entry = db.playlistDao().observeTracks(3).first().single()
         assertEquals(listOf("Capo 2", 0L, 0, null), listOf(entry.stageNote, entry.stageStartMs, entry.stageTrimDb, entry.stagePlaysOn))
         assertEquals(
-            Practice(7, 80, -1, 1000, 9000, 4, 112, true, 100, 5, 2),
+            Practice(7, 80, -1, 1000, 9000, 4, 112, true, 100, 5, 2, bpmChosen = true),
             db.practiceDao().get(7),
         )
         assertEquals(false, db.queueDao().get(1)?.edited)

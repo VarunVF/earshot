@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.varunvf.player.playback.EqualiserCurve
 import io.github.varunvf.player.playback.EqualiserSettings
@@ -41,6 +42,7 @@ class SettingsStore(private val context: Context) {
     private val equaliserLevelsKey = stringPreferencesKey("equaliser_levels")
     private val stageAutoKey = booleanPreferencesKey("stage_plays_on")
     private val wallpaperColoursKey = booleanPreferencesKey("wallpaper_colours")
+    private val closedPracticeGroupsKey = stringSetPreferencesKey("practice_groups_closed")
     private val tuningKey = intPreferencesKey("tuning_a_hz")
     private fun headsetKey(button: HeadsetButton) = stringPreferencesKey("headset_${button.name.lowercase()}")
     private fun pedalKey(pedal: Pedal) = stringPreferencesKey("pedal_${pedal.name.lowercase()}")
@@ -91,6 +93,15 @@ class SettingsStore(private val context: Context) {
 
     /** The pitch of the A in the reference tone. */
     val tuningHz: Flow<Int> = context.dataStore.data.map { it[tuningKey] ?: 440 }
+
+    val closedPracticeGroups: Flow<Set<String>> = context.dataStore.data.map { it[closedPracticeGroupsKey] ?: emptySet() }
+
+    suspend fun setPracticeGroupClosed(group: String, closed: Boolean) {
+        context.dataStore.edit {
+            val before = it[closedPracticeGroupsKey] ?: emptySet()
+            it[closedPracticeGroupsKey] = if (closed) before + group else before - group
+        }
+    }
 
     /** Files added to the phone up to this time (in seconds) were offered and dismissed. */
     suspend fun newFilesDismissedUntil(): Long = context.dataStore.data.first()[dismissedUntilKey] ?: 0L

@@ -17,6 +17,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.data.AppDatabase
 import io.github.varunvf.player.data.Listen
 import io.github.varunvf.player.data.QueueRepository
+import io.github.varunvf.player.data.Onsets
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.track
 import java.io.DataOutputStream
@@ -55,7 +56,9 @@ class PlaybackTest {
             override fun play(beats: Int, beatMs: Long) { clicks += beats to beatMs }
             override fun stop() = Unit
         },
+        onsets = { heard },
     )
+    private var heard: Onsets? = null
     private val queues = QueueRepository(db.queueDao())
     private val keeper = PlaybackKeeper(player, queues, scope, onPlayed = {})
     private val songs = listOf(song(1, 10), song(2, 100), song(3, 10))
@@ -176,6 +179,44 @@ class PlaybackTest {
         startPractice()
         practice.play()
         until { practice.state.value?.repeatsDone == 2 }
+    }
+
+    @Test
+    fun hearsTheTempoUntilTheUserSetsOne() {
+        // A sound every half second, which is 120 a minute.
+        heard = Onsets(ByteArray(10_000) { if (it % 50 == 20) 100 else 0 })
+        load(songs[1])
+        startPractice()
+        until { practice.state.value!!.beats.isNotEmpty() }
+        practice.state.value!!.let {
+            assertEquals(Triple(120, 120, TempoFrom.Song), Triple(it.practice.bpm, it.heardBpm, it.tempoFrom))
+            assertTrue("${it.beats}", it.beats.all { beat -> beat % 500 == 200L })
+        }
+        practice.change { it.copy(bpm = 60) }
+        until { practice.state.value!!.beats.size in 95..105 }
+        practice.stop()
+
+        startPractice()
+        until { practice.state.value!!.heardBpm != null }
+        assertEquals(60 to TempoFrom.User, practice.state.value!!.let { it.practice.bpm to it.tempoFrom })
+    }
+
+    @Test
+    fun carriesOnWhereTheTrainerGotTo() {
+        load(songs[0])
+        startPractice()
+        practice.change { it.copy(speed = 80, loopStartMs = 2000, loopEndMs = 4000, trainer = true, trainerRepeats = 1) }
+        practice.play()
+        until { practice.state.value?.repeatsDone == 2 }
+        practice.stop()
+        player.pause()
+        player.seekTo(8_000)
+
+        startPractice()
+        assertEquals(90 to 2, practice.state.value!!.let { it.speed to it.repeatsDone })
+        assertEquals(2000L, player.currentPosition)
+        practice.restartTrainer()
+        assertEquals(80 to 0, practice.state.value!!.let { it.speed to it.repeatsDone })
     }
 
     @Test
