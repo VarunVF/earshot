@@ -32,6 +32,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,7 +45,6 @@ import java.time.Month
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.format.TextStyle
-import java.util.Locale
 
 private const val TOP = 5
 
@@ -109,11 +109,12 @@ private fun Review(vm: MainViewModel, review: YearReview) {
 
 @Composable
 private fun Months(review: YearReview) {
+    val locale = LocalConfiguration.current.locales[0]
     val most = review.monthsMs.max().coerceAtLeast(1)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         review.monthsMs.forEachIndexed { i, ms ->
             val month = Month.of(i + 1)
-            val name = month.getDisplayName(TextStyle.FULL_STANDALONE, Locale.getDefault())
+            val name = month.getDisplayName(TextStyle.FULL_STANDALONE, locale)
             Column(
                 Modifier.weight(1f).clearAndSetSemantics { contentDescription = "$name: ${if (ms == 0L) "nothing" else formatListening(ms)}" },
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -127,7 +128,7 @@ private fun Months(review: YearReview) {
                     )
                 }
                 Text(
-                    month.getDisplayName(TextStyle.NARROW_STANDALONE, Locale.getDefault()),
+                    month.getDisplayName(TextStyle.NARROW_STANDALONE, locale),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
