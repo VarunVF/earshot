@@ -52,7 +52,7 @@ class BackupTest {
         oldPhone.lyricsDao().saveAll(listOf(SavedLyrics(12, "la la")))
         SmartPlaylistRepository(oldPhone).save(0, "Loved", SmartRules(listOf(SmartRule(SmartField.Favourite, SmartOp.Yes))))
         oldPhone.practiceDao().saveSection(Section(trackId = 11, name = "Bridge", startMs = 60_000, endMs = 80_000))
-        oldPhone.practiceDao().save(Practice(11, speed = 70, loopStartMs = 10_000, loopEndMs = 80_000, trainer = true, cents = -8, gapMs = 2000, parts = "10000-20000,60000-80000", bpmChosen = true, repeatsDone = 3))
+        oldPhone.practiceDao().save(Practice(11, speed = 70, loopStartMs = 10_000, loopEndMs = 80_000, trainer = true, cents = -8, gapMs = 2000, parts = "10000-20000,60000-80000", bpmChosen = true, repeatsDone = 3, beatAtMs = 12_340))
         oldPhone.playlistDao().observeTracks(1).first().let {
             oldPhone.playlistDao().setNote(it[1].entryId, "Capo 2")
             oldPhone.playlistDao().setStageOptions(it[1].entryId, 5_000, -3, false)
@@ -94,7 +94,7 @@ class BackupTest {
         val tide = newPhone.trackDao().getAll().single { it.title == "Tide" }
         assertEquals("content://media/71", tide.uri)
         assertEquals(Triple(true, 7, 500L), Triple(tide.favourite, tide.playCount, tide.lastPlayedAt))
-        assertEquals(Practice(tide.id, speed = 70, loopStartMs = 10_000, loopEndMs = 80_000, trainer = true, cents = -8, gapMs = 2000, parts = "10000-20000,60000-80000", bpmChosen = true, repeatsDone = 3), newPhone.practiceDao().get(tide.id))
+        assertEquals(Practice(tide.id, speed = 70, loopStartMs = 10_000, loopEndMs = 80_000, trainer = true, cents = -8, gapMs = 2000, parts = "10000-20000,60000-80000", bpmChosen = true, repeatsDone = 3, beatAtMs = 12_340), newPhone.practiceDao().get(tide.id))
         assertEquals(PedalAction.ScrollUp, settings.pedalAction(Pedal.Back).first())
         assertEquals(EqualiserSettings(true, EqualiserCurve(listOf(3f, 0f, -2f, 0f, 1f))), settings.equaliser.first())
         assertEquals(listOf(Listen(tide.id, 400, 90_000, true)), newPhone.listenDao().getAll())

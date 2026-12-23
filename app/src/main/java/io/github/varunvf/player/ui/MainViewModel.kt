@@ -529,6 +529,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { earshot.queues.delete(id) }
     }
 
+    /** Where the song is right now. The player itself knows better than [PlayerConnection], which estimates it. */
+    fun exactPosition(): Long = earshot.livePlayer?.currentPosition ?: player.position()
+
     /** How the song was set up the last time it was practised. */
     suspend fun lastPractice(trackId: Long): Practice? = practice.last(trackId)
 

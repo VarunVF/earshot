@@ -1,0 +1,8 @@
+Steadies the beat in practice mode.
+
+- The beat now flashes evenly, instead of shifting with the notes
+- If it's off the beat, tap along while the song plays to line it up
+- It's a thin light under the waveform, so it no longer looks like a button
+- The waveform shows where your other sections start and end
+
+Updating keeps your library.

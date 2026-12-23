@@ -171,6 +171,8 @@ data class Practice(
     @ColumnInfo(defaultValue = "0") val bpmChosen: Boolean = false,
     /** How many repeats the speed trainer has counted, so that it carries on from there next time. */
     @ColumnInfo(defaultValue = "0") val repeatsDone: Int = 0,
+    /** A moment in the song that the user tapped as being on a beat. */
+    val beatAtMs: Long? = null,
 ) {
     /** The parts being played one after the other, in order. Empty when it's just the loop. */
     val partList: List<LongRange>

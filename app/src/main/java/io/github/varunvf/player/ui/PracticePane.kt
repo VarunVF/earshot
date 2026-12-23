@@ -192,16 +192,16 @@ private fun LoopTools(vm: MainViewModel, track: Track, state: PracticeState, sec
             )
             state.countIn?.let { CountInNumber(it) }
         }
+        BeatLight(state, player.isPlaying, vm::exactPosition)
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BeatDot(state, player.isPlaying, vm.player::position)
-            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+            Column(Modifier.weight(1f)) {
                 Text(
                     loopLabel(state, sections),
                     style = MaterialTheme.typography.labelLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Hint(repeatLabel(state))
+                Hint(if (state.beats.isEmpty()) repeatLabel(state) else "${repeatLabel(state)} · ${practice.bpm} bpm")
             }
             TextButton(onClick = vm.practice::again) { Text("Again") }
             if (practice.loopStartMs != null || practice.loopEndMs != null) {
@@ -341,7 +341,7 @@ private fun PracticeSettings(vm: MainViewModel, track: Track, state: PracticeSta
         else -> "${practice.bpm} bpm"
     }
     Group("Tempo", tempo) {
-        Panel { TempoTools(state, tags, change) }
+        Panel { TempoTools(state, tags, change) { vm.exactPosition().takeIf { vm.player.state.value.isPlaying } } }
     }
     val before = listOfNotNull(
         "${practice.gapMs / 1000} s gap".takeIf { practice.gapMs > 0 },
@@ -637,26 +637,34 @@ private fun KeyTools(vm: MainViewModel, practice: Practice, tags: TempoAndKey, c
     )
 }
 
-/** The song's tempo, which times the count-in and the dot that shows the beat. */
+/** The song's tempo, which times the count-in and the light that shows the beat. */
 @Composable
-private fun TempoTools(state: PracticeState, tags: TempoAndKey, change: ((Practice) -> Practice) -> Unit) {
+private fun TempoTools(
+    state: PracticeState,
+    tags: TempoAndKey,
+    change: ((Practice) -> Practice) -> Unit,
+    /** Where the song is, or null when it isn't playing. */
+    playingAt: () -> Long?,
+) {
     val practice = state.practice
     val bpm = practice.bpm
     val taps = remember { TapTempo() }
     PracticeStepper("Song's tempo", { it.bpm }, { copy(bpm = it) }, practice, change, PracticeController.TEMPOS, "$bpm bpm", "bpm")
     val source = when (state.tempoFrom) {
         TempoFrom.StillListening -> "Listening to the song for its tempo…"
-        TempoFrom.Song -> "Heard in the song. Halve or double it if that feels right"
+        TempoFrom.Song -> "Not in the song's file, so this is a guess from the sound. Halve or double it if that feels right"
         TempoFrom.File -> "From the song's file"
         TempoFrom.User -> "Set by you"
         TempoFrom.Nowhere -> "Earshot couldn't hear a steady beat. Tap along to set one"
     }
     Hint(if (state.speed == 100) source else "$source. At ${state.speed}% speed that's ${(bpm * state.speed / 100f).roundToInt()} bpm")
+    Hint("If the light is off the beat, tap along while the song plays to line it up", Modifier.padding(top = 4.dp))
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Tap("Tap the beat", {
             taps.tap(SystemClock.elapsedRealtime())?.let { tapped ->
                 // Tapping along to slowed-down music gives the slower tempo.
-                change { it.copy(bpm = tapped * 100 / state.speed) }
+                val beatAt = playingAt()?.let { at -> (at - tapped.sinceBeatMs * state.speed / 100).coerceAtLeast(0) }
+                change { it.copy(bpm = tapped.bpm * 100 / state.speed, beatAtMs = beatAt ?: it.beatAtMs) }
             }
         })
         if (bpm / 2 >= PracticeController.TEMPOS.first) Tap("Halve", { change { it.copy(bpm = (it.bpm / 2f).roundToInt()) } })

@@ -5,6 +5,8 @@ import androidx.compose.animation.core.withInfiniteAnimationFrameMillis
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,16 +20,16 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import io.github.varunvf.player.playback.Beats
 import io.github.varunvf.player.playback.CountInBeats
 import io.github.varunvf.player.playback.PracticeState
 
-/** A dot that lights up on every beat, of the count-in or of the music. */
+/** A thin light across the screen that comes on with every beat, of the count-in or of the music. */
 @Composable
-fun BeatDot(state: PracticeState, playing: Boolean, position: () -> Long, modifier: Modifier = Modifier) {
+fun BeatLight(state: PracticeState, playing: Boolean, position: () -> Long, modifier: Modifier = Modifier) {
     val at by rememberUpdatedState(position)
     var strength by remember { mutableFloatStateOf(0f) }
     val counting = state.countIn
@@ -39,11 +41,9 @@ fun BeatDot(state: PracticeState, playing: Boolean, position: () -> Long, modifi
         }
     }
     val lit = MaterialTheme.colorScheme.primary
-    val rim = MaterialTheme.colorScheme.outline
-    Canvas(modifier.size(28.dp)) {
-        drawCircle(rim, radius = 8.dp.toPx(), style = Stroke(1.5.dp.toPx()))
-        // Only read here, so that a beat redraws the dot and nothing else.
-        if (strength > 0f) drawCircle(lit.copy(alpha = strength), radius = (8 + 6 * strength).dp.toPx())
+    Canvas(modifier.fillMaxWidth().height(5.dp)) {
+        // Only read here, so that a beat redraws the light and nothing else.
+        if (strength > 0f) drawRoundRect(lit, cornerRadius = CornerRadius(size.height / 2), alpha = strength)
     }
 }
 

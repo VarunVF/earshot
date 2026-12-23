@@ -136,6 +136,16 @@ fun Waveform(
             }
         }
 
+        // Where the other sections start and end, quietly.
+        for (section in sections) {
+            if (section.id == current?.id) continue
+            val left = x(section.startMs)
+            val right = x(section.endMs)
+            drawRect(quiet.copy(alpha = 0.07f), Offset(left, top), Size(right - left, size.height - top))
+            for (edge in listOf(left, right)) {
+                drawLine(quiet.copy(alpha = 0.55f), Offset(edge, top), Offset(edge, size.height), strokeWidth = 1.dp.toPx())
+            }
+        }
         if (current != null) {
             val corner = Offset(x(current.startMs), top)
             val area = Size(x(current.endMs) - corner.x, size.height - top)

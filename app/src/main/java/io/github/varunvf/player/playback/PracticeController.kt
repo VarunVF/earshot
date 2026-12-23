@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.PlayerMessage
 import io.github.varunvf.player.data.Onsets
 import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.PracticeDao
+import io.github.varunvf.player.data.SteadyBeat
 import kotlin.math.pow
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,7 +103,7 @@ class PracticeController(
         val trackId = currentTrackId() ?: return
         scope.launch {
             val saved = (last(trackId) ?: Practice(trackId))
-                .let { if (fresh) Practice(trackId, bpm = it.bpm, bpmChosen = it.bpmChosen) else it.sensible() }
+                .let { if (fresh) Practice(trackId, bpm = it.bpm, bpmChosen = it.bpmChosen, beatAtMs = it.beatAtMs) else it.sensible() }
             val tagged = if (saved.bpmChosen) null else taggedBpm(trackId)
             if (currentTrackId() != trackId) return@launch
             val practice = saved.copy(bpm = tagged ?: saved.bpm)
@@ -163,9 +164,12 @@ class PracticeController(
         findingBeats = scope.launch {
             val beats = when {
                 state.tempoFrom == TempoFrom.Nowhere || state.tempoFrom == TempoFrom.StillListening -> emptyList()
-                // The count-in leads into the start of the loop, so that's on a beat.
-                onsets == null -> Beats.even(practice.bpm, practice.loopStartMs ?: 0, duration)
-                else -> withContext(Dispatchers.Default) { onsets.beats(practice.bpm) }
+                // Without the sound to go by, the start of the loop is on a beat, as the count-in leads into it.
+                else -> withContext(Dispatchers.Default) {
+                    val steady = onsets?.steadyBeat(practice.bpm, practice.beatAtMs)
+                        ?: SteadyBeat.through(practice.bpm, practice.beatAtMs ?: practice.loopStartMs ?: 0)
+                    steady.times(duration)
+                }
             }
             _state.value = _state.value?.copy(beats = beats)
         }
@@ -186,7 +190,8 @@ class PracticeController(
     fun change(edit: (Practice) -> Practice) {
         val old = _state.value ?: return
         val edited = edit(old.practice).sensible()
-        val newTempo = edited.bpm != old.practice.bpm
+        val tapped = edited.beatAtMs != old.practice.beatAtMs
+        val newTempo = edited.bpm != old.practice.bpm || tapped
         // Changing the speed or the loop starts the trainer over.
         val restart = listOf<(Practice) -> Any?>({ it.speed }, { it.loopStartMs }, { it.loopEndMs }, { it.parts }, { it.trainer })
             .any { it(old.practice) != it(edited) }

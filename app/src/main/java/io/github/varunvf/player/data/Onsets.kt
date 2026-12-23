@@ -65,9 +65,10 @@ class Onsets(
 
     /**
      * Where the beats fall, in milliseconds, at about [bpm]. Picks the run of beats that lands on the
-     * most onsets while staying close to that tempo, which copes with a band that drifts a little.
+     * most onsets while staying close to that tempo. It leans towards each note, so it's good for
+     * measuring the tempo but too uneven to show.
      */
-    fun beats(bpm: Int): List<Long> {
+    private fun beats(bpm: Int): List<Long> {
         val beat = stepsPerBeat(bpm.toFloat())
         val nearest = (beat / 2).roundToInt().coerceAtLeast(1)
         val furthest = (beat * 2).roundToInt()
@@ -92,8 +93,66 @@ class Onsets(
         return generateSequence(end) { previous[it] }.takeWhile { it >= 0 }.map { it * STEP_MS }.toList().asReversed()
     }
 
+    /**
+     * The even beat that fits the song best, at [bpm] or a little either side of it. With [nearMs], a moment
+     * the user says is on a beat, it only looks for beats close to there.
+     */
+    fun steadyBeat(bpm: Int, nearMs: Long? = null): SteadyBeat? {
+        val usual = stepsPerBeat(bpm.toFloat())
+        if (strengths.size < usual * SPAN) return null
+        val exact = fold(usual, nearMs)
+        if (exact.strength <= 0f) return null
+        var best = exact
+        fun search(reach: Float, step: Float) {
+            val around = best.beat
+            for (i in -(reach / step).toInt()..(reach / step).toInt()) {
+                fold(around + i * step, nearMs).let { if (it.strength > best.strength) best = it }
+            }
+        }
+        // So small a step that the song's last beat moves by only a few hundredths of a second.
+        val step = usual * COARSE_DRIFT / strengths.size
+        search(usual * LENIENCE, step)
+        search(step, step / 10)
+        // Most recordings keep to a whole number, so it takes a clearly better fit to leave it.
+        val chosen = if (best.strength > exact.strength * CLEARLY_BETTER) best else exact
+        return SteadyBeat(chosen.beat * STEP_MS.toDouble(), chosen.first * STEP_MS.toDouble())
+    }
+
+    private class Fold(val beat: Float, val first: Float, val strength: Float)
+
+    /** Lays all the beats of the song over each other, and finds where in the beat most sounds start. */
+    private fun fold(beat: Float, nearMs: Long?): Fold {
+        val size = beat.roundToInt().coerceAtLeast(4)
+        val sums = FloatArray(size)
+        val perStep = size / beat.toDouble()
+        for (i in strengths.indices) {
+            if (strengths[i] > 0) sums[(i * perStep % size).toInt()] += strengths[i].toFloat()
+        }
+        val near = nearMs?.let { it / STEP_MS.toDouble() * perStep % size }
+        var best = -1f
+        var at = 0
+        for (i in 0 until size) {
+            if (near != null) {
+                val off = abs(i - near)
+                if (minOf(off, size - off) > size * NEAR) continue
+            }
+            val sum = sums[(i + size - 1) % size] / 2 + sums[i] + sums[(i + 1) % size] / 2
+            if (sum > best) {
+                best = sum
+                at = i
+            }
+        }
+        return Fold(beat, (at / perStep).toFloat(), best)
+    }
+
     companion object {
         const val STEP_MS = 10L
+        private const val LENIENCE = 0.025f
+        private const val COARSE_DRIFT = 5f
+        private const val CLEARLY_BETTER = 1.05f
+
+        /** How far from the user's own beat to look, as a part of one beat. */
+        private const val NEAR = 0.2f
         private const val SLOWEST = 50f
         private const val FASTEST = 210f
         private const val USUAL = 115f
@@ -110,6 +169,21 @@ class Onsets(
         private val LONGEST_BEAT = stepsPerBeat(SLOWEST).toInt() + 1
 
         private fun stepsPerBeat(bpm: Float) = 60_000f / bpm / STEP_MS
+    }
+}
+
+/** Beats [beatMs] apart, the first at [firstMs]. */
+data class SteadyBeat(val beatMs: Double, val firstMs: Double) {
+    /** Every beat in a song, in milliseconds. */
+    fun times(durationMs: Long): List<Long> =
+        List(((durationMs - firstMs) / beatMs).toInt().coerceAtLeast(0) + 1) { (firstMs + it * beatMs).toLong() }
+
+    companion object {
+        /** Beats at [bpm], with one at [throughMs]. */
+        fun through(bpm: Int, throughMs: Long): SteadyBeat {
+            val beat = 60_000.0 / bpm.coerceAtLeast(1)
+            return SteadyBeat(beat, throughMs % beat)
+        }
     }
 }
 

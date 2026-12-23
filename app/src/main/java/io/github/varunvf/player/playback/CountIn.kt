@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.roundToLong
 import kotlin.math.sin
 
 /** Plays the clicks before a loop starts. */
@@ -92,25 +93,24 @@ object Beats {
 
     /** [through] is how much of the beat has gone, from 0 to 1. */
     fun fade(through: Float): Float = (1 - through).coerceIn(0f, 1f).let { it * it }
-
-    /** Even beats at [bpm] through a song, with one at [throughMs]. */
-    fun even(bpm: Int, throughMs: Long, durationMs: Long): List<Long> {
-        val gap = 60_000.0 / bpm.coerceAtLeast(1)
-        val first = throughMs % gap
-        return List(((durationMs - first) / gap).toInt().coerceAtLeast(0) + 1) { (first + it * gap).toLong() }
-    }
 }
 
 /** Works out a tempo from taps. */
 class TapTempo {
     private val taps = ArrayDeque<Long>()
 
-    /** Returns beats per minute from the second tap on. A long gap starts over. */
-    fun tap(atMs: Long): Int? {
+    /** Returns the tempo, from the second tap on. A long gap starts over. */
+    fun tap(atMs: Long): Tapped? {
         if (taps.isNotEmpty() && atMs - taps.last() > 2_000) taps.clear()
         taps += atMs
         if (taps.size > 8) taps.removeFirst()
         if (taps.size < 2 || taps.last() == taps.first()) return null
-        return (60_000.0 * (taps.size - 1) / (taps.last() - taps.first())).toInt().coerceIn(30, 300)
+        val beat = (taps.last() - taps.first()) / (taps.size - 1.0)
+        // Taps land a little early or late, so the beat goes through the middle of them all.
+        val lastBeat = taps.average() + beat * (taps.size - 1) / 2
+        return Tapped((60_000 / beat).toInt().coerceIn(30, 300), (atMs - lastBeat).roundToLong())
     }
 }
+
+/** [sinceBeatMs] is how long before the last tap its beat really fell, or less than 0 if it's still to come. */
+data class Tapped(val bpm: Int, val sinceBeatMs: Long)
