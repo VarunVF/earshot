@@ -56,7 +56,7 @@ fun ReviewScreen(vm: MainViewModel, onBack: () -> Unit, onDone: () -> Unit, onCh
             TopAppBar(
                 title = { Text("New music") },
                 navigationIcon = { BackButton(onBack) },
-                actions = { TextButton(onClick = onChooseFolders) { Text("Choose folders") } },
+                actions = { TextButton(onClick = onChooseFolders) { Text("Music folders") } },
             )
         },
         bottomBar = {

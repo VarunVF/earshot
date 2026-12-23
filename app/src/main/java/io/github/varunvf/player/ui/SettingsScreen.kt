@@ -10,13 +10,20 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -30,9 +37,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.BuildConfig
 import io.github.varunvf.player.playback.GainMode
@@ -57,7 +68,6 @@ fun SettingsScreen(
     val skipShort by vm.skipShortClips.collectAsStateWithLifecycle()
     val checkOnOpen by vm.checkOnOpen.collectAsStateWithLifecycle()
     val hasChosenFolders by vm.hasChosenFolders.collectAsStateWithLifecycle()
-    val tracks by vm.tracks.collectAsStateWithLifecycle()
     val removed by vm.removedTracks.collectAsStateWithLifecycle()
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.addFiles(uris)
@@ -84,82 +94,108 @@ fun SettingsScreen(
         bottomBar = bottomBar,
         snackbarHost = { MessageHost(vm) },
     ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(
+            Modifier
+                .padding(pad)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                // Room to scroll the last row clear of what's playing.
+                .padding(bottom = 32.dp),
+        ) {
             SectionLabel("Listening")
-            ListItem(
-                onClick = onOpenStats,
-                supportingContent = { Text("What you've played most, by week, month or year") },
-            ) { Text("Listening stats") }
+            SettingRow(
+                EarshotIcons.Stats,
+                "Listening stats",
+                "Your most played, by week, month or year",
+                onOpenStats,
+                opens = true,
+            )
 
-            SectionLabel("Library")
-            ListItem(
-                onClick = onScan,
-                supportingContent = {
-                    Text("${songCount(tracks.size)} now. Nothing is added without asking.")
+            SettingSection("Library")
+            SettingRow(
+                EarshotIcons.Search,
+                if (hasChosenFolders) "Scan for new music" else "Scan for music",
+                when (vm.newFilesFound) {
+                    0 -> "You choose what gets added"
+                    1 -> "1 new track ready to review"
+                    else -> "${vm.newFilesFound} new tracks ready to review"
                 },
-            ) { Text(if (hasChosenFolders) "Look for new music" else "Scan for music") }
+                onScan,
+                opens = true,
+                badge = vm.newFilesFound,
+            )
             if (hasChosenFolders) {
-                ListItem(
-                    checked = checkOnOpen,
-                    onCheckedChange = vm::setCheckOnOpen,
-                    supportingContent = { Text("Tells you about new audio files so you can review them") },
-                    trailingContent = { EarshotSwitch(checkOnOpen) },
-                    colors = plainRow(),
-                ) { Text("Look for new music when Earshot opens") }
-                ListItem(
-                    onClick = onChooseFolders,
-                    supportingContent = { Text("Change which folders are in your library") },
-                ) { Text("Choose folders") }
+                SettingSwitch(
+                    EarshotIcons.Refresh,
+                    "Auto-scan on launch",
+                    "Notify when new audio files are found",
+                    checkOnOpen,
+                    vm::setCheckOnOpen,
+                )
+                SettingRow(
+                    EarshotIcons.Folder,
+                    "Music folders",
+                    "Select or add folders to your library",
+                    onChooseFolders,
+                    opens = true,
+                )
             }
-            ListItem(
-                onClick = { pickFiles.launch(arrayOf("audio/*")) },
-                supportingContent = { Text("Pick audio files from anywhere on your phone") },
-            ) { Text("Add individual files") }
-            ListItem(
-                onClick = addFolder,
-                supportingContent = { Text("Works for folders that scanning misses, such as ones hidden from other apps") },
-            ) { Text("Add a folder") }
+            SettingRow(
+                EarshotIcons.File,
+                "Import files",
+                "Select audio tracks. Files stay where they are",
+                { pickFiles.launch(arrayOf("audio/*")) },
+            )
+            SettingRow(EarshotIcons.FolderAdd, "Add a folder", "For folders scanning misses, like hidden ones", addFolder)
             if (removed.isNotEmpty()) {
-                ListItem(
-                    onClick = onOpenRemoved,
-                    supportingContent = { Text("${songCount(removed.size)}. Bring back any you miss") },
-                ) { Text("Removed songs") }
+                SettingRow(
+                    EarshotIcons.Removed,
+                    "Removed songs",
+                    "${songCount(removed.size)}. Bring back any you miss",
+                    onOpenRemoved,
+                    opens = true,
+                )
             }
-            ListItem(
-                checked = skipShort,
-                onCheckedChange = vm::setSkipShortClips,
-                supportingContent = { Text("When scanning, leave out voice notes, ringtones and other short sounds") },
-                trailingContent = { EarshotSwitch(skipShort) },
-                colors = plainRow(),
-            ) { Text("Skip clips under 30 seconds") }
+            SettingSwitch(
+                EarshotIcons.Timer,
+                "Skip short clips",
+                "Leave out sounds under 30 seconds when scanning",
+                skipShort,
+                vm::setSkipShortClips,
+            )
 
             // Older versions of Android don't take colours from the wallpaper.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                SectionLabel("Look")
-                ListItem(
-                    checked = wallpaperColours,
-                    onCheckedChange = vm::setWallpaperColours,
-                    supportingContent = { Text("Instead of Earshot's coral and lilac") },
-                    trailingContent = { EarshotSwitch(wallpaperColours) },
-                    colors = plainRow(),
-                ) { Text("Use my wallpaper's colours") }
+                SettingSection("Look")
+                SettingSwitch(
+                    EarshotIcons.Colour,
+                    "Wallpaper colours",
+                    "Instead of Earshot's coral and lilac",
+                    wallpaperColours,
+                    vm::setWallpaperColours,
+                )
             }
 
-            SectionLabel("Playback")
-            ListItem(
-                onClick = onOpenEqualiser,
-                supportingContent = { Text(if (equaliser?.on == true) "On" else "Off") },
-            ) { Text("Equaliser") }
+            SettingSection("Playback")
+            SettingRow(
+                EarshotIcons.Equaliser,
+                "Equaliser",
+                if (equaliser?.on == true) "On" else "Off",
+                onOpenEqualiser,
+                opens = true,
+            )
             SettingChoice(
+                icon = EarshotIcons.Volume,
                 title = "Even out loudness",
-                about = "Uses ReplayGain tags. Songs without them play as they are",
+                about = "For songs with ReplayGain tags",
                 current = gainMode,
                 options = GainMode.entries,
                 label = GainMode::label,
                 onPick = vm::setGainMode,
             )
             SettingChoice(
-                title = "Carry on long songs where they stopped",
+                icon = EarshotIcons.Clock,
+                title = "Resume long songs",
                 about = "For mixes, live sets and audiobooks",
                 current = resumeFrom,
                 options = listOf(0, 10, 20, 30, 60),
@@ -167,10 +203,11 @@ fun SettingsScreen(
                 onPick = vm::setResumeFromMinutes,
             )
 
-            SectionLabel("Stage mode")
+            SettingSection("Stage mode")
             for (pedal in Pedal.entries) {
                 val action by vm.pedalAction(pedal).collectAsStateWithLifecycle()
                 SettingChoice(
+                    icon = EarshotIcons.Pedal,
                     title = pedal.label,
                     about = null,
                     current = action,
@@ -182,6 +219,7 @@ fun SettingsScreen(
             for (button in HeadsetButton.entries) {
                 val action by vm.headsetAction(button).collectAsStateWithLifecycle()
                 SettingChoice(
+                    icon = EarshotIcons.Headset,
                     title = "Headset: ${button.label.lowercase()}",
                     about = null,
                     current = action,
@@ -190,44 +228,38 @@ fun SettingsScreen(
                     onPick = { vm.setHeadsetAction(button, it) },
                 )
             }
-            ListItem(
-                checked = stagePlaysOn,
-                onCheckedChange = vm::setStagePlaysOn,
-                supportingContent = { Text("Otherwise stage mode waits for you after each song") },
-                trailingContent = { EarshotSwitch(stagePlaysOn) },
-                colors = plainRow(),
-            ) { Text("Go straight on to the next song") }
+            SettingSwitch(
+                EarshotIcons.Next,
+                "Go straight to the next song",
+                "Otherwise stage mode waits after each song",
+                stagePlaysOn,
+                vm::setStagePlaysOn,
+            )
 
-            SectionLabel("Lyrics")
-            ListItem(
-                onClick = { pickLyrics.launch(null) },
-                supportingContent = { Text("Pick a folder of .lrc files. Each is matched to the song with the same file name") },
-            ) { Text("Add lyrics files") }
+            SettingSection("Lyrics")
+            SettingRow(
+                EarshotIcons.Lyrics,
+                "Add lyrics files",
+                "Pick a folder of .lrc files named the same as your songs",
+                { pickLyrics.launch(null) },
+            )
 
-            SectionLabel("Backup")
-            ListItem(
-                onClick = { saveBackup.launch("earshot-${LocalDate.now()}.backup") },
-                supportingContent = {
-                    Text("Saves playlists, notes, lyrics, favourites, listening stats and settings to one file. Your music isn't included")
-                },
-            ) { Text("Back up") }
-            ListItem(
-                onClick = restore,
-                supportingContent = { Text("Adds what's in a backup to your library. Nothing is removed") },
-            ) { Text("Restore") }
+            SettingSection("Backup")
+            SettingRow(
+                EarshotIcons.Save,
+                "Back up",
+                "Save playlists, notes, lyrics, favourites, stats and settings to one file. Music isn't included",
+                { saveBackup.launch("earshot-${LocalDate.now()}.backup") },
+            )
+            SettingRow(EarshotIcons.Restore, "Restore", "Adds what's in a backup. Nothing is removed", restore)
 
-            SectionLabel("Background playback")
-            ListItem(
-                onClick = { openBatterySettings(context) },
-                supportingContent = { Text(batteryAdvice()) },
-            ) { Text("Battery settings") }
+            SettingSection("Background playback")
+            SettingRow(EarshotIcons.Battery, "Battery settings", batteryAdvice(), { openBatterySettings(context) }, opens = true)
 
-            SectionLabel("About")
+            SettingSection("About")
+            SettingRow(EarshotIcons.Smart, "What Earshot can do", "A quick look at the main features", onOpenIntro, opens = true)
             ListItem(
-                onClick = onOpenIntro,
-                supportingContent = { Text("A quick look at the main features, and where to find them") },
-            ) { Text("What Earshot can do") }
-            ListItem(
+                leadingContent = { Icon(EarshotIcons.Info, contentDescription = null) },
                 supportingContent = {
                     Text(
                         "Free and open source under GPL-3.0. Earshot has no internet permission, " +
@@ -237,6 +269,65 @@ fun SettingsScreen(
             ) { Text("Earshot ${BuildConfig.VERSION_NAME}") }
         }
     }
+}
+
+/** Starts another group of settings, with a faint line above it. */
+@Composable
+private fun SettingSection(label: String) {
+    HorizontalDivider(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
+    SectionLabel(label)
+}
+
+/**
+ * A setting to tap. [opens] adds an arrow, for one that leads to another screen or a list of
+ * choices rather than doing something. [badge] is how many things are waiting there.
+ */
+@Composable
+private fun SettingRow(
+    icon: ImageVector,
+    title: String,
+    about: String,
+    onClick: () -> Unit,
+    opens: Boolean = false,
+    badge: Int = 0,
+) {
+    ListItem(
+        onClick = onClick,
+        leadingContent = { Icon(icon, contentDescription = null) },
+        supportingContent = { Text(about) },
+        trailingContent = if (!opens) null else ({
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (badge > 0) CountBadge(badge)
+                Icon(EarshotIcons.Forward, contentDescription = null, modifier = Modifier.size(20.dp))
+            }
+        }),
+    ) { Text(title) }
+}
+
+/** A number in a pill. The row's own words say what it counts, so screen readers skip it. */
+@Composable
+private fun CountBadge(count: Int) {
+    Text(
+        if (count > 99) "99+" else "$count",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onPrimary,
+        modifier = Modifier
+            .clearAndSetSemantics {}
+            .background(MaterialTheme.colorScheme.primary, CircleShape)
+            .padding(horizontal = 10.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun SettingSwitch(icon: ImageVector, title: String, about: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    ListItem(
+        checked = checked,
+        onCheckedChange = onChange,
+        leadingContent = { Icon(icon, contentDescription = null) },
+        supportingContent = { Text(about) },
+        trailingContent = { EarshotSwitch(checked) },
+        colors = plainRow(),
+    ) { Text(title) }
 }
 
 /** Lets the user pick a folder of music, even one that Android's own index leaves out. */
@@ -259,7 +350,8 @@ fun rememberRestore(vm: MainViewModel): () -> Unit {
 
 /** A setting with a few choices, picked from a dialog. */
 @Composable
-fun <T> SettingChoice(
+private fun <T> SettingChoice(
+    icon: ImageVector,
     title: String,
     about: String?,
     current: T,
@@ -268,10 +360,7 @@ fun <T> SettingChoice(
     onPick: (T) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    ListItem(
-        onClick = { open = true },
-        supportingContent = { Text(listOfNotNull(label(current), about).joinToString(". ")) },
-    ) { Text(title) }
+    SettingRow(icon, title, listOfNotNull(label(current), about).joinToString(". "), { open = true }, opens = true)
     if (open) {
         AlertDialog(
             onDismissRequest = { open = false },
