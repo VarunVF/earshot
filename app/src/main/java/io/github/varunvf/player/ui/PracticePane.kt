@@ -67,6 +67,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.Section
 import io.github.varunvf.player.data.SettingsStore
+import io.github.varunvf.player.data.SongShape
 import io.github.varunvf.player.data.TempoAndKey
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.playback.PracticeController
@@ -168,13 +169,16 @@ private fun LoopTools(vm: MainViewModel, track: Track, state: PracticeState, sec
     val practice = state.practice
     val change = vm.practice::change
     val player by vm.player.state.collectAsStateWithLifecycle()
-    val waveform by produceState<ByteArray?>(null, track.uri, track.sizeBytes) { value = vm.waveform(track) }
+    val shape by produceState<SongShape?>(null, track.uri, track.sizeBytes) {
+        value = null // Rather than the last song's.
+        vm.songShape(track).collect { value = it }
+    }
     val parts = practice.playing(track.durationMs)
 
     Column(Modifier.background(MaterialTheme.colorScheme.background).padding(horizontal = 16.dp)) {
         Box(contentAlignment = Alignment.Center) {
             Waveform(
-                levels = waveform,
+                shape = shape,
                 durationMs = track.durationMs,
                 position = position,
                 parts = parts,

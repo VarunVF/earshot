@@ -29,6 +29,7 @@ import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.Section
 import io.github.varunvf.player.data.SettingsStore
 import io.github.varunvf.player.data.SmartRules
+import io.github.varunvf.player.data.SongShape
 import io.github.varunvf.player.data.SongSort
 import io.github.varunvf.player.data.SortOrder
 import io.github.varunvf.player.data.Tags
@@ -495,7 +496,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun tempoAndKey(track: Track): TempoAndKey = earshot.songFiles.tempoAndKey(track)
 
-    suspend fun waveform(track: Track): ByteArray? = earshot.waveforms.load(track)
+    fun songShape(track: Track): Flow<SongShape> = earshot.waveforms.shape(track)
 
     val referenceTone = earshot.referenceTone
     val tuningHz: StateFlow<Int> = settings.tuningHz.stateIn(viewModelScope, SharingStarted.Eagerly, 440)

@@ -1,0 +1,6 @@
+Shows the waveform in practice mode while the song is still being read.
+
+- The waveform fills in from left to right, with a "Reading the song" label
+- Songs that are too long or can't be read now say so, instead of showing a flat line
+
+Updating keeps your library.
