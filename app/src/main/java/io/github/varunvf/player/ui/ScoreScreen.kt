@@ -18,25 +18,33 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,25 +66,36 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.playback.SongClock
 import io.github.varunvf.player.score.CursorAt
-import io.github.varunvf.player.score.Hearing
 import io.github.varunvf.player.score.Notation
+import io.github.varunvf.player.score.Part
 import io.github.varunvf.player.score.ScoreTiming
 import io.github.varunvf.player.score.SheetColours
 import io.github.varunvf.player.score.SheetLayout
+import io.github.varunvf.player.score.TextTab
 import kotlinx.coroutines.delay
 
 /** A tab or score that follows the song being practised. */
@@ -90,7 +109,7 @@ fun ScoreScreen(vm: MainViewModel, onBack: () -> Unit, scores: ScoreViewModel = 
     val over = song == null || practice == null
     val shown = remember { mutableStateOf(false) }
     val back = {
-        scores.hear(Hearing.Recording)
+        scores.hear(null)
         onBack()
     }
     BackHandler { back() }
@@ -106,6 +125,17 @@ fun ScoreScreen(vm: MainViewModel, onBack: () -> Unit, scores: ScoreViewModel = 
     // File managers don't know these types, so allow any and check the contents.
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) scores.add(uri) }
     val choose = { pick.launch(arrayOf("*/*")) }
+    var typing by rememberSaveable { mutableStateOf(false) }
+    if (typing) {
+        TabDialog(
+            before = scores.text,
+            onDone = {
+                typing = false
+                scores.add(it)
+            },
+            onDismiss = { typing = false },
+        )
+    }
     var liningUp by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(scores.message) {
@@ -121,7 +151,14 @@ fun ScoreScreen(vm: MainViewModel, onBack: () -> Unit, scores: ScoreViewModel = 
                 navigationIcon = { IconButton(onClick = back) { Icon(EarshotIcons.Back, contentDescription = "Back") } },
                 actions = {
                     if (sheet != null) {
-                        OverflowMenu(listOf("Line up with the song" to { liningUp = true }, "Use another file" to choose, "Remove this score" to scores::remove))
+                        OverflowMenu(
+                            listOf(
+                                "Line up with the song" to { liningUp = true },
+                                (if (scores.text == null) "Paste a tab" else "Edit this tab") to { typing = true },
+                                "Use another file" to choose,
+                                "Remove this score" to scores::remove,
+                            ),
+                        )
                     }
                 },
             )
@@ -132,12 +169,12 @@ fun ScoreScreen(vm: MainViewModel, onBack: () -> Unit, scores: ScoreViewModel = 
         Column(Modifier.padding(pad).fillMaxSize()) {
             when {
                 !scores.opened -> Unit
-                sheet == null -> NoScore(choose)
+                sheet == null -> NoScore(choose) { typing = true }
                 else -> {
                     Choices(scores)
                     val made = scores.making
                     if (made != null) LinearProgressIndicator({ made }, Modifier.fillMaxWidth()) else if (scores.listening) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    Page(vm, scores)
+                    Page(vm, scores, song)
                 }
             }
         }
@@ -145,15 +182,69 @@ fun ScoreScreen(vm: MainViewModel, onBack: () -> Unit, scores: ScoreViewModel = 
 }
 
 @Composable
-private fun NoScore(onChoose: () -> Unit) {
+private fun NoScore(onChoose: () -> Unit, onPaste: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text("Follow a tab or score as the song plays", style = MaterialTheme.typography.titleMedium)
-        Text("Guitar Pro, MusicXML, or a tab in a text file", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "Use a Guitar Pro or MusicXML file, or a guitar or bass tab written as text.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
         MainButton("Choose a file", onChoose)
+        QuietButton("Paste a tab", onPaste)
+    }
+}
+
+/** For a tab from a website or a message. It starts with what's been copied, if that's a tab. */
+@Composable
+private fun TabDialog(before: String?, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+    val clipboard = LocalClipboard.current
+    var text by rememberSaveable { mutableStateOf(before.orEmpty()) }
+    LaunchedEffect(Unit) {
+        if (text.isNotEmpty()) return@LaunchedEffect
+        val copied = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+        if (copied != null && TextTab.isTab(copied)) text = copied
+    }
+    Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (before == null) "Paste a tab" else "Edit this tab", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    TextButton(onClick = { onDone(text) }, enabled = TextTab.isTab(text)) { Text(if (before == null) "Add" else "Save") }
+                }
+                Text(
+                    "It needs bar lines, and four beats in each bar unless it says something like 3/4. Notes last as long as the space after them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                BasicTextField(
+                    text,
+                    { text = it },
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
+                        .verticalScroll(rememberScrollState())
+                        // The strings only line up if long lines don't wrap.
+                        .horizontalScroll(rememberScrollState())
+                        .padding(12.dp)
+                        .semantics { contentDescription = "Tab" },
+                    textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    decorationBox = { field ->
+                        if (text.isEmpty()) {
+                            Text(EXAMPLE, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                        }
+                        field()
+                    },
+                )
+            }
+        }
     }
 }
 
@@ -162,22 +253,66 @@ private fun NoScore(onChoose: () -> Unit) {
 private fun Choices(scores: ScoreViewModel) {
     val sheet = scores.sheet ?: return
     val part = sheet.parts[scores.part]
-    val partName = part.name.ifEmpty { "Part ${part.index + 1}" }
     Row(
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Choice(partName, sheet.parts.map { it.name.ifEmpty { "Part ${it.index + 1}" } to { scores.pickPart(it.index) } }, "Instrument")
+        Choice(part.name, sheet.parts.map { it.name to { scores.pickPart(it.index) } }, "Instrument")
         if (part.hasTab) {
             Choice(label(scores.notation), Notation.entries.map { label(it) to { scores.pickNotation(it) } }, "Notation")
         }
-        val hearings = listOf(Hearing.Recording to "The recording", Hearing.Part to "Just $partName", Hearing.Others to "All but $partName")
-        Choice(
-            "Hear: ${hearings.first { it.first == scores.hearing }.second.replaceFirstChar(Char::lowercase)}",
-            hearings.filter { it.first != Hearing.Others || sheet.parts.size > 1 }.map { (what, name) -> name to { scores.hear(what) } },
-            "Hear",
-            on = scores.hearing != Hearing.Recording,
+        Hear(scores, sheet.parts, part)
+    }
+}
+
+/** The recording, or any mix of the score's instruments. Stays open so that several can be picked. */
+@Composable
+private fun Hear(scores: ScoreViewModel, parts: List<Part>, mine: Part) {
+    var open by remember { mutableStateOf(false) }
+    val heard = scores.hearing
+    val shown = "Hear: ${hearingLabel(heard, parts)}"
+    Box {
+        FilterChip(
+            selected = heard != null,
+            onClick = { open = true },
+            label = { Text(shown, maxLines = 1) },
+            trailingIcon = { Icon(EarshotIcons.Down, contentDescription = null) },
         )
+        DropdownMenu(open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(
+                text = { Text("The recording") },
+                leadingIcon = { RadioButton(heard == null, onClick = null) },
+                onClick = { scores.hear(null); open = false },
+            )
+            HorizontalDivider()
+            for (part in parts) {
+                DropdownMenuItem(
+                    text = { Text(part.name) },
+                    leadingIcon = { Checkbox(heard != null && part.index in heard, onCheckedChange = null) },
+                    onClick = { scores.toggleHearing(part.index) },
+                )
+            }
+            if (parts.size > 1) {
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("Everything but ${mine.name}") },
+                    onClick = { scores.hear(parts.map { it.index }.toSet() - mine.index); open = false },
+                )
+            }
+        }
+    }
+}
+
+private fun hearingLabel(heard: Set<Int>?, parts: List<Part>): String {
+    val names = parts.filter { heard != null && it.index in heard }.map { it.name }
+    val left = parts.filter { heard != null && it.index !in heard }
+    return when {
+        heard == null -> "the recording"
+        names.size == 1 -> "just ${names[0]}"
+        left.isEmpty() -> "all instruments"
+        left.size == 1 -> "all but ${left[0].name}"
+        names.size == 2 -> names.joinToString(" and ")
+        else -> "${names.size} instruments"
     }
 }
 
@@ -206,12 +341,14 @@ private fun Choice(shown: String, items: List<Pair<String, () -> Unit>>, descrip
 
 /** The score itself. It turns its own pages, and tapping a bar goes there. */
 @Composable
-private fun Page(vm: MainViewModel, scores: ScoreViewModel) {
+private fun Page(vm: MainViewModel, scores: ScoreViewModel, song: Track) {
+    val sections by remember(song.id) { vm.sectionsFor(song.id) }.collectAsStateWithLifecycle(null)
     val colours = MaterialTheme.colorScheme.run { SheetColours(onSurface.toArgb(), outline.toArgb(), onSurfaceVariant.toArgb()) }
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
         val density = LocalDensity.current.density
         val width = constraints.maxWidth
-        LaunchedEffect(width, density, colours) { scores.setPage(width, density, colours) }
+        val labelled = sections?.isNotEmpty() ?: return@BoxWithConstraints
+        LaunchedEffect(width, density, colours, labelled) { scores.setPage(width, density, colours, labelled) }
         val layout = scores.layout
         val timing = scores.timing
         if (layout == null || timing == null || layout.width != width) {
@@ -231,6 +368,9 @@ private fun Page(vm: MainViewModel, scores: ScoreViewModel) {
         val looped = loop?.map { timing.bars[it].bar }?.toSet().orEmpty()
         val on = MaterialTheme.colorScheme.primary
         val mine = MaterialTheme.colorScheme.secondary
+        val names = remember(layout, timing, sections) { layout.labels(sections.orEmpty(), timing) }
+        val measurer = rememberTextMeasurer()
+        val nameStyle = MaterialTheme.typography.labelMedium.copy(color = mine)
         LazyColumn(Modifier.fillMaxSize().semantics { contentDescription = "Score" }, list) {
             itemsIndexed(layout.pieces, key = { _, piece -> piece.id }) { index, piece ->
                 val below = layout.pieces.getOrNull(index + 1)?.y ?: layout.height
@@ -249,6 +389,17 @@ private fun Page(vm: MainViewModel, scores: ScoreViewModel) {
                                 val box = layout.boxes[bar] ?: continue
                                 if (box.bottom < piece.y || box.top > below) continue
                                 drawRect(mine, Offset(box.left.toFloat(), box.top.toFloat() - piece.y), Size((box.right - box.left).toFloat(), (box.bottom - box.top).toFloat()), alpha = 0.14f)
+                            }
+                            for ((i, name) in names.withIndex()) {
+                                if (name.top < piece.y || name.top >= below) continue
+                                val end = names.getOrNull(i + 1)?.takeIf { it.top == name.top }?.x ?: size.width
+                                val room = (end - name.x - 14.dp.toPx()).toInt()
+                                if (room <= 0) continue
+                                val text = measurer.measure(name.text, nameStyle, TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = room))
+                                val high = text.size.height + 2.dp.toPx()
+                                val top = name.top - piece.y - high - 2.dp.toPx()
+                                drawRoundRect(mine, Offset(name.x, top), Size(text.size.width + 12.dp.toPx(), high), CornerRadius(6.dp.toPx()), alpha = 0.14f)
+                                drawText(text, topLeft = Offset(name.x + 6.dp.toPx(), top + 1.dp.toPx()))
                             }
                             image?.let { drawImage(it.asImageBitmap(), Offset(piece.x.toFloat(), 0f)) }
                             val at = cursor.value ?: return@drawBehind
@@ -364,6 +515,12 @@ private fun LiningUp(vm: MainViewModel, scores: ScoreViewModel, timing: ScoreTim
     }
 }
 
+private const val EXAMPLE = """e|-----------------|
+B|-----------------|
+G|---------0-------|
+D|-----2-------2---|
+A|-----------------|
+E|-0---------------|"""
 private const val SPEED_STEP = 5
 private const val LOOSE_MS = 20.0
 private const val PAUSED_MS = 100L

@@ -34,7 +34,7 @@ class EarshotApp : Application() {
     val playlists: PlaylistRepository by lazy { PlaylistRepository(this, database) }
     val smartPlaylists: SmartPlaylistRepository by lazy { SmartPlaylistRepository(database) }
     val notes: NotesRepository by lazy { NotesRepository(this, database) }
-    val backup: BackupRepository by lazy { BackupRepository(this, database, settings, customCovers) }
+    val backup: BackupRepository by lazy { BackupRepository(this, database, settings, customCovers, scores) }
     val queues: QueueRepository by lazy { QueueRepository(database.queueDao()) }
     val practice: PracticeController by lazy {
         PracticeController(
@@ -66,6 +66,6 @@ class EarshotApp : Application() {
     val songFiles: SongFile by lazy { SongFile(this) }
     val waveforms: WaveformLoader by lazy { WaveformLoader(this) }
     val covers: CoverLoader by lazy { CoverLoader(this, customCovers) }
-    val scores: ScoreShelf by lazy { ScoreShelf(this) }
+    val scores: ScoreShelf by lazy { ScoreShelf(this, database.scoreDao()) }
     val customCovers: CustomCovers by lazy { CustomCovers(this, database.trackDao()) }
 }

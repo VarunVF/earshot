@@ -16,7 +16,16 @@ data class BarMark(
     /** Which of the played bars, from 0. */
     val played: Int,
     val songMs: Double,
-)
+) {
+    companion object {
+        /** For keeping marks in the database: a line for each, as "4 11800.0". */
+        fun write(marks: List<BarMark>): String = marks.joinToString("\n") { "${it.played} ${it.songMs}" }
+
+        fun read(text: String): List<BarMark> = text.lines().mapNotNull { line ->
+            BarMark(line.substringBefore(' ').toIntOrNull() ?: return@mapNotNull null, line.substringAfter(' ').toDoubleOrNull() ?: return@mapNotNull null)
+        }
+    }
+}
 
 /**
  * Turns time in the score into time in the recording and back. Between two marks the recording is taken to keep

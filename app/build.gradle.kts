@@ -70,8 +70,8 @@ android {
     }
 
     androidResources {
-        // The same instrument sounds, uncompressed. The .sf3 is a quarter of the size.
-        ignoreAssetsPatterns += "!sonivox.sf2"
+        // alphaTab 1.9's own instrument sounds. Earshot has better ones in assets/sounds.
+        ignoreAssetsPatterns += listOf("!sonivox.sf2", "!sonivox.sf3")
     }
 
     testOptions {

@@ -22,6 +22,7 @@ import alphaTab.synth.AlphaSynthAudioExporter
 import alphaTab.synth.AudioExportOptions
 import android.content.Context
 import android.graphics.Bitmap
+import io.github.varunvf.player.data.Section
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
@@ -34,6 +35,9 @@ enum class Notation { Tab, Both, Notes }
 
 /** One instrument in a score. */
 data class Part(val index: Int, val name: String, val hasTab: Boolean, val isDrums: Boolean)
+
+/** A note as it's played. [key] is its number on a MIDI keyboard, or null for a drum. */
+data class SheetNote(val part: Int, val startMs: Double, val endMs: Double, val key: Int?)
 
 /** Colours for drawing a score, as Android colour numbers. */
 data class SheetColours(val notes: Int, val lines: Int, val quiet: Int)
@@ -49,13 +53,23 @@ class Sheet private constructor(private val score: Score) {
         // So that either can be shown, whichever the file asks for.
         if (!drums) tabbed.forEach { it.showStandardNotation = true }
         Part(track.index.toInt(), track.name.trim(), tabbed.any() && !drums, drums)
+    }.let { parts ->
+        // Every part needs a name to be picked by, and a band can have two of the same instrument.
+        val names = parts.map { it.name.ifEmpty { "Part ${it.index + 1}" } }
+        parts.mapIndexed { i, part ->
+            val same = names.take(i).count { it == names[i] }
+            part.copy(name = if (same == 0) names[i] else "${names[i]} ${same + 1}")
+        }
     }
+
+    /** What the file itself calls the part that starts at each bar, if anything. The score says these already. */
+    private val headings: List<String?> = score.masterBars.toList().map { it.section?.text?.trim() }
 
     /** What's played, with repeats written out. */
     val bars: List<PlayedBar>
 
-    /** When each note starts, going by the score's own tempo. */
-    val noteStartsMs: List<Double>
+    /** Every note, in order, going by the score's own tempo. */
+    val notes: List<SheetNote>
 
     private val ticks: Ticks
     private val beats = generate(MidiFile()).tickLookup
@@ -68,20 +82,26 @@ class Sheet private constructor(private val score: Score) {
             val pass = passes.merge(bar, 1, Int::plus)!! - 1
             PlayedBar(bar, pass, ticks.toMs(played.start), ticks.toMs(played.end))
         }
-        val starts = ArrayList<Double>()
+        val found = ArrayList<SheetNote>()
         MidiFileGenerator(score, null, object : IMidiFileHandler by AlphaSynthMidiFileHandler(MidiFile()) {
             override fun addNote(track: Double, start: Double, length: Double, key: Double, velocity: Double, channel: Double) {
-                starts += ticks.toMs(start)
+                val part = parts[track.toInt()]
+                found += SheetNote(part.index, ticks.toMs(start), ticks.toMs(start + length), key.toInt().takeIf { !part.isDrums })
             }
         }).generate()
-        noteStartsMs = starts.sorted()
+        notes = found.sortedBy { it.startMs }
     }
 
     private fun generate(into: MidiFile, wrap: (IMidiFileHandler) -> IMidiFileHandler = { it }) =
         MidiFileGenerator(score, null, wrap(AlphaSynthMidiFileHandler(into))).apply { generate() }
 
-    /** Lays out one part to fit [widthPx]. The pictures are drawn later, as they're needed. */
-    fun layOut(context: Context, part: Int, notation: Notation, widthPx: Int, density: Float, colours: SheetColours): SheetLayout {
+    /**
+     * Lays out one part to fit [widthPx]. The pictures are drawn later, as they're needed. With [labelled], there's room
+     * above each line for the names of the song's sections.
+     */
+    fun layOut(
+        context: Context, part: Int, notation: Notation, widthPx: Int, density: Float, colours: SheetColours, labelled: Boolean = false,
+    ): SheetLayout {
         SheetCanvas.register(context)
         val settings = Settings()
         settings.core.engine = SheetCanvas.ENGINE
@@ -90,6 +110,11 @@ class Sheet private constructor(private val score: Score) {
         settings.display.scale = density.toDouble()
         settings.display.barCountPerPartial = 4.0
         settings.display.padding = DoubleList(8.0, 8.0, 8.0, 24.0)
+        if (labelled) {
+            settings.display.firstSystemPaddingTop += LABEL_ROOM
+            settings.display.systemPaddingTop += LABEL_ROOM
+            settings.display.systemPaddingBottom = 0.0
+        }
         settings.display.staveProfile = when {
             !parts[part].hasTab -> StaveProfile.Score
             notation == Notation.Tab -> StaveProfile.Tab
@@ -138,14 +163,14 @@ class Sheet private constructor(private val score: Score) {
             }
             if (stops.size == here) stops += Stop(bars[played].startMs, box.left, played)
         }
-        return SheetLayout(renderer, widthPx, height.toInt(), pieces.sortedBy { it.y }, boxes, stops, bars)
+        return SheetLayout(renderer, widthPx, height.toInt(), pieces.sortedBy { it.y }, boxes, stops, bars, headings)
     }
 
     /**
-     * Plays [part] on a synthesizer into a WAV file, lined up so that it can take the recording's place. With
-     * [others], plays everything else instead.
+     * Plays some of the [parts], by their numbers, on a synthesizer into a WAV file, lined up so that it can take the
+     * recording's place.
      */
-    fun play(context: Context, part: Int, others: Boolean, timing: ScoreTiming, into: File, onProgress: (Float) -> Unit = {}, checkActive: () -> Unit = {}) {
+    fun play(context: Context, parts: Set<Int>, timing: ScoreTiming, into: File, onProgress: (Float) -> Unit = {}, checkActive: () -> Unit = {}) {
         // A mark at every bar, counted from the first one: the synthesizer always starts there.
         val startsAt = timing.songMs(bars.first().startMs)
         val marks = TabList<FlatSyncPoint>()
@@ -158,7 +183,7 @@ class Sheet private constructor(private val score: Score) {
         val made = generate(midi) { all ->
             object : IMidiFileHandler by all {
                 override fun addNote(track: Double, start: Double, length: Double, key: Double, velocity: Double, channel: Double) {
-                    if ((track.toInt() == part) != others) all.addNote(track, start, length, key, velocity, channel)
+                    if (track.toInt() in parts) all.addNote(track, start, length, key, velocity, channel)
                 }
             }
         }
@@ -170,7 +195,7 @@ class Sheet private constructor(private val score: Score) {
         synth.loadMidiFile(midi)
         synth.updateSyncPoints(made.syncPoints)
         synth.applyTranspositionPitches(made.transpositionPitches)
-        synth.loadSoundFont(Uint8Array(context.assets.open("sonivox.sf3").use { it.readBytes() }.asUByteArray()))
+        synth.loadSoundFont(Uint8Array(context.assets.open(SOUNDS).use { it.readBytes() }.asUByteArray()))
         synth.setup()
 
         val total = timing.songMs(last.endMs)
@@ -213,7 +238,13 @@ class Sheet private constructor(private val score: Score) {
 
     companion object {
         const val SAMPLE_RATE = 44_100
+
+        /** How much is left above a line for names, in dp. */
+        const val LABEL_ROOM = 22.0
         private const val TICKS_PER_BEAT = 960
+
+        /** GeneralUser GS by S. Christian Collins, cut down to the usual instruments by alphaTab. It isn't in alphaTab 1.9 itself. */
+        private const val SOUNDS = "sounds/instruments.sf3"
         private const val CHUNK_MS = 500.0
 
         /** Reads a Guitar Pro, MusicXML or text tab file. Throws if it isn't one. */
@@ -243,6 +274,9 @@ data class Stop(val scoreMs: Double, val x: Double, val played: Int)
 /** Where the cursor should be drawn. */
 data class CursorAt(val x: Float, val top: Float, val bottom: Float, val played: Int)
 
+/** The name of a section of the song, or more than one if they're the same bars again. It goes above [top]. */
+data class SheetLabel(val text: String, val x: Float, val top: Float)
+
 /** One part, laid out for one width of screen. */
 class SheetLayout(
     private val renderer: ScoreRenderer?,
@@ -253,6 +287,7 @@ class SheetLayout(
     val boxes: List<Box?>,
     private val stops: List<Stop>,
     private val bars: List<PlayedBar>,
+    private val headings: List<String?>,
 ) {
     /** Draws one piece. Slow, so call it from a background thread, one at a time. */
     fun draw(piece: SheetPiece): Bitmap? {
@@ -285,12 +320,36 @@ class SheetLayout(
         return CursorAt((stop.x + (toX - stop.x) * part).toFloat(), box.top.toFloat(), box.bottom.toFloat(), stop.played)
     }
 
+    /** Where to write the names of the song's sections. Leaves out ones from before or after what's written down. */
+    fun labels(sections: List<Section>, timing: ScoreTiming): List<SheetLabel> = sections
+        .filter { it.endMs > timing.songMs(bars.first().startMs) && it.startMs < timing.songMs(bars.last().endMs) }
+        .mapNotNull { section -> labelAt(section, timing) }
+        .groupBy { it.x to it.top }
+        .map { (at, same) -> SheetLabel(same.map { it.text }.distinct().joinToString(" · "), at.first, at.second) }
+        .sortedWith(compareBy({ it.top }, { it.x }))
+
+    private fun labelAt(section: Section, timing: ScoreTiming): SheetLabel? {
+        val at = timing.scoreMs(section.startMs.toDouble()).coerceAtLeast(bars.first().startMs)
+        val near = bars.indexOfLast { it.startMs <= at }
+        // Sections are marked by hand as the song plays, so they start a little before or after a bar does.
+        val into = (at - bars[near].startMs) / (bars[near].endMs - bars[near].startMs)
+        val played = if (into > 1 - LOOSE && near < bars.lastIndex) near + 1 else near
+        val bar = bars[played].bar
+        val box = boxes[bar] ?: return null
+        val atStart = played != near || into < LOOSE
+        if (atStart && headings[bar].equals(section.name.trim(), ignoreCase = true)) return null
+        return SheetLabel(section.name, if (atStart) box.left.toFloat() else cursor(at)?.x ?: return null, box.top.toFloat())
+    }
+
     /** The bar on the page at a point, or null if there isn't one. */
     fun barAt(x: Float, y: Float): Int? =
         boxes.indexOfFirst { it != null && x >= it.left && x < it.right && y >= it.top - NEAR && y <= it.bottom + NEAR }.takeIf { it >= 0 }
 
     private companion object {
         const val NEAR = 24
+
+        /** How far from the start of a bar still counts as its start. */
+        const val LOOSE = 0.2
     }
 }
 

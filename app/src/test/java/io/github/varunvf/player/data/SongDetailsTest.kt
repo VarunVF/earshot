@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.varunvf.player.score.ScoreShelf
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -97,11 +98,11 @@ class SongDetailsTest {
         editor.save(2, song(2).details.copy(genre = "Jazz"))
         val file = Uri.fromFile(File(context.cacheDir, "edits.backup"))
         val settings = SettingsStore(context)
-        BackupRepository(context, db, settings, covers(db)).backUp(file)
+        BackupRepository(context, db, settings, covers(db), ScoreShelf(context, db.scoreDao())).backUp(file)
 
         // On a new phone, before the files are found and after.
         val other = database()
-        BackupRepository(context, other, settings, covers(other)).restore(file)
+        BackupRepository(context, other, settings, covers(other), ScoreShelf(context, other.scoreDao())).restore(file)
         assertEquals(setOf("Tide", "Lune"), other.trackDao().getAll().map { it.title }.toSet())
         val scan = LibraryRepository(context, other) { phone }.checkForChanges(false)
         assertTrue(scan.newFiles.isEmpty() && scan.missing.isEmpty())
@@ -111,7 +112,7 @@ class SongDetailsTest {
 
         // Where the song has been changed differently since, that stays. Restoring twice adds nothing.
         SongEditor(other).save(tide.id, tide.details.copy(title = "Tide (live)"))
-        BackupRepository(context, other, settings, covers(other)).restore(file)
+        BackupRepository(context, other, settings, covers(other), ScoreShelf(context, other.scoreDao())).restore(file)
         assertEquals(listOf("Lune" to "Jazz", "Tide (live)" to null), other.trackDao().getAll().map { it.title to it.genre }.sortedBy { it.first })
         other.close()
     }

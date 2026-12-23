@@ -36,6 +36,8 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 
 - **Practice mode.** Loop part of a song on its waveform, slow it down, change its key, and get a gap or a count-in before each repeat. Tap any number to type it, and pick up where you left off next time.
 - **Sections and speed trainer.** Mark parts of a song as it plays, loop several in a row, and let the speed go up as you repeat.
+- **Tabs and scores that follow the song.** Add a Guitar Pro or MusicXML file, or paste a tab, and a line moves along it as the recording plays. Your sections are named on it, and you can loop it by the bar.
+- **Hear one part.** Play just your instrument, or everyone but you, in time with the recording and at any speed.
 - **The beat.** Earshot reads the tempo from the song's file, or works it out by listening, and a light flashes on each beat.
 - **Tuning.** Fine-tune a song in cents, or play a tuning note at the A you choose.
 - **Notes** on a song or on a moment in it, marked on the seek bar. Tap one to go there.
@@ -95,3 +97,5 @@ If you change the database, raise its version number and add a migration, so upd
 [GPL-3.0](LICENSE). You can use, study, change and share Earshot. Shared copies, changed or not, must stay under the same licence.
 
 The lettering is [Sora](https://github.com/sora-xor/sora-font) and [Inter](https://github.com/rsms/inter), both under the SIL Open Font License.
+
+Tabs and scores are read, laid out and played by [alphaTab](https://github.com/CoderLine/alphaTab), under the [MPL 2.0](https://www.mozilla.org/MPL/2.0/). The music symbols are [Bravura](https://github.com/steinbergmedia/bravura), under the SIL Open Font License, and the instruments are [GeneralUser GS](https://www.schristiancollins.com/generaluser.php) by S. Christian Collins, under [its own licence](app/src/main/assets/licences/GeneralUser-GS.txt).

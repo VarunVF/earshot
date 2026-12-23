@@ -12,9 +12,9 @@ import androidx.lifecycle.viewModelScope
 import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.score.BarMark
-import io.github.varunvf.player.score.Hearing
 import io.github.varunvf.player.score.LineUp
 import io.github.varunvf.player.score.Notation
+import io.github.varunvf.player.score.OpenScore
 import io.github.varunvf.player.score.ScoreTiming
 import io.github.varunvf.player.score.Sheet
 import io.github.varunvf.player.score.SheetColours
@@ -23,6 +23,7 @@ import io.github.varunvf.player.score.SheetPiece
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -37,6 +38,10 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
     private var track: Track? = null
     var sheet by mutableStateOf<Sheet?>(null)
         private set
+
+    /** What the score was read from, if it's a text tab. */
+    var text by mutableStateOf<String?>(null)
+        private set
     var opened by mutableStateOf(false)
         private set
     var timing by mutableStateOf<ScoreTiming?>(null)
@@ -47,7 +52,9 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var notation by mutableStateOf(Notation.Tab)
         private set
-    var hearing by mutableStateOf(Hearing.Recording)
+
+    /** The instruments to hear in the recording's place, by their numbers. Null for the recording itself. */
+    var hearing by mutableStateOf<Set<Int>?>(null)
         private set
 
     /** How much of a part's sound has been made, or null when that isn't going on. */
@@ -61,54 +68,63 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
     private var sounding: Job? = null
     private var page: Page? = null
 
-    private data class Page(val widthPx: Int, val density: Float, val colours: SheetColours)
+    private data class Page(val widthPx: Int, val density: Float, val colours: SheetColours, val labelled: Boolean)
 
     fun open(track: Track) {
         if (this.track?.id == track.id) return
         this.track = track
         opened = false
-        show(null, emptyList())
+        show(null)
         viewModelScope.launch {
-            show(shelf.open(track), shelf.marks(track.id))
+            show(shelf.open(track))
             opened = true
         }
     }
 
-    fun add(uri: Uri) {
+    fun add(uri: Uri) = add("Earshot can't read that file. Try Guitar Pro, MusicXML or a text tab") { shelf.add(it, uri) }
+
+    /** Uses a tab that was pasted or typed. */
+    fun add(text: String) = add("There's no tab in that. It needs a line of dashes for each string") { shelf.add(it, text) }
+
+    private fun add(problem: String, added: suspend (Track) -> OpenScore) {
         val track = track ?: return
         viewModelScope.launch {
             try {
-                val added = shelf.add(track, uri)
-                hear(Hearing.Recording)
-                show(added, emptyList())
-                listen()
+                val score = added(track)
+                hear(null)
+                show(score)
+                if (score.saved.marks.isEmpty()) listen()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                message = "Earshot can't read that file. Try Guitar Pro, MusicXML or a text tab"
+                message = problem
             }
         }
     }
 
     fun remove() {
         val track = track ?: return
-        hear(Hearing.Recording)
-        shelf.remove(track.id)
-        show(null, emptyList())
+        hear(null)
+        show(null)
+        viewModelScope.launch { shelf.remove(track.id) }
     }
 
-    private fun show(sheet: Sheet?, marks: List<BarMark>) {
+    private fun show(score: OpenScore?) {
+        val sheet = score?.sheet
         this.sheet = sheet
+        text = score?.text
         layout = null
         byHand = false
-        timing = sheet?.let { ScoreTiming(it.bars, marks) }
+        timing = sheet?.let { ScoreTiming(it.bars, BarMark.read(score.saved.marks)) }
         // Most people opening a tab play guitar.
-        part = sheet?.parts?.firstOrNull { it.hasTab }?.index ?: 0
+        part = score?.saved?.part?.takeIf { it in sheet!!.parts.indices } ?: sheet?.parts?.firstOrNull { it.hasTab }?.index ?: 0
+        notation = Notation.entries.find { it.name == score?.saved?.notation } ?: Notation.Tab
         layOut()
     }
 
-    fun setPage(widthPx: Int, density: Float, colours: SheetColours) {
-        val new = Page(widthPx, density, colours)
+    /** What to fit the score to. [labelled] leaves room for the names of sections. */
+    fun setPage(widthPx: Int, density: Float, colours: SheetColours, labelled: Boolean) {
+        val new = Page(widthPx, density, colours, labelled)
         if (new == page) return
         page = new
         layOut()
@@ -122,7 +138,7 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
         laying?.cancel()
         laying = viewModelScope.launch {
             layout = withContext(desk) {
-                runCatching { sheet.layOut(getApplication(), part, notation, page.widthPx, page.density, page.colours) }.getOrNull()
+                runCatching { sheet.layOut(getApplication(), part, notation, page.widthPx, page.density, page.colours, page.labelled) }.getOrNull()
             }
             if (layout == null) message = "This part can't be shown"
         }
@@ -133,13 +149,19 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
     fun pickPart(index: Int) {
         if (index == part) return
         part = index
+        saveShown()
         layOut()
-        if (hearing != Hearing.Recording) hear(hearing)
     }
 
     fun pickNotation(notation: Notation) {
         this.notation = notation
+        saveShown()
         layOut()
+    }
+
+    private fun saveShown() {
+        val track = track ?: return
+        viewModelScope.launch { shelf.saveShown(track.id, part, notation) }
     }
 
     /** Looks for the score's notes in the recording. */
@@ -151,7 +173,8 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val found = try {
                 earshot.waveforms.onsets(track)?.let { onsets ->
-                    withContext(Dispatchers.Default) { LineUp.find(sheet.bars, sheet.noteStartsMs, onsets, sheet.bpm, onsets.tempo()) }
+                    val pitches = earshot.waveforms.pitches(track)
+                    withContext(Dispatchers.Default) { LineUp.find(sheet.bars, sheet.notes, onsets, pitches, sheet.bpm, onsets.tempo()) }
                 }
             } finally {
                 listening = false
@@ -187,15 +210,17 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
         val track = track ?: return
         timing = ScoreTiming(sheet.bars, marks)
         viewModelScope.launch { shelf.saveMarks(track.id, marks) }
-        if (hearing != Hearing.Recording) hear(hearing)
+        hearing?.let(::hear)
     }
 
-    fun hear(what: Hearing) {
+    /** Plays these instruments in the recording's place, or brings the recording back. */
+    fun hear(parts: Set<Int>?) {
         val track = track ?: return
         sounding?.cancel()
         making = null
-        hearing = what
-        if (what == Hearing.Recording) {
+        hearing = parts?.ifEmpty { null }
+        val chosen = hearing
+        if (chosen == null) {
             earshot.practice.hear(null)
             return
         }
@@ -204,17 +229,29 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
         sounding = viewModelScope.launch {
             making = 0f
             try {
-                val file = withContext(desk) { shelf.sound(track.id, sheet, part, what == Hearing.Others, timing) { making = it } }
+                // The user may be picking several.
+                delay(SETTLE_MS)
+                val file = withContext(desk) { shelf.sound(track.id, sheet, chosen, timing) { making = it } }
                 earshot.practice.hear(file.toUri())
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                hearing = Hearing.Recording
-                message = "Earshot couldn't play this part"
+                hearing = null
+                earshot.practice.hear(null)
+                message = "Earshot couldn't play that"
             }
             making = null
         }
     }
 
+    fun toggleHearing(part: Int) {
+        val now = hearing.orEmpty()
+        hear(if (part in now) now - part else now + part)
+    }
+
     override fun onCleared() = earshot.practice.hear(null)
+
+    private companion object {
+        const val SETTLE_MS = 400L
+    }
 }

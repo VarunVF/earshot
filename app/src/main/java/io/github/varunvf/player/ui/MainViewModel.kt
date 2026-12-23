@@ -167,6 +167,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch { earshot.customCovers.deleteUnused() }
+        viewModelScope.launch { earshot.scores.deleteUnused() }
         viewModelScope.launch {
             earshot.playRequest.filterNotNull().collect { query ->
                 player.awaitConnection()

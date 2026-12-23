@@ -1,13 +1,20 @@
 package io.github.varunvf.player.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -98,14 +105,20 @@ class ScoreScreenTest {
     fun `swaps the recording for one part, and back when leaving`() {
         compose.onNodeWithContentDescription("Score").assertIsDisplayed()
         compose.onNodeWithText("Hear: the recording").performClick()
-        compose.onNodeWithText("Just Guitar").performClick()
+        compose.onNode(hasText("Guitar") and hasAnyAncestor(isPopup())).performClick()
         until { scores.making == null && playing?.scheme == "file" }
         val part = File(checkNotNull(playing?.path))
         // As long as the score, from the start of the recording. A synthesizer lets the last note ring.
         val seconds = (part.length() - 44) / 2 / 44_100.0
         assertTrue("$seconds s", seconds in 62.5..70.0)
         assertEquals(6_000, player.currentPosition)
-        compose.onNodeWithText("Hear: just Guitar").assertIsDisplayed()
+        compose.onNodeWithText("Hear: just Guitar").assertExists()
+        // The menu is still open, for picking more.
+        compose.onNodeWithText("Bass").performClick()
+        compose.onNodeWithText("Hear: all but Drums").assertExists()
+        until { scores.making == null && playing?.scheme == "file" && playing?.path != part.path }
+        compose.onNodeWithText("Everything but Guitar").performClick()
+        compose.onNodeWithText("Hear: all but Guitar").assertIsDisplayed()
 
         compose.onNodeWithContentDescription("Back").performClick()
         assertTrue(left)
@@ -123,5 +136,25 @@ class ScoreScreenTest {
         assertEquals(5_068L to 9_206L, loop)
         compose.onNodeWithContentDescription("Stop looping").performClick()
         compose.onNodeWithText("Loop this bar").assertIsDisplayed()
+    }
+
+    @Test
+    fun `pastes a tab, then corrects it`() {
+        val tab = listOf("e", "B", "G", "D", "A", "E").joinToString("\n") { "$it|----------------|" + if (it == "E") "0---0---3---2---|" else "----------------|" }
+        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", tab))
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Paste a tab").performClick()
+        until { compose.onAllNodesWithText("0---0---3---2---", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Add").performClick()
+        until { scores.sheet?.bars?.size == 2 }
+        runBlocking { app.scores.saveMarks(song.id, listOf(BarMark(0, 1500.0))) }
+
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Edit this tab").performClick()
+        compose.onNodeWithContentDescription("Tab").performTextReplacement(tab.replace("0---0---3---2---", "0---0---3---5---"))
+        compose.onNodeWithText("Save").performClick()
+        until { scores.text?.contains("3---5") == true }
+        // It's still lined up as it was.
+        assertEquals(listOf(BarMark(0, 1500.0)), scores.timing?.marks)
     }
 }
