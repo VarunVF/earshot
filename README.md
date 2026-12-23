@@ -21,7 +21,9 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 ### Your library
 
 - **Asks first.** Pick which folders count as music. Folders that look like voice notes, call recordings or ringtones start unticked.
-- **Browse** songs, albums, artists, folders and playlists, with search, sorting and favourites.
+- **Browse** songs, albums, artists, genres, folders and playlists, with sorting and favourites. Search looks in your notes too.
+- **Select several songs** with a long press, to queue them or add them to a playlist together.
+- **Hidden folders.** Add a folder that Android's own music list leaves out.
 - **Finds new music** and offers it to you. Songs you move to another folder keep their playlists, favourites and play counts.
 - **Playlists** you reorder by dragging, with M3U import and export.
 - **Smart playlists** that fill themselves. Most played, Recently added, Not heard in a while and Has notes come ready-made, and you can set rules for your own.
@@ -30,20 +32,21 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 
 ### For playing along
 
-- **Practice mode.** Loop part of a song, slow it down, change its key, and get a count-in.
-- **Sections and speed trainer.** Save parts of a song by name, and let the speed go up as you repeat.
+- **Practice mode.** Loop part of a song on its waveform, slow it down, change its key, and get a gap or a count-in before each repeat.
+- **Sections and speed trainer.** Mark parts of a song as it plays, loop several in a row, and let the speed go up as you repeat.
+- **Tuning.** Fine-tune a song in cents, or play a tuning note at the A you choose.
 - **Notes** on a song or on a moment in it, marked on the seek bar. Tap one to go there.
 - **Lyrics** from the song's file or an `.lrc` file, following along if they're timed.
-- **Stage mode.** A playlist becomes a setlist in large type that works with a foot pedal.
+- **Stage mode.** A playlist becomes a setlist in large type that works with a foot pedal or headset buttons. Each song can have its own start, volume and note.
 
 ### For listening
 
 - **Background playback** with notification, lock screen, headset and Bluetooth controls.
-- **Several queues** you can set aside and return to.
+- **Several queues** you can set aside and return to. One you've changed by hand is kept when you play something else.
 - **Sleep timer**, and long files that carry on where they stopped.
 - **Equaliser and ReplayGain.**
 - **Home screen widget and Android Auto.**
-- **Listening stats** that stay on your phone.
+- **Listening stats** and a look back on your year, which stay on your phone.
 
 ## Offline, and you can check
 

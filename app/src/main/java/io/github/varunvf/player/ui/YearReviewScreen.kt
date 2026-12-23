@@ -6,7 +6,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,12 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -64,9 +62,7 @@ fun YearReviewScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlayer: () -> 
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
             val years = (thisYear downTo minOf(firstYear ?: thisYear, thisYear)).toList()
             if (years.size > 1) {
-                FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (y in years) FilterChip(selected = y == year, onClick = { year = y }, label = { Text("$y") })
-                }
+                ChipRow(years, year, { "$it" }, { year = it })
             }
             val result = loaded ?: return@Column
             val review = result.getOrNull()
@@ -139,7 +135,7 @@ private fun Months(review: YearReview) {
 
 @Composable
 private fun Fact(label: String, value: String, detail: String, modifier: Modifier) {
-    Card(modifier) {
+    Surface(modifier, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(16.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(value, style = MaterialTheme.typography.titleLarge)
@@ -151,7 +147,7 @@ private fun Fact(label: String, value: String, detail: String, modifier: Modifie
 @Composable
 private fun <T> Ranked(title: String, rows: List<Heard<T>>, name: (T) -> String, onClick: ((T) -> Unit)? = null) {
     if (rows.isEmpty()) return
-    Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
+    SectionLabel(title)
     rows.forEachIndexed { i, row ->
         val place = @Composable { Text("${i + 1}", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary) }
         val time = @Composable { Text(formatListening(row.heardMs)) }

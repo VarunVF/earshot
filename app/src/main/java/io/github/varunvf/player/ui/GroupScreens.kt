@@ -28,7 +28,7 @@ import io.github.varunvf.player.data.GroupKind
 import io.github.varunvf.player.data.GroupSort
 import io.github.varunvf.player.data.TrackGroup
 
-/** The Albums, Artists or Folders tab. */
+/** The Albums, Artists, Genres or Folders tab. */
 @Composable
 fun GroupList(vm: MainViewModel, kind: GroupKind, query: String, onOpen: (String) -> Unit) {
     val sorted by vm.groups(kind).collectAsStateWithLifecycle()
@@ -39,6 +39,7 @@ fun GroupList(vm: MainViewModel, kind: GroupKind, query: String, onOpen: (String
     val noun = when (kind) {
         GroupKind.Albums -> "album"
         GroupKind.Artists -> "artist"
+        GroupKind.Genres -> "genre"
         GroupKind.Folders -> "folder"
     }
     Column(Modifier.fillMaxSize()) {
@@ -65,6 +66,7 @@ fun GroupList(vm: MainViewModel, kind: GroupKind, query: String, onOpen: (String
                         when (kind) {
                             GroupKind.Albums -> CoverArt(group.tracks.first(), size = 52.dp)
                             GroupKind.Artists -> IconTile(EarshotIcons.Artist)
+                            GroupKind.Genres -> IconTile(EarshotIcons.Genre)
                             GroupKind.Folders -> IconTile(EarshotIcons.Folder)
                         }
                     },
@@ -74,7 +76,7 @@ fun GroupList(vm: MainViewModel, kind: GroupKind, query: String, onOpen: (String
     }
 }
 
-/** The songs in one album, artist or folder. */
+/** The songs in one album, artist, genre or folder. */
 @Composable
 fun GroupScreen(vm: MainViewModel, kind: GroupKind, key: String, onBack: () -> Unit, onOpenPlayer: () -> Unit) {
     val sorted by vm.groups(kind).collectAsStateWithLifecycle()
@@ -82,9 +84,14 @@ fun GroupScreen(vm: MainViewModel, kind: GroupKind, key: String, onBack: () -> U
     // Null while loading, or if its last song has just left the library.
     val group: TrackGroup? = remember(sorted, key) { sorted.items.firstOrNull { it.key == key } }
     val tracks = group?.tracks.orEmpty()
+    val selection = rememberSelection()
 
     Scaffold(
         topBar = {
+            if (selection.isOn) {
+                SelectionBar(vm, selection, tracks)
+                return@Scaffold
+            }
             TopAppBar(
                 title = { Text(group?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { BackButton(onBack) },
@@ -134,6 +141,7 @@ fun GroupScreen(vm: MainViewModel, kind: GroupKind, key: String, onBack: () -> U
                     onFavourite = { vm.toggleFavourite(track) },
                     menu = songMenu(vm, track),
                     showArtist = kind != GroupKind.Artists,
+                    selection = selection,
                 )
             }
         }

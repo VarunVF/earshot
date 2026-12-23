@@ -80,6 +80,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             when (kind) {
                 GroupKind.Albums -> LibraryViews.albums(it)
                 GroupKind.Artists -> LibraryViews.artists(it)
+                GroupKind.Genres -> LibraryViews.genres(it)
                 GroupKind.Folders -> LibraryViews.folders(it)
             }
         }
@@ -283,6 +284,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setFavourites(tracks: List<Track>, on: Boolean) {
+        viewModelScope.launch { tracks.filter { it.favourite != on }.forEach { library.setFavourite(it.id, on) } }
+    }
+
     fun toggleFavourite(track: Track) {
         viewModelScope.launch { library.setFavourite(track.id, !track.favourite) }
     }
@@ -316,8 +321,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { playlistStore.delete(id) }
     }
 
-    fun removeFromPlaylist(entryId: Long) {
-        viewModelScope.launch { playlistStore.removeEntry(entryId) }
+    fun removeFromPlaylist(vararg entryIds: Long) {
+        viewModelScope.launch { entryIds.forEach { playlistStore.removeEntry(it) } }
     }
 
     fun reorderPlaylist(entryIds: List<Long>) {

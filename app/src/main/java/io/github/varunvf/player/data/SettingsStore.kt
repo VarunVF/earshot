@@ -25,6 +25,7 @@ private val Context.dataStore by preferencesDataStore(name = "settings")
 enum class GroupKind(val sorts: List<GroupSort>) {
     Albums(listOf(GroupSort.Name, GroupSort.Artist, GroupSort.Year, GroupSort.DateAdded)),
     Artists(listOf(GroupSort.Name, GroupSort.SongCount, GroupSort.DateAdded)),
+    Genres(listOf(GroupSort.Name, GroupSort.SongCount, GroupSort.DateAdded)),
     Folders(listOf(GroupSort.Name, GroupSort.SongCount, GroupSort.DateAdded)),
 }
 

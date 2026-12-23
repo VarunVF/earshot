@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -34,13 +35,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.GroupKind
+import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.SongSort
 import io.github.varunvf.player.data.Track
 
 private enum class LibraryTab(val label: String, val searchHint: String) {
-    Songs("Songs", "Search songs, artists, albums"),
+    Songs("Songs", "Search songs, albums, notes"),
     Albums("Albums", "Search albums"),
     Artists("Artists", "Search artists"),
+    Genres("Genres", "Search genres"),
     Folders("Folders", "Search folders"),
 }
 
@@ -48,6 +51,21 @@ fun Track.matches(query: String): Boolean {
     val q = query.trim()
     return q.isEmpty() || listOfNotNull(title, artist, album).any { it.contains(q, ignoreCase = true) }
 }
+
+/** The part of a note that fits a search, with its words around it. Null if no note does. */
+fun List<Note>.snippet(query: String): String? {
+    val q = query.trim()
+    if (q.isEmpty()) return null
+    val note = firstOrNull { it.text.contains(q, ignoreCase = true) } ?: return null
+    val text = note.text.replace(Regex("\\s+"), " ")
+    val at = text.indexOf(q, ignoreCase = true).coerceAtLeast(0)
+    // Starts at a word a little before the match, so the match shows even in a long note.
+    val start = if (at <= SNIPPET_LEAD) 0 else text.indexOf(' ', at - SNIPPET_LEAD).takeIf { it in 0..<at }?.plus(1) ?: at
+    val time = note.positionMs?.let { formatPosition(it) + " " }.orEmpty()
+    return time + (if (start > 0) "…" else "") + text.substring(start)
+}
+
+private const val SNIPPET_LEAD = 30
 
 @Composable
 fun LibraryScreen(
@@ -63,12 +81,13 @@ fun LibraryScreen(
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.addFiles(uris)
     }
+    val addFolder = rememberAddFolder(vm)
     val addFiles = { pickFiles.launch(arrayOf("audio/*")) }
 
     Scaffold(
         topBar = {
             MainTopBar("Library", query, { query = it }, tab.searchHint) {
-                OverflowMenu(listOf("Add files" to addFiles, "Scan for music" to onScan))
+                OverflowMenu(listOf("Add files" to addFiles, "Add a folder" to addFolder, "Scan for music" to onScan))
             }
         },
         bottomBar = bottomBar,
@@ -89,6 +108,7 @@ fun LibraryScreen(
                     LibraryTab.Songs -> SongList(vm, wanted)
                     LibraryTab.Albums -> GroupList(vm, GroupKind.Albums, wanted) { onOpenGroup(GroupKind.Albums, it) }
                     LibraryTab.Artists -> GroupList(vm, GroupKind.Artists, wanted) { onOpenGroup(GroupKind.Artists, it) }
+                    LibraryTab.Genres -> GroupList(vm, GroupKind.Genres, wanted) { onOpenGroup(GroupKind.Genres, it) }
                     LibraryTab.Folders -> GroupList(vm, GroupKind.Folders, wanted) { onOpenGroup(GroupKind.Folders, it) }
                 }
             }
@@ -132,11 +152,20 @@ private fun SongList(vm: MainViewModel, query: String, favouritesOnly: Boolean =
     val sorted by vm.songs.collectAsStateWithLifecycle()
     val (order, songs) = sorted
     val player by vm.player.state.collectAsStateWithLifecycle()
-    val shown = remember(songs, query, favouritesOnly) {
-        songs.filter { (!favouritesOnly || it.favourite) && it.matches(query) }
+    val notes by vm.allNotes.collectAsStateWithLifecycle()
+    // The note that fits the search, for songs that fit only because of it.
+    val inNotes = remember(songs, notes, query) {
+        songs.filterNot { it.matches(query) }
+            .mapNotNull { song -> notes[song.id]?.snippet(query)?.let { song.id to it } }
+            .toMap()
     }
+    val shown = remember(songs, query, favouritesOnly, inNotes) {
+        songs.filter { (!favouritesOnly || it.favourite) && (it.matches(query) || it.id in inNotes) }
+    }
+    val selection = rememberSelection(query)
 
-    SortBar(
+    if (selection.isOn) SelectionBar(vm, selection, shown, WindowInsets(0))
+    else SortBar(
         summary = songCount(shown.size),
         order = order,
         options = SongSort.entries,
@@ -155,6 +184,8 @@ private fun SongList(vm: MainViewModel, query: String, favouritesOnly: Boolean =
                 onClick = { vm.player.playTracks(shown, index, if (favouritesOnly) "Favourites" else "All songs") },
                 onFavourite = { vm.toggleFavourite(track) },
                 menu = songMenu(vm, track),
+                note = inNotes[track.id],
+                selection = selection,
             )
         }
     }

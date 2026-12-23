@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.BuildConfig
 import io.github.varunvf.player.playback.GainMode
+import io.github.varunvf.player.playback.HeadsetButton
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import java.time.LocalDate
@@ -58,6 +59,8 @@ fun SettingsScreen(
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.addFiles(uris)
     }
+    val addFolder = rememberAddFolder(vm)
+    val wallpaperColours by vm.wallpaperColours.collectAsStateWithLifecycle()
     val equaliser by vm.equaliser.collectAsStateWithLifecycle()
     val stagePlaysOn by vm.stagePlaysOn.collectAsStateWithLifecycle()
     val gainMode by vm.gainMode.collectAsStateWithLifecycle()
@@ -110,12 +113,28 @@ fun SettingsScreen(
                 supportingContent = { Text("Pick audio files from anywhere on your phone") },
             ) { Text("Add individual files") }
             ListItem(
+                onClick = addFolder,
+                supportingContent = { Text("Works for folders that scanning misses, such as ones hidden from other apps") },
+            ) { Text("Add a folder") }
+            ListItem(
                 checked = skipShort,
                 onCheckedChange = vm::setSkipShortClips,
                 supportingContent = { Text("When scanning, leave out voice notes, ringtones and other short sounds") },
                 trailingContent = { EarshotSwitch(skipShort) },
                 colors = plainRow(),
             ) { Text("Skip clips under 30 seconds") }
+
+            // Older versions of Android don't take colours from the wallpaper.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                SectionLabel("Look")
+                ListItem(
+                    checked = wallpaperColours,
+                    onCheckedChange = vm::setWallpaperColours,
+                    supportingContent = { Text("Instead of Earshot's coral and lilac") },
+                    trailingContent = { EarshotSwitch(wallpaperColours) },
+                    colors = plainRow(),
+                ) { Text("Use my wallpaper's colours") }
+            }
 
             SectionLabel("Playback")
             ListItem(
@@ -149,6 +168,17 @@ fun SettingsScreen(
                     options = PedalAction.entries,
                     label = PedalAction::label,
                     onPick = { vm.setPedalAction(pedal, it) },
+                )
+            }
+            for (button in HeadsetButton.entries) {
+                val action by vm.headsetAction(button).collectAsStateWithLifecycle()
+                SettingChoice(
+                    title = "Headset: ${button.label.lowercase()}",
+                    about = null,
+                    current = action,
+                    options = PedalAction.entries,
+                    label = PedalAction::label,
+                    onPick = { vm.setHeadsetAction(button, it) },
                 )
             }
             ListItem(
@@ -194,6 +224,15 @@ fun SettingsScreen(
             ) { Text("Earshot ${BuildConfig.VERSION_NAME}") }
         }
     }
+}
+
+/** Lets the user pick a folder of music, even one that Android's own index leaves out. */
+@Composable
+fun rememberAddFolder(vm: MainViewModel): () -> Unit {
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { tree ->
+        if (tree != null) vm.addFolder(tree)
+    }
+    return { pick.launch(null) }
 }
 
 /** Lets the user pick a backup to restore. */

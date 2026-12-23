@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -182,10 +183,17 @@ fun TrackRow(
     showArtist: Boolean = true,
     dragHandle: (@Composable () -> Unit)? = null,
     note: String? = null,
+    /** Lets a long press start ticking songs. While any are ticked, a tap ticks another. */
+    selection: Selection? = null,
 ) {
+    val picking = selection?.isOn == true
+    val picked = selection != null && track.id in selection.ids
     ListItem(
-        onClick = onClick,
-        modifier = modifier,
+        onClick = if (picking) ({ selection.toggle(track) }) else onClick,
+        onLongClick = selection?.let { { it.toggle(track) } },
+        onLongClickLabel = "Select".takeIf { selection != null },
+        modifier = modifier.semantics { if (picking) selected = picked },
+        colors = if (picked) ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer) else ListItemDefaults.colors(),
         supportingContent = {
             Column {
                 Text(
@@ -204,14 +212,23 @@ fun TrackRow(
         },
         leadingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                dragHandle?.invoke()
-                CoverArt(track, size = 52.dp)
+                if (!picking) dragHandle?.invoke()
+                if (picked) {
+                    Box(
+                        Modifier.size(52.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(EarshotIcons.Tick, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary) }
+                } else {
+                    CoverArt(track, size = 52.dp)
+                }
             }
         },
         trailingContent = {
-            Row {
-                FavouriteButton(track, onFavourite)
-                OverflowMenu(menu, description = "Options for ${track.title}")
+            if (!picking) {
+                Row {
+                    FavouriteButton(track, onFavourite)
+                    OverflowMenu(menu, description = "Options for ${track.title}")
+                }
             }
         },
     ) {
