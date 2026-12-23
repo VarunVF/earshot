@@ -1,6 +1,8 @@
-Makes stage mode easier to find.
+Makes stage mode easier to find, and shows what Earshot can do.
 
 - Every playlist you've made now has a "Stage mode" button, under Play and Shuffle
 - The first time you open it, a short explanation says what it's for and how to set it up
+- Setting up Earshot starts with a quick look at its main features. You can open it any time from Settings, under About
+- The back button goes back a step during setup, instead of closing the app
 
 Updating keeps your library.
