@@ -32,7 +32,7 @@ import io.github.varunvf.player.data.GroupKind
 private enum class Screen {
     Library, Playlists, Favourites, Settings, // The main screens. See MainTab.
     NowPlaying, Folders, Review, Album, Artist, Genre, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage,
-    EditTags, Equaliser, Stats, YearReview,
+    EditTags, Equaliser, Stats, YearReview, Intro,
 }
 
 /** A screen and what it shows: a playlist's id, or the key of an album, artist or folder. */
@@ -57,10 +57,11 @@ fun EarshotRoot(vm: MainViewModel = viewModel()) {
 @Composable
 private fun SetupFlow(vm: MainViewModel) {
     var step by rememberSaveable { mutableIntStateOf(0) }
-    if (step == 0) {
-        WelcomeScreen(vm, onScan = { step = 1 }, onSkip = vm::finishSetup)
-    } else {
-        FolderPickerScreen(vm, onCancel = { step = 0 }, onDone = vm::finishSetup, onSkip = vm::finishSetup)
+    BackHandler(enabled = step > 0) { step-- }
+    when (step) {
+        0 -> IntroScreen(onContinue = { step = 1 })
+        1 -> WelcomeScreen(vm, onScan = { step = 2 }, onSkip = vm::finishSetup)
+        else -> FolderPickerScreen(vm, onCancel = { step = 1 }, onDone = vm::finishSetup, onSkip = vm::finishSetup)
     }
 }
 
@@ -144,6 +145,7 @@ private fun MainFlow(vm: MainViewModel) {
                     onChooseFolders = { open(Route(Screen.Folders)) },
                     onOpenEqualiser = { open(Route(Screen.Equaliser)) },
                     onOpenStats = { open(Route(Screen.Stats)) },
+                    onOpenIntro = { open(Route(Screen.Intro)) },
                 )
                 Screen.Folders -> FolderPickerScreen(vm, onCancel = back, onDone = home)
                 Screen.Review -> ReviewScreen(
@@ -182,6 +184,7 @@ private fun MainFlow(vm: MainViewModel) {
                 )
                 Screen.EditTags -> EditTagsScreen(vm, route.arg.toLong(), onBack = back)
                 Screen.Stage -> StageScreen(vm, route.arg.toLong(), onBack = back)
+                Screen.Intro -> IntroScreen(onBack = back)
                 Screen.Equaliser -> EqualiserScreen(vm, onBack = back)
                 Screen.Stats -> StatsScreen(
                     vm,

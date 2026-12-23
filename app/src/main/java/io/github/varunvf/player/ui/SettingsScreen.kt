@@ -50,6 +50,7 @@ fun SettingsScreen(
     onChooseFolders: () -> Unit,
     onOpenEqualiser: () -> Unit,
     onOpenStats: () -> Unit,
+    onOpenIntro: () -> Unit,
 ) {
     val context = LocalContext.current
     val skipShort by vm.skipShortClips.collectAsStateWithLifecycle()
@@ -214,6 +215,10 @@ fun SettingsScreen(
             ) { Text("Battery settings") }
 
             SectionLabel("About")
+            ListItem(
+                onClick = onOpenIntro,
+                supportingContent = { Text("A quick look at the main features, and where to find them") },
+            ) { Text("What Earshot can do") }
             ListItem(
                 supportingContent = {
                     Text(
