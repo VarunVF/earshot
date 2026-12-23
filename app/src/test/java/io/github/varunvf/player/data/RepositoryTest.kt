@@ -125,8 +125,79 @@ class RepositoryTest {
         assertEquals(listOf("Card song", "Tide"), titlesIn(mix))
         assertEquals(listOf("Card song"), library.checkForChanges(true).missing.map { it.title })
 
-        library.removeTracks(library.checkForChanges(true).missing.map { it.id })
+        library.forgetTracks(library.checkForChanges(true).missing.map { it.id })
         assertEquals(listOf("Tide"), titlesIn(mix))
+    }
+
+    @Test
+    fun removedSongKeepsEverythingUntilItIsBroughtBack() = runBlocking {
+        phone = listOf(found(1, "A"), found(2, "B"), found(3, "C"))
+        import("Music")
+        val (a, b, c) = songs().map { it.id }
+        library.setFavourite(b, true)
+        val mix = playlists.create("Mix", listOf(b, a, c))
+        db.noteDao().save(Note(trackId = b, positionMs = null, text = "Capo 2", createdAt = 1))
+        db.listenDao().save(b, 5, 90_000, true)
+
+        library.removeTracks(listOf(b))
+        assertEquals(listOf("A", "C"), titles())
+        assertEquals(listOf("A", "C"), titlesIn(mix))
+        assertEquals(listOf<Any?>(2, a), playlists.all.first().single().let { listOf(it.songCount, it.firstTrackId) })
+        assertEquals(listOf("B"), library.removedTracks.first().map { it.title })
+        assertTrue(db.listenDao().observeSince(0).first().isEmpty())
+
+        // A scan doesn't offer it, even when its file has moved, or call it missing when the file is gone.
+        phone = listOf(found(1, "A"), found(2, "B").copy(uri = "content://media/50", path = "/x/B.mp3"), found(3, "C"))
+        library.checkForChanges(true).let { assertTrue(it.newFiles.isEmpty() && it.leftOut.isEmpty() && it.missing.isEmpty()) }
+        assertEquals(2, library.scanDevice().single().count)
+        phone = listOf(found(1, "A"), found(3, "C"))
+        assertTrue(library.checkForChanges(true).missing.isEmpty())
+        // Nor does going through the folders, or turning its folder off and on.
+        phone = listOf(found(1, "A"), found(2, "B"), found(3, "C"))
+        import("Music")
+        assertEquals(listOf("A", "C"), titles())
+        assertEquals(2, library.countRemovedBy(emptySet(), setOf("Music"), skipShortClips = true))
+
+        library.bringBack(listOf(b))
+        assertEquals(listOf("A", "B", "C"), titles())
+        assertEquals(listOf("B", "A", "C"), titlesIn(mix))
+        assertTrue(songs().single { it.id == b }.favourite)
+        assertEquals("Capo 2", db.noteDao().observe(b).first().single().text)
+        assertTrue(library.removedTracks.first().isEmpty())
+    }
+
+    @Test
+    fun turningOffAFolderKeepsTheSongsRemovedFromIt() = runBlocking {
+        phone = listOf(found(1, "A"), found(2, "B"))
+        import("Music")
+        library.removeTracks(songs().filter { it.title == "B" }.map { it.id })
+        import()
+        assertTrue(titles().isEmpty())
+        assertEquals(listOf("B"), library.removedTracks.first().map { it.title })
+    }
+
+    @Test
+    fun removingSongsKeepsEachQueueAtItsSong() = runBlocking {
+        phone = listOf(found(1, "A"), found(2, "B"), found(3, "C"))
+        import("Music")
+        val (a, b, c) = songs().map { it.id }
+        val queues = db.queueDao()
+        val only = queues.insert(SavedQueue(name = "Only B", lastUsedAt = 1))
+        queues.replaceTracks(only, listOf(b))
+        val other = queues.insert(SavedQueue(name = "Other", currentIndex = 2, positionMs = 900, lastUsedAt = 2))
+        queues.replaceTracks(other, listOf(b, a, c))
+        val last = queues.insert(SavedQueue(name = "Last", currentIndex = 1, positionMs = 900, lastUsedAt = 3))
+        queues.replaceTracks(last, listOf(a, b, c))
+
+        library.removeTracks(listOf(b))
+        assertNull(queues.get(only))
+        assertEquals(listOf("A", "C"), queues.tracks(other).map { it.title })
+        assertEquals(1 to 900L, queues.get(other)!!.let { it.currentIndex to it.positionMs })
+        // The song it had got to is gone, so it's at the start of the next one.
+        assertEquals(1 to 0L, queues.get(last)!!.let { it.currentIndex to it.positionMs })
+        // The player can still have the song for a moment.
+        queues.replaceTracks(last, listOf(a, b, c))
+        assertEquals(listOf("A", "C"), queues.tracks(last).map { it.title })
     }
 
     @Test

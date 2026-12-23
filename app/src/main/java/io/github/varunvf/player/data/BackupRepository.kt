@@ -159,6 +159,8 @@ class BackupRepository(
                     playCount = maxOf(existing.playCount, saved.playCount),
                     lastPlayedAt = listOfNotNull(existing.lastPlayedAt, saved.lastPlayedAt).maxOrNull(),
                 )
+                // It was still in the library when the backup was made, so it comes back.
+                if (existing.isRemoved && !saved.isRemoved) dao.setRemoved(listOf(existing.id), null)
                 ids[backupId] = existing.id
                 if (existing.isMissing) missing++
             } else {
@@ -344,6 +346,7 @@ class BackupRepository(
         .putOpt("albumArtist", t.albumArtist)
         .putOpt("year", t.year)
         .putOpt("genre", t.genre)
+        .putOpt("removedAt", t.removedAt)
 
     private fun songFromJson(o: JSONObject) = Track(
         uri = o.getString("uri"),
@@ -365,6 +368,7 @@ class BackupRepository(
         albumArtist = o.textOrNull("albumArtist"),
         year = o.longOrNull("year")?.toInt(),
         genre = o.textOrNull("genre"),
+        removedAt = o.longOrNull("removedAt"),
     )
 
     /** Finds a backed-up song in the library, even if its file has moved since. Each is found once. */

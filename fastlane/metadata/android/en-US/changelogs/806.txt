@@ -1,0 +1,7 @@
+Take songs out of your library without deleting them.
+
+- "Remove from library" is in every song's three-dot menu, and in the menu when you've selected several
+- The file stays on your phone, and later scans don't offer it again. The message that shows has an Undo
+- To bring a song back later, open Settings, then "Removed songs". Its notes, favourite, practice settings and places in playlists come back with it
+
+Updating keeps your library.

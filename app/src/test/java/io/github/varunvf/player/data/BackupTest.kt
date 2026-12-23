@@ -108,6 +108,24 @@ class BackupTest {
     }
 
     @Test
+    fun removedSongsStayRemovedOnANewPhoneAndComeBackFromAnOlderBackup() = runBlocking {
+        fillOldPhone()
+        val backup = BackupRepository(context, oldPhone, settings)
+        oldPhone.trackDao().setRemoved(listOf(11), 9)
+        backup.restore(uri)
+        assertEquals(listOf("Lune", "Tide"), oldPhone.trackDao().observeAll().first().map { it.title })
+
+        oldPhone.trackDao().setRemoved(listOf(11), 9)
+        backup.backUp(uri)
+        BackupRepository(context, newPhone, settings).restore(uri)
+        assertEquals(listOf("Lune", "Lune"), playlist(newPhone, "Evening"))
+        val tide = newPhone.trackDao().observeRemoved().first().single()
+        assertEquals("Tide" to 9L, tide.title to tide.removedAt)
+        newPhone.trackDao().setRemoved(listOf(tide.id), null)
+        assertEquals(listOf("Lune", "Tide", "Lune"), playlist(newPhone, "Evening"))
+    }
+
+    @Test
     fun addsToWhatIsAlreadyThereWithoutDoublingIt() = runBlocking {
         fillOldPhone()
         newPhone.trackDao().insertAll(listOf(track(1, "Tide", playCount = 9, sizeBytes = 5), track(2, "Other")))

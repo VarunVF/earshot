@@ -55,7 +55,7 @@ class PlaylistRepository(private val context: Context, database: AppDatabase) {
 
         val parsed = M3u.parse(bytes)
         val name = parsed.name ?: fileName(uri)?.substringBeforeLast('.')?.ifBlank { null } ?: "Imported playlist"
-        val matches = M3u.match(parsed.entries, tracks.getAll())
+        val matches = M3u.match(parsed.entries, tracks.getLibrary())
         val found = matches.filterNotNull()
         val notFound = parsed.entries.zip(matches).filter { it.second == null }
             .map { (entry, _) -> entry.label ?: entry.location.substringAfterLast('/').substringAfterLast('\\') }

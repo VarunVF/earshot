@@ -40,6 +40,9 @@ class LibraryRepository(
 
     val allTracks: Flow<List<Track>> = tracks.observeAll()
 
+    /** Songs the user took out of the library, the latest first. */
+    val removedTracks: Flow<List<Track>> = tracks.observeRemoved()
+
     /** Only one scan or import at a time, so they never work from each other's half-done changes. */
     private val lock = Mutex()
 
@@ -55,7 +58,8 @@ class LibraryRepository(
         lastScan = found
         val saved = folderChoices()
         val ignored = ignoredKeys()
-        found.filter { it.ignoreKey !in ignored }
+        val removed = tracks.getScanned().filter { it.isRemoved }.mapTo(HashSet()) { it.uri }
+        found.filter { it.ignoreKey !in ignored && it.uri !in removed }
             .groupBy { it.root }
             .map { (root, items) ->
                 val short = items.count { it.isShort }
@@ -124,8 +128,26 @@ class LibraryRepository(
         }
     }
 
-    suspend fun removeTracks(ids: List<Long>) = exclusive {
+    /** Forgets songs for good, with everything the user added to them. For songs whose files are gone. */
+    suspend fun forgetTracks(ids: List<Long>) = exclusive {
         ids.chunked(500).forEach { tracks.deleteIds(it) }
+    }
+
+    /**
+     * Takes songs out of the library and everywhere they're listed. Their files aren't touched, and
+     * their notes, playlist places and the rest are kept in case they're brought back.
+     */
+    suspend fun removeTracks(ids: List<Long>) = exclusive {
+        database.withTransaction {
+            val now = System.currentTimeMillis()
+            ids.chunked(500).forEach { tracks.setRemoved(it, now) }
+            database.queueDao().takeOut(ids.toSet())
+        }
+    }
+
+    /** Brings back songs that [removeTracks] took out, except to queues. */
+    suspend fun bringBack(ids: List<Long>) = exclusive {
+        database.withTransaction { ids.chunked(500).forEach { tracks.setRemoved(it, null) } }
     }
 
     private suspend fun folderChoices() = folders.getAll().associate { it.path to it.included }
@@ -161,7 +183,11 @@ class LibraryRepository(
                 }
             readPicked(uri, displayName, size, "Picked files")
         }
-        tracks.insertAll(picked)
+        // Picking the file of a song that was removed brings that song back, with its notes and all.
+        val removed = tracks.getAll().filter { it.isRemoved }
+        val (again, new) = picked.partition { file -> removed.any { it.isSameFile(file) } }
+        bringBack(removed.filter { song -> again.any { song.isSameFile(it) } }.map { it.id })
+        tracks.insertAll(new)
         picked.size
     }
 
@@ -181,6 +207,9 @@ class LibraryRepository(
         tracks.insertAll(songs)
         songs.size
     }
+
+    private fun Track.isSameFile(other: Track) = uri == other.uri ||
+        (sizeBytes > 0 && sizeBytes == other.sizeBytes && path != null && path.substringAfterLast('/') == other.path?.substringAfterLast('/'))
 
     private fun keepAccess(uri: Uri) {
         try {

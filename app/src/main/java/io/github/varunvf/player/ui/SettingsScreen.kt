@@ -51,12 +51,14 @@ fun SettingsScreen(
     onOpenEqualiser: () -> Unit,
     onOpenStats: () -> Unit,
     onOpenIntro: () -> Unit,
+    onOpenRemoved: () -> Unit,
 ) {
     val context = LocalContext.current
     val skipShort by vm.skipShortClips.collectAsStateWithLifecycle()
     val checkOnOpen by vm.checkOnOpen.collectAsStateWithLifecycle()
     val hasChosenFolders by vm.hasChosenFolders.collectAsStateWithLifecycle()
     val tracks by vm.tracks.collectAsStateWithLifecycle()
+    val removed by vm.removedTracks.collectAsStateWithLifecycle()
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.addFiles(uris)
     }
@@ -117,6 +119,12 @@ fun SettingsScreen(
                 onClick = addFolder,
                 supportingContent = { Text("Works for folders that scanning misses, such as ones hidden from other apps") },
             ) { Text("Add a folder") }
+            if (removed.isNotEmpty()) {
+                ListItem(
+                    onClick = onOpenRemoved,
+                    supportingContent = { Text("${songCount(removed.size)}. Bring back any you miss") },
+                ) { Text("Removed songs") }
+            }
             ListItem(
                 checked = skipShort,
                 onCheckedChange = vm::setSkipShortClips,
