@@ -1,0 +1,9 @@
+A new look, with everyday things closer to hand.
+
+- A bar at the bottom for Library, Playlists, Favourites and Settings
+- Redesigned player, song info, notes and setup screens
+- Ready-made playlists: Most played, Recently added, Not heard in a while and Has notes
+- Tap a note's dot on the seek bar to go straight to it
+- New lettering and icons, in dark and light
+
+Updating keeps your library. The new look has been checked in screenshots, but not yet on a phone.

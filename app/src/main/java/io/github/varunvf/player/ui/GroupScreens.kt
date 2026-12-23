@@ -9,11 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -22,14 +18,15 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.varunvf.player.data.CoverLoader.CoverSize
 import io.github.varunvf.player.data.GroupKind
 import io.github.varunvf.player.data.GroupSort
 import io.github.varunvf.player.data.TrackGroup
-import io.github.varunvf.player.data.formatDuration
 
 /** The Albums, Artists or Folders tab. */
 @Composable
@@ -66,12 +63,12 @@ fun GroupList(vm: MainViewModel, kind: GroupKind, query: String, onOpen: (String
                     },
                     leadingContent = {
                         when (kind) {
-                            GroupKind.Albums -> CoverArt(group.tracks.first(), size = 48.dp)
-                            GroupKind.Artists -> Icon(Icons.Filled.Person, contentDescription = null)
-                            GroupKind.Folders -> Icon(Icons.Filled.Folder, contentDescription = null)
+                            GroupKind.Albums -> CoverArt(group.tracks.first(), size = 52.dp)
+                            GroupKind.Artists -> IconTile(EarshotIcons.Artist)
+                            GroupKind.Folders -> IconTile(EarshotIcons.Folder)
                         }
                     },
-                ) { Text(group.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                ) { Text(group.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -108,13 +105,24 @@ fun GroupScreen(vm: MainViewModel, kind: GroupKind, key: String, onBack: () -> U
                     Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    val facts = listOfNotNull(
-                        group.subtitle,
-                        group.year?.toString(),
-                        songCount(tracks.size),
-                        formatDuration(group.durationMs),
+                    if (kind == GroupKind.Albums) {
+                        CoverArt(
+                            tracks.first(),
+                            size = 200.dp,
+                            corner = 20.dp,
+                            resolution = CoverSize.Full,
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                        )
+                    }
+                    Text(
+                        listOfNotNull(
+                            group.subtitle,
+                            group.year?.toString(),
+                            songCount(tracks.size),
+                            formatListening(group.durationMs),
+                        ).joinToString(" · "),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(facts.joinToString(" · "), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     PlayButtons(vm, tracks, group.title)
                 }
             }

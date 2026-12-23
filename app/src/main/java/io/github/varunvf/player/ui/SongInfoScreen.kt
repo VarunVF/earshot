@@ -10,13 +10,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -69,45 +70,34 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item(key = "header") {
                 Row(
-                    Modifier.padding(16.dp),
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CoverArt(track, size = 120.dp, corner = 12.dp, resolution = CoverSize.Full)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CoverArt(track, size = 88.dp, corner = 16.dp, resolution = CoverSize.Full)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(track.title, style = MaterialTheme.typography.titleLarge)
                         Text(track.artist ?: "Unknown artist", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        PlayButton(vm, track)
+                        if (track.isMissing) Text("File not found", color = MaterialTheme.colorScheme.error)
+                    }
+                    if (!track.isMissing) {
+                        FilledIconButton(
+                            onClick = { vm.player.playTracks(listOf(track), 0, track.title) },
+                            modifier = Modifier.size(52.dp),
+                        ) { Icon(EarshotIcons.Play, contentDescription = "Play") }
                     }
                 }
             }
             item(key = "facts") { Facts(track, format) }
-            item(key = "notes") {
-                Column {
-                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                    Text(
-                        "Notes",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    )
-                    AddNoteButtons(vm, track, if (isCurrent) vm.player::position else null)
-                }
-            }
+            item(key = "notes") { SectionLabel("Your notes") }
             items(notes, key = { it.id }) { note ->
-                NoteRow(vm, note, onSeek = { at ->
+                NoteCard(vm, note, onSeek = { at ->
                     if (isCurrent) vm.player.seekTo(at) else vm.player.playTracks(listOf(track), 0, track.title, at)
                 })
             }
+            item(key = "add") { AddNote(vm, track, if (isCurrent) vm.player::position else null) }
         }
     }
-}
-
-@Composable
-private fun PlayButton(vm: MainViewModel, track: Track) {
-    Button(
-        onClick = { vm.player.playTracks(listOf(track), 0, track.title) },
-        enabled = !track.isMissing,
-    ) { Text(if (track.isMissing) "File not found" else "Play") }
 }
 
 @Composable
@@ -116,21 +106,21 @@ private fun Facts(track: Track, format: AudioFormat?) {
     val now = System.currentTimeMillis()
     fun day(ms: Long) = DateUtils.formatDateTime(context, ms, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR)
     val facts = listOfNotNull(
-        track.album?.let { "Album" to it },
+        track.album?.let { "Album" to (if (track.year == null) it else "$it (${track.year})") },
         track.albumArtist?.takeIf { it != track.artist }?.let { "Album artist" to it },
         track.trackNumber?.let { "Track" to trackLabel(it) },
-        track.year?.let { "Year" to it.toString() },
+        track.year?.takeIf { track.album == null }?.let { "Year" to it.toString() },
         format?.genre?.let { "Genre" to it },
         format?.composer?.let { "Composer" to it },
         "Length" to formatDuration(track.durationMs),
-        "Played" to when (track.playCount) {
-            0 -> "Never"
-            1 -> "Once"
-            else -> "${track.playCount} times"
-        },
-        track.lastPlayedAt?.let {
-            "Last played" to DateUtils.getRelativeTimeSpanString(it, now, DateUtils.MINUTE_IN_MILLIS).toString()
-        },
+        "Played" to listOfNotNull(
+            when (track.playCount) {
+                0 -> "Never"
+                1 -> "Once"
+                else -> "${track.playCount} times"
+            },
+            track.lastPlayedAt?.let { "last " + DateUtils.getRelativeTimeSpanString(it, now, DateUtils.MINUTE_IN_MILLIS) },
+        ).joinToString(" · "),
         "Added" to day(track.dateAddedSec * 1000),
         "Format" to listOfNotNull(
             formatName(track),
@@ -145,8 +135,13 @@ private fun Facts(track: Track, format: AudioFormat?) {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             for ((label, value) in facts) {
                 Row(Modifier.fillMaxWidth()) {
-                    Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(112.dp))
-                    Text(value, Modifier.weight(1f))
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.width(96.dp),
+                    )
+                    Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }

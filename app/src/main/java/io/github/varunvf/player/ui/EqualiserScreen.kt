@@ -17,7 +17,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -59,7 +58,8 @@ fun EqualiserScreen(vm: MainViewModel, onBack: () -> Unit) {
             ListItem(
                 checked = settings.on,
                 onCheckedChange = { vm.setEqualiser(settings.copy(on = it)) },
-                trailingContent = { Switch(checked = settings.on, onCheckedChange = null) },
+                trailingContent = { EarshotSwitch(settings.on) },
+                colors = plainRow(),
             ) { Text("Use the equaliser") }
             FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((name, preset) in EqualiserCurve.presets) {

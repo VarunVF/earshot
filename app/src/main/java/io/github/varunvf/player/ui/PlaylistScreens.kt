@@ -7,7 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,9 +21,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,7 +30,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -63,75 +59,103 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.PlaylistTrack
-import io.github.varunvf.player.data.formatDuration
+import io.github.varunvf.player.data.ReadyMade
 
-/** The Playlists tab. */
+/** Playlists that fill themselves, then the user's own. */
 @Composable
-fun PlaylistList(
+fun PlaylistsScreen(
     vm: MainViewModel,
-    query: String,
+    bottomBar: @Composable () -> Unit,
     onOpen: (Long) -> Unit,
+    onOpenFavourites: () -> Unit,
     onOpenSmart: (Long) -> Unit,
     onNewSmart: () -> Unit,
 ) {
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val smart by vm.smartPlaylists.collectAsStateWithLifecycle()
+    val readyMade by vm.readyMadePlaylists.collectAsStateWithLifecycle()
+    val tracks by vm.tracks.collectAsStateWithLifecycle()
+    val byId = remember(tracks) { tracks.associateBy { it.id } }
     var naming by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
     // File managers disagree on the type of an M3U file, so allow any and check the contents.
     val pickM3u = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.importPlaylist(uri)
     }
-    val all = playlists ?: return
-    val shown = remember(all, query) { all.filter { it.name.contains(query.trim(), ignoreCase = true) } }
-    val shownSmart = remember(smart, query) {
-        smart.orEmpty().filter { it.name.contains(query.trim(), ignoreCase = true) }
-    }
+    val all = playlists.orEmpty()
+    fun fits(name: String) = name.contains(query.orEmpty().trim(), ignoreCase = true)
 
-    LazyColumn(Modifier.fillMaxSize()) {
-        item(key = "actions") {
-            FlowRow(
-                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(onClick = { naming = true }) { Text("New playlist") }
-                OutlinedButton(onClick = onNewSmart) { Text("New smart playlist") }
-                OutlinedButton(onClick = { pickM3u.launch(arrayOf("*/*")) }) { Text("Import M3U") }
-            }
-        }
-        if (all.isEmpty() && smart?.isEmpty() == true) {
-            item(key = "empty") {
-                Text(
-                    "No playlists yet. Make one here, or bring one over from another player as an M3U file. " +
-                        "A smart playlist fills itself with the songs that fit your rules.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
+    Scaffold(
+        topBar = {
+            MainTopBar("Playlists", query, { query = it }, "Search playlists") {
+                OverflowMenu(
+                    listOf(
+                        "New playlist" to { naming = true },
+                        "New smart playlist" to onNewSmart,
+                        "Import M3U" to { pickM3u.launch(arrayOf("*/*")) },
+                    ),
+                    description = "Add a playlist",
+                    icon = EarshotIcons.Plus,
                 )
             }
-        }
-        items(shownSmart, key = { "smart-${it.id}" }) { playlist ->
-            ListItem(
-                onClick = { onOpenSmart(playlist.id) },
-                supportingContent = {
-                    Text(
-                        "${songCount(playlist.tracks.size)} · ${playlist.rules.describe()}",
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+        },
+        bottomBar = bottomBar,
+        snackbarHost = { MessageHost(vm) },
+    ) { pad ->
+        if (playlists == null || smart == null || readyMade == null) return@Scaffold
+        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+            item(key = "automatic") { SectionLabel("Built automatically", Modifier.padding(top = 0.dp)) }
+            if (fits("Favourites")) {
+                item(key = "favourites") {
+                    PlaylistRow("Favourites", songCount(tracks.count { it.favourite }), onOpenFavourites) {
+                        IconTile(EarshotIcons.HeartFilled, tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            items(readyMade.orEmpty().filter { fits(it.name) }, key = { "ready-${it.id}" }) { playlist ->
+                val kind = ReadyMade.withId(playlist.id)
+                val about = if (kind == ReadyMade.HasNotes) songCount(playlist.tracks.size) else kind?.about.orEmpty()
+                PlaylistRow(playlist.name, about, { onOpenSmart(playlist.id) }) {
+                    IconTile(
+                        when (kind) {
+                            ReadyMade.MostPlayed -> EarshotIcons.Star
+                            ReadyMade.RecentlyAdded -> EarshotIcons.Added
+                            ReadyMade.NotHeardLately -> EarshotIcons.Clock
+                            else -> EarshotIcons.Note
+                        },
                     )
-                },
-                leadingContent = { Icon(Icons.Filled.AutoAwesome, contentDescription = "Smart playlist") },
-            ) { Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        }
-        items(shown, key = { it.id }) { playlist ->
-            ListItem(
-                onClick = { onOpen(playlist.id) },
-                supportingContent = {
-                    Text(
-                        if (playlist.songCount == 0) "Empty"
-                        else "${songCount(playlist.songCount)} · ${formatDuration(playlist.durationMs)}",
-                    )
-                },
-                leadingContent = { Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = null) },
-            ) { Text(playlist.name, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+            }
+            items(smart.orEmpty().filter { fits(it.name) }, key = { "smart-${it.id}" }) { playlist ->
+                PlaylistRow(
+                    playlist.name,
+                    "${songCount(playlist.tracks.size)} · ${playlist.rules.describe()}",
+                    { onOpenSmart(playlist.id) },
+                ) { IconTile(EarshotIcons.Smart) }
+            }
+            item(key = "yours") { SectionLabel("Yours") }
+            if (all.isEmpty()) {
+                item(key = "empty") {
+                    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Text(
+                            "Make a playlist of your own, or bring one over from another player as an M3U file.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        QuietButton("New playlist", { naming = true }, icon = EarshotIcons.Plus)
+                    }
+                }
+            }
+            items(all.filter { fits(it.name) }, key = { it.id }) { playlist ->
+                PlaylistRow(
+                    playlist.name,
+                    if (playlist.songCount == 0) "Empty"
+                    else "${songCount(playlist.songCount)} · ${formatListening(playlist.durationMs)}",
+                    { onOpen(playlist.id) },
+                ) {
+                    val first = playlist.firstTrackId?.let(byId::get)
+                    if (first == null) IconTile(EarshotIcons.Playlists) else CoverArt(first, size = 52.dp)
+                }
+            }
         }
     }
 
@@ -144,6 +168,15 @@ fun PlaylistList(
             onDismiss = { naming = false },
         )
     }
+}
+
+@Composable
+private fun PlaylistRow(name: String, about: String, onClick: () -> Unit, picture: @Composable () -> Unit) {
+    ListItem(
+        onClick = onClick,
+        supportingContent = { Text(about, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingContent = picture,
+    ) { Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 @Composable
@@ -234,14 +267,11 @@ fun PlaylistScreen(
                 ) {
                     Text(
                         if (tracks.isEmpty()) "No songs yet"
-                        else "${songCount(tracks.size)} · ${formatDuration(tracks.sumOf { it.durationMs })}",
+                        else "${songCount(tracks.size)} · ${formatListening(tracks.sumOf { it.durationMs })}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (tracks.isNotEmpty()) PlayButtons(vm, tracks, name)
-                    OutlinedButton(onClick = onAddSongs) {
-                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text("Add songs", Modifier.padding(start = 8.dp))
-                    }
+                    QuietButton("Add songs", onAddSongs, Modifier.fillMaxWidth(), EarshotIcons.Plus)
                 }
             }
             itemsIndexed(shown, key = { _, e -> e.entryId }) { index, entry ->

@@ -12,24 +12,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +30,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.GroupKind
@@ -47,7 +39,6 @@ import io.github.varunvf.player.data.Track
 
 private enum class LibraryTab(val label: String, val searchHint: String) {
     Songs("Songs", "Search songs, artists, albums"),
-    Playlists("Playlists", "Search playlists"),
     Albums("Albums", "Search albums"),
     Artists("Artists", "Search artists"),
     Folders("Folders", "Search folders"),
@@ -61,18 +52,13 @@ fun Track.matches(query: String): Boolean {
 @Composable
 fun LibraryScreen(
     vm: MainViewModel,
-    onOpenPlayer: () -> Unit,
-    onOpenSettings: () -> Unit,
+    bottomBar: @Composable () -> Unit,
     onScan: () -> Unit,
     onOpenGroup: (GroupKind, String) -> Unit,
-    onOpenPlaylist: (Long) -> Unit,
-    onOpenSmartPlaylist: (Long) -> Unit,
-    onNewSmartPlaylist: () -> Unit,
 ) {
     val tracks by vm.tracks.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableStateOf(LibraryTab.Songs) }
-    var query by rememberSaveable { mutableStateOf("") }
-    var searching by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
     val tabStates = rememberSaveableStateHolder()
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.addFiles(uris)
@@ -81,41 +67,11 @@ fun LibraryScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    if (searching) {
-                        TextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = { Text(tab.searchHint) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    } else {
-                        Text("Library")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = {
-                        searching = !searching
-                        if (!searching) query = ""
-                    }) {
-                        Icon(
-                            if (searching) Icons.Filled.Close else Icons.Filled.Search,
-                            contentDescription = if (searching) "Close search" else "Search",
-                        )
-                    }
-                    OverflowMenu(
-                        listOf(
-                            "Add files" to addFiles,
-                            "Scan for music" to onScan,
-                            "Settings" to onOpenSettings,
-                        ),
-                    )
-                },
-            )
+            MainTopBar("Library", query, { query = it }, tab.searchHint) {
+                OverflowMenu(listOf("Add files" to addFiles, "Scan for music" to onScan))
+            }
         },
-        bottomBar = { MiniPlayer(vm, onOpenPlayer) },
+        bottomBar = bottomBar,
         snackbarHost = { MessageHost(vm) },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
@@ -126,46 +82,60 @@ fun LibraryScreen(
                 EmptyLibrary(onScan = onScan, onAddFiles = addFiles)
                 return@Column
             }
-            PrimaryScrollableTabRow(selectedTabIndex = tab.ordinal, edgePadding = 8.dp) {
-                for (t in LibraryTab.entries) {
-                    Tab(
-                        selected = t == tab,
-                        onClick = { tab = t },
-                        text = { Text(t.label) },
-                        unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            ChipRow(LibraryTab.entries, tab, LibraryTab::label, { tab = it })
             tabStates.SaveableStateProvider(tab.name) {
+                val wanted = query.orEmpty()
                 when (tab) {
-                    LibraryTab.Songs -> SongList(vm, query)
-                    LibraryTab.Playlists -> PlaylistList(vm, query, onOpenPlaylist, onOpenSmartPlaylist, onNewSmartPlaylist)
-                    LibraryTab.Albums -> GroupList(vm, GroupKind.Albums, query) { onOpenGroup(GroupKind.Albums, it) }
-                    LibraryTab.Artists -> GroupList(vm, GroupKind.Artists, query) { onOpenGroup(GroupKind.Artists, it) }
-                    LibraryTab.Folders -> GroupList(vm, GroupKind.Folders, query) { onOpenGroup(GroupKind.Folders, it) }
+                    LibraryTab.Songs -> SongList(vm, wanted)
+                    LibraryTab.Albums -> GroupList(vm, GroupKind.Albums, wanted) { onOpenGroup(GroupKind.Albums, it) }
+                    LibraryTab.Artists -> GroupList(vm, GroupKind.Artists, wanted) { onOpenGroup(GroupKind.Artists, it) }
+                    LibraryTab.Folders -> GroupList(vm, GroupKind.Folders, wanted) { onOpenGroup(GroupKind.Folders, it) }
                 }
             }
         }
     }
 }
 
+/** The songs with a heart. */
 @Composable
-private fun SongList(vm: MainViewModel, query: String) {
+fun FavouritesScreen(vm: MainViewModel, bottomBar: @Composable () -> Unit) {
+    val tracks by vm.tracks.collectAsStateWithLifecycle()
+    var query by rememberSaveable { mutableStateOf<String?>(null) }
+    Scaffold(
+        topBar = { MainTopBar("Favourites", query, { query = it }, LibraryTab.Songs.searchHint) },
+        bottomBar = bottomBar,
+        snackbarHost = { MessageHost(vm) },
+    ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+            if (tracks.none { it.favourite }) {
+                Column(
+                    Modifier.fillMaxSize().padding(32.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    IconTile(EarshotIcons.Heart, tint = MaterialTheme.colorScheme.primary, size = 72.dp)
+                    Text(
+                        "Tap the heart on a song to keep it here.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            } else {
+                SongList(vm, query.orEmpty(), favouritesOnly = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SongList(vm: MainViewModel, query: String, favouritesOnly: Boolean = false) {
     val sorted by vm.songs.collectAsStateWithLifecycle()
     val (order, songs) = sorted
     val player by vm.player.state.collectAsStateWithLifecycle()
-    var favouritesOnly by rememberSaveable { mutableStateOf(false) }
     val shown = remember(songs, query, favouritesOnly) {
         songs.filter { (!favouritesOnly || it.favourite) && it.matches(query) }
     }
 
-    Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        FilterChip(selected = !favouritesOnly, onClick = { favouritesOnly = false }, label = { Text("All songs") })
-        FilterChip(selected = favouritesOnly, onClick = { favouritesOnly = true }, label = { Text("Favourites") })
-    }
     SortBar(
         summary = songCount(shown.size),
         order = order,
@@ -174,7 +144,10 @@ private fun SongList(vm: MainViewModel, query: String) {
         startsDescending = SongSort::startsDescending,
         onSort = vm::setSongSort,
     )
-    LazyColumn(Modifier.fillMaxSize(), state = rememberTopListState(order, query, favouritesOnly)) {
+    LazyColumn(Modifier.fillMaxSize(), state = rememberTopListState(order, query)) {
+        if (favouritesOnly && shown.isNotEmpty()) {
+            item(key = "play") { PlayButtons(vm, shown, "Favourites", Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
+        }
         itemsIndexed(shown, key = { _, t -> t.id }) { index, track ->
             TrackRow(
                 track = track,
@@ -189,7 +162,11 @@ private fun SongList(vm: MainViewModel, query: String) {
 
 @Composable
 private fun NewFilesBanner(count: Int, onReview: () -> Unit, onDismiss: () -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.primaryContainer) {
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -204,7 +181,7 @@ private fun NewFilesBanner(count: Int, onReview: () -> Unit, onDismiss: () -> Un
             }
             IconButton(onClick = onDismiss) {
                 Icon(
-                    Icons.Filled.Close,
+                    EarshotIcons.Close,
                     contentDescription = "Not now",
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 )
@@ -225,7 +202,7 @@ private fun EmptyLibrary(onScan: () -> Unit, onAddFiles: () -> Unit) {
             "Scan your phone and choose which folders to include, or pick individual files.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Button(onClick = onScan) { Text("Scan for music") }
-        OutlinedButton(onClick = onAddFiles) { Text("Add files") }
+        MainButton("Scan for music", onScan, Modifier.fillMaxWidth(), EarshotIcons.Scan)
+        QuietButton("Add files", onAddFiles, Modifier.fillMaxWidth(), EarshotIcons.File)
     }
 }

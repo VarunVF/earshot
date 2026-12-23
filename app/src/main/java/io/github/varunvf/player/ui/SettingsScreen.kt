@@ -10,11 +10,11 @@ import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ListItem
@@ -22,7 +22,6 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -34,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.BuildConfig
 import io.github.varunvf.player.playback.GainMode
@@ -46,7 +44,7 @@ import java.util.Locale
 @Composable
 fun SettingsScreen(
     vm: MainViewModel,
-    onBack: () -> Unit,
+    bottomBar: @Composable () -> Unit,
     onScan: () -> Unit,
     onChooseFolders: () -> Unit,
     onOpenEqualiser: () -> Unit,
@@ -75,21 +73,19 @@ fun SettingsScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Settings") },
-                navigationIcon = { BackButton(onBack) },
-            )
+            TopAppBar(title = { Text("Settings", style = MaterialTheme.typography.headlineMedium) })
         },
+        bottomBar = bottomBar,
         snackbarHost = { MessageHost(vm) },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState())) {
-            Section("Listening")
+            SectionLabel("Listening")
             ListItem(
                 onClick = onOpenStats,
                 supportingContent = { Text("What you've played most, by week, month or year") },
             ) { Text("Listening stats") }
 
-            Section("Library")
+            SectionLabel("Library")
             ListItem(
                 onClick = onScan,
                 supportingContent = {
@@ -101,7 +97,8 @@ fun SettingsScreen(
                     checked = checkOnOpen,
                     onCheckedChange = vm::setCheckOnOpen,
                     supportingContent = { Text("Tells you about new audio files so you can review them") },
-                    trailingContent = { Switch(checked = checkOnOpen, onCheckedChange = null) },
+                    trailingContent = { EarshotSwitch(checkOnOpen) },
+                    colors = plainRow(),
                 ) { Text("Look for new music when Earshot opens") }
                 ListItem(
                     onClick = onChooseFolders,
@@ -116,10 +113,11 @@ fun SettingsScreen(
                 checked = skipShort,
                 onCheckedChange = vm::setSkipShortClips,
                 supportingContent = { Text("When scanning, leave out voice notes, ringtones and other short sounds") },
-                trailingContent = { Switch(checked = skipShort, onCheckedChange = null) },
+                trailingContent = { EarshotSwitch(skipShort) },
+                colors = plainRow(),
             ) { Text("Skip clips under 30 seconds") }
 
-            Section("Playback")
+            SectionLabel("Playback")
             ListItem(
                 onClick = onOpenEqualiser,
                 supportingContent = { Text(if (equaliser?.on == true) "On" else "Off") },
@@ -141,7 +139,7 @@ fun SettingsScreen(
                 onPick = vm::setResumeFromMinutes,
             )
 
-            Section("Stage mode")
+            SectionLabel("Stage mode")
             for (pedal in Pedal.entries) {
                 val action by vm.pedalAction(pedal).collectAsStateWithLifecycle()
                 SettingChoice(
@@ -157,16 +155,17 @@ fun SettingsScreen(
                 checked = stagePlaysOn,
                 onCheckedChange = vm::setStagePlaysOn,
                 supportingContent = { Text("Otherwise stage mode waits for you after each song") },
-                trailingContent = { Switch(checked = stagePlaysOn, onCheckedChange = null) },
+                trailingContent = { EarshotSwitch(stagePlaysOn) },
+                colors = plainRow(),
             ) { Text("Go straight on to the next song") }
 
-            Section("Lyrics")
+            SectionLabel("Lyrics")
             ListItem(
                 onClick = { pickLyrics.launch(null) },
                 supportingContent = { Text("Pick a folder of .lrc files. Each is matched to the song with the same file name") },
             ) { Text("Add lyrics files") }
 
-            Section("Backup")
+            SectionLabel("Backup")
             ListItem(
                 onClick = { saveBackup.launch("earshot-${LocalDate.now()}.backup") },
                 supportingContent = {
@@ -178,13 +177,13 @@ fun SettingsScreen(
                 supportingContent = { Text("Adds what's in a backup to your library. Nothing is removed") },
             ) { Text("Restore") }
 
-            Section("Background playback")
+            SectionLabel("Background playback")
             ListItem(
                 onClick = { openBatterySettings(context) },
                 supportingContent = { Text(batteryAdvice()) },
             ) { Text("Battery settings") }
 
-            Section("About")
+            SectionLabel("About")
             ListItem(
                 supportingContent = {
                     Text(
@@ -240,16 +239,6 @@ fun <T> SettingChoice(
             confirmButton = { TextButton(onClick = { open = false }) { Text("Cancel") } },
         )
     }
-}
-
-@Composable
-private fun Section(title: String) {
-    Text(
-        title,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, top = 20.dp, bottom = 4.dp),
-    )
 }
 
 /**

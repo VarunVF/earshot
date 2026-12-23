@@ -3,10 +3,8 @@
 package io.github.varunvf.player.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -67,11 +64,7 @@ fun StatsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlayer: () -> Unit)
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item(key = "period") {
-                FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (p in Period.entries) {
-                        FilterChip(selected = p == period, onClick = { period = p }, label = { Text(p.label) })
-                    }
-                }
+                ChipRow(Period.entries, period, Period::label, { period = it })
             }
             val stats = loaded ?: return@LazyColumn
             if (stats.songs.isEmpty()) {
@@ -145,7 +138,7 @@ private fun <T> LazyListScope.ranking(
                 )
             }
         }
-        val picture = if (cover) (@Composable { CoverArt(row.what as? Track, size = 44.dp) }) else null
+        val picture = if (cover) (@Composable { CoverArt(row.what as? Track, size = 52.dp) }) else null
         val label = @Composable { Text(name(row.what), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         if (onClick != null) {
             ListItem(onClick = { onClick(row.what) }, supportingContent = about, leadingContent = picture) { label() }

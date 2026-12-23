@@ -114,6 +114,8 @@ data class PlaylistSummary(
     val name: String,
     val songCount: Int,
     val durationMs: Long,
+    /** The song whose cover stands for the playlist: its first. */
+    val firstTrackId: Long? = null,
 )
 
 /** A song in a playlist. The same song can appear more than once, so [entryId] tells them apart. */
@@ -127,7 +129,8 @@ data class PlaylistTrack(
 interface PlaylistDao {
     @Query(
         """
-        SELECT p.id, p.name, COUNT(t.id) AS songCount, COALESCE(SUM(t.durationMs), 0) AS durationMs
+        SELECT p.id, p.name, COUNT(t.id) AS songCount, COALESCE(SUM(t.durationMs), 0) AS durationMs,
+            (SELECT trackId FROM playlist_entries WHERE playlistId = p.id ORDER BY position, id LIMIT 1) AS firstTrackId
         FROM playlists p
         LEFT JOIN playlist_entries e ON e.playlistId = p.id
         LEFT JOIN tracks t ON t.id = e.trackId

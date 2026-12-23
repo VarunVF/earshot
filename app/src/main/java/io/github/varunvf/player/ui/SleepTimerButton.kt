@@ -2,13 +2,7 @@ package io.github.varunvf.player.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bedtime
-import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,17 +18,11 @@ import io.github.varunvf.player.playback.SleepTimer
 import kotlinx.coroutines.delay
 
 @Composable
-fun SleepTimerButton(timer: SleepTimer) {
+fun SleepTimerTool(timer: SleepTimer, modifier: Modifier = Modifier) {
     val state by timer.state.collectAsStateWithLifecycle()
     var open by remember { mutableStateOf(false) }
     val on = state != SleepState.Off
-    IconButton(onClick = { open = true }) {
-        Icon(
-            if (on) Icons.Filled.Bedtime else Icons.Outlined.Bedtime,
-            contentDescription = if (on) "Sleep timer is on" else "Sleep timer",
-            tint = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    PlayerTool(if (on) "Sleep on" else "Sleep", EarshotIcons.Timer, on, { open = true }, modifier)
     if (!open) return
 
     val left by produceState(timer.remainingMs(), state) {

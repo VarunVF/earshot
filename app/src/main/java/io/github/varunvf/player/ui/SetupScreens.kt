@@ -7,6 +7,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,20 +19,13 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -62,6 +56,8 @@ fun WelcomeScreen(vm: MainViewModel, onScan: () -> Unit, onSkip: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Spacer(Modifier.weight(1f))
+            CoverArt(null, size = 168.dp, corner = 36.dp)
+            Spacer(Modifier.height(8.dp))
             Text("Earshot", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
             Text(
                 "Your music, on your phone. No internet, no accounts, no ads.",
@@ -76,20 +72,16 @@ fun WelcomeScreen(vm: MainViewModel, onScan: () -> Unit, onSkip: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.weight(1f))
-            Button(onClick = onScan, modifier = Modifier.fillMaxWidth()) {
-                Text("Yes, show me what's there")
-            }
-            OutlinedButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) {
-                Text("No, I'll add music myself")
-            }
+            MainButton("Yes, show me what's there", onScan, Modifier.fillMaxWidth(), EarshotIcons.Scan)
+            QuietButton("No, I'll add music myself", onSkip, Modifier.fillMaxWidth(), EarshotIcons.File)
             TextButton(onClick = restore, modifier = Modifier.fillMaxWidth()) { Text("Restore from a backup") }
         }
     }
 }
 
-/** Lists folders with audio in them. Imports only what the user ticks. */
+/** Lists folders with audio in them. Imports only what the user turns on. [onSkip] is for the first run. */
 @Composable
-fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Unit) {
+fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Unit, onSkip: (() -> Unit)? = null) {
     val permission = rememberAudioPermission(onGranted = vm::scan)
     val scope = rememberCoroutineScope()
     val hasChosenFolders by vm.hasChosenFolders.collectAsStateWithLifecycle()
@@ -106,14 +98,22 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Choose folders") },
+                title = { Text(if (onSkip == null) "Choose folders" else "Set up your library") },
                 navigationIcon = { BackButton(onCancel) },
             )
         },
         bottomBar = {
             if (!permission.denied && !folders.isNullOrEmpty()) {
-                Surface(tonalElevation = 3.dp) {
-                    Button(
+                Column(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).navigationBarsPadding().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    MainButton(
+                        when {
+                            vm.importing -> "Importing…"
+                            hasChosenFolders -> "Use these folders, ${songCount(songCount)}"
+                            else -> "Import ${songCount(songCount)}"
+                        },
                         onClick = {
                             scope.launch {
                                 removedCount = vm.countRemovedBy(chosen)
@@ -121,18 +121,11 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
                             }
                         },
                         enabled = songCount > 0 && !vm.importing,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .padding(16.dp),
-                    ) {
-                        Text(
-                            when {
-                                vm.importing -> "Importing…"
-                                hasChosenFolders -> "Use these folders, ${songCount(songCount)}"
-                                else -> "Import ${songCount(songCount)}"
-                            },
-                        )
+                        icon = EarshotIcons.Scan,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (onSkip != null) {
+                        QuietButton("Skip, I'll add files myself", onSkip, Modifier.fillMaxWidth(), EarshotIcons.File)
                     }
                 }
             }
@@ -157,15 +150,17 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
                     item {
                         Text(
                             if (hasChosenFolders) {
-                                "Tick the folders to have in your library. Unticking one takes its songs out."
+                                "Turn on the folders to have in your library. Turning one off takes its songs out."
                             } else {
-                                "Nothing has been added yet. Tick the folders you want, then import."
+                                (if (onSkip == null) "" else "Step 2 of 2. ") +
+                                    "Nothing has been added yet. Pick the folders you want, then import."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                     }
+                    item { SectionLabel("Audio found in these folders") }
                     items(folders, key = { it.path }) { folder ->
                         val ticked = folder.path in chosen
                         ListItem(
@@ -173,19 +168,22 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
                             onCheckedChange = { on -> chosen = if (on) chosen + folder.path else chosen - folder.path },
                             supportingContent = {
                                 val note = if (folder.likelyNotMusic) " · looks like recordings or sounds" else ""
-                                Text("${folder.count} files$note")
+                                Text((if (folder.count == 1) "1 file" else "%,d files".format(folder.count)) + note)
                             },
-                            leadingContent = { Icon(Icons.Filled.Folder, contentDescription = null) },
-                            trailingContent = { Checkbox(checked = ticked, onCheckedChange = null) },
+                            leadingContent = { Icon(EarshotIcons.Folder, contentDescription = null) },
+                            colors = plainRow(),
+                            trailingContent = { EarshotSwitch(ticked) },
                         ) { Text(folder.path) }
                     }
                     item {
-                        HorizontalDivider()
+                        HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                         ListItem(
                             checked = skipShort,
                             onCheckedChange = vm::setSkipShortClips,
                             supportingContent = { Text("Leaves out voice notes, ringtones and other short sounds") },
-                            trailingContent = { Switch(checked = skipShort, onCheckedChange = null) },
+                            leadingContent = { Icon(EarshotIcons.Clock, contentDescription = null) },
+                            trailingContent = { EarshotSwitch(skipShort) },
+                            colors = plainRow(),
                         ) { Text("Skip clips under 30 seconds") }
                     }
                 }
@@ -196,7 +194,7 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
     if (removedCount > 0) {
         ConfirmDialog(
             title = "Take ${songCount(removedCount)} out of your library?",
-            text = "They're in folders you unticked, or are clips you've chosen to skip. They'll also leave " +
+            text = "They're in folders you turned off, or are clips you've chosen to skip. They'll also leave " +
                 "your playlists, and their favourites and play counts will be lost. The files stay on your phone.",
             confirm = "Take out",
             onConfirm = { vm.importFolders(chosen, onDone) },
@@ -237,14 +235,16 @@ fun PermissionDenied(permission: AudioPermissionState) {
             "It only reads audio files, and it can't send anything anywhere because it has no internet " +
                 "permission. You can also skip scanning and pick files by hand.",
         )
-        Button(onClick = permission.ask) { Text("Ask again") }
-        OutlinedButton(
+        MainButton("Ask again", permission.ask, Modifier.fillMaxWidth())
+        QuietButton(
+            "Open app settings",
             onClick = {
                 context.startActivity(
                     Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
                         .setData(Uri.fromParts("package", context.packageName, null)),
                 )
             },
-        ) { Text("Open app settings") }
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }

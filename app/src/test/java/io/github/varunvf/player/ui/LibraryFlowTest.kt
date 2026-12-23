@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -73,6 +74,12 @@ class LibraryFlowTest {
     private fun waitFor(matcher: SemanticsMatcher) =
         compose.waitUntil(5_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
 
+    /** The screen is small in tests that type, because dialogs with a text field never settle on a bigger one. */
+    private fun scrollTo(text: String) {
+        waitFor(hasScrollToNodeAction())
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+    }
+
     /** Titles from top to bottom. */
     private fun order(vararg titles: String): List<String> =
         titles.sortedBy { compose.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
@@ -97,7 +104,8 @@ class LibraryFlowTest {
     fun makesAPlaylist() {
         waitFor("Playlists")
         tap("Playlists")
-        waitFor("New playlist")
+        waitFor("Built automatically")
+        scrollTo("New playlist")
         tap("New playlist")
         waitFor("Create")
         compose.onNodeWithText("Create").assertIsNotEnabled()
@@ -148,6 +156,7 @@ class LibraryFlowTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h740dp")
     fun opensAnAlbumInTrackOrderAndComesBackToTheSameTab() {
         waitFor("Albums")
         tap("Albums")
@@ -178,8 +187,8 @@ class LibraryFlowTest {
         compose.onNodeWithContentDescription("Options for Tide").performClick()
         tap("Song info")
         waitFor("Album")
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Note about the song"))
-        tap("Note about the song")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Add a note"))
+        tap("Add a note")
         waitFor("Save")
         compose.onNodeWithText("Save").assertIsNotEnabled()
         compose.onNode(hasSetTextAction()).performTextInput("Capo on the second fret")
@@ -193,11 +202,14 @@ class LibraryFlowTest {
     fun makesASmartPlaylistThatFillsItself() {
         waitFor("Playlists")
         tap("Playlists")
-        waitFor("New smart playlist")
+        waitFor("Built automatically")
+        compose.onNodeWithContentDescription("Add a playlist").performClick()
         tap("New smart playlist")
         waitFor("Name")
         compose.onNodeWithText("Name").performTextInput("Loved")
         tap("Save")
+        waitFor("Built automatically")
+        scrollTo("Loved")
         waitFor(hasText("0 songs · Favourite: yes"))
         runBlocking { app.library.setFavourite(3, true) }
         waitFor(hasText("1 song · Favourite: yes"))
@@ -206,11 +218,30 @@ class LibraryFlowTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h740dp")
+    fun hasReadyMadePlaylists() {
+        runBlocking { app.library.setFavourite(3, true) }
+        waitFor("Playlists")
+        tap("Playlists")
+        waitFor("Not heard in a while")
+        waitFor("No plays in 90 days")
+        tap("Has notes")
+        waitFor("No songs yet")
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("Built automatically")
+        // The first of these is the playlist. The other is the tab.
+        compose.onAllNodesWithText("Favourites")[0].performClick()
+        waitFor("Lune")
+        compose.onNodeWithText("Tide").assertDoesNotExist()
+    }
+
+    @Test
     fun keepsAStageNoteWithTheSong() {
         runBlocking { app.playlists.create("Gig", listOf(1, 3)) }
         waitFor("Playlists")
         tap("Playlists")
-        waitFor("Gig")
+        waitFor("Built automatically")
+        scrollTo("Gig")
         tap("Gig")
         waitFor("Lune")
         compose.onNodeWithContentDescription("Options for Lune").performClick()
@@ -223,7 +254,6 @@ class LibraryFlowTest {
 
     @Test
     fun setsTheEqualiser() {
-        compose.onNodeWithContentDescription("More options").performClick()
         tap("Settings")
         waitFor("Equaliser")
         compose.onNodeWithText("Equaliser").performScrollTo().performClick()

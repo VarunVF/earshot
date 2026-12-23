@@ -1,23 +1,30 @@
 package io.github.varunvf.player.ui
 
+import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -28,19 +35,28 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.Lyrics
 import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.Track
+import kotlinx.coroutines.delay
 
 /** A song's notes, with ways to add and change them. Tapping one with a time goes there. */
 @Composable
@@ -55,7 +71,8 @@ fun NotesList(
     val notes by remember(track.id) { vm.notesFor(track.id) }.collectAsStateWithLifecycle(null)
     val all = notes ?: return
     LazyColumn(modifier.fillMaxSize()) {
-        item(key = "add") { AddNoteButtons(vm, track, position) }
+        items(all, key = { it.id }) { NoteCard(vm, it, onSeek) }
+        item(key = "add") { AddNote(vm, track, position) }
         if (all.isEmpty()) {
             item(key = "empty") {
                 Text(
@@ -65,39 +82,92 @@ fun NotesList(
                 )
             }
         }
-        items(all, key = { it.id }) { NoteRow(vm, it, onSeek) }
     }
 }
 
+/** Adds a note about the whole song, or about this moment in it if it's playing. */
 @Composable
-fun AddNoteButtons(vm: MainViewModel, track: Track, position: (() -> Long)?) {
+fun AddNote(vm: MainViewModel, track: Track, position: (() -> Long)?) {
     var adding by remember(track.id) { mutableStateOf<Note?>(null) }
-    FlowRow(
-        Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    fun note(at: Long?) = Note(trackId = track.id, positionMs = at, text = "", createdAt = System.currentTimeMillis())
+    val now by produceState(position?.invoke(), position) {
+        while (position != null) {
+            value = position()
+            delay(500)
+        }
+    }
+    Row(
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .fillMaxWidth()
+            .clip(NoteShape)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), NoteShape)
+            .clickable(role = Role.Button) { adding = note(null) },
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        fun note(at: Long?) = Note(trackId = track.id, positionMs = at, text = "", createdAt = System.currentTimeMillis())
-        if (position != null) Button(onClick = { adding = note(position()) }) { Text("Note at this moment") }
-        OutlinedButton(onClick = { adding = note(null) }) { Text("Note about the song") }
+        Icon(
+            EarshotIcons.Plus,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 14.dp).size(20.dp),
+        )
+        Text(
+            "Add a note",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 14.dp),
+        )
+        if (position != null) {
+            TextButton(
+                onClick = { adding = note(position()) },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.secondary),
+            ) { Text("at ${formatPosition(now ?: 0)}") }
+        }
     }
     adding?.let { NoteDialog(it, onSave = vm::saveNote, onDismiss = { adding = null }) }
 }
 
 @Composable
-fun NoteRow(vm: MainViewModel, note: Note, onSeek: (Long) -> Unit) {
+fun NoteCard(vm: MainViewModel, note: Note, onSeek: (Long) -> Unit) {
     var editing by remember { mutableStateOf(false) }
-    ListItem(
-        onClick = { note.positionMs?.let(onSeek) ?: run { editing = true } },
-        overlineContent = { Text(note.positionMs?.let(::formatPosition) ?: "Whole song") },
-        trailingContent = {
-            OverflowMenu(
-                listOf("Edit" to { editing = true }, "Delete" to { vm.deleteNote(note) }),
-                description = "Options for this note",
+    val context = LocalContext.current
+    Row(
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .fillMaxWidth()
+            .clip(NoteShape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .clickable { note.positionMs?.let(onSeek) ?: run { editing = true } }
+            .padding(start = 14.dp),
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                buildAnnotatedString {
+                    note.positionMs?.let {
+                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)) {
+                            append(formatPosition(it))
+                        }
+                        append("  ")
+                    }
+                    append(note.text)
+                },
+                style = MaterialTheme.typography.bodyMedium,
             )
-        },
-    ) { Text(note.text) }
+            val day = DateUtils.formatDateTime(context, note.createdAt, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
+            Text(
+                if (note.positionMs == null) "Whole song · $day" else "Added $day",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        OverflowMenu(
+            listOf("Edit" to { editing = true }, "Delete" to { vm.deleteNote(note) }),
+            description = "Options for this note",
+        )
+    }
     if (editing) NoteDialog(note, onSave = vm::saveNote, onDismiss = { editing = false })
 }
+
+private val NoteShape = RoundedCornerShape(16.dp)
 
 @Composable
 private fun NoteDialog(note: Note, onSave: (Note) -> Unit, onDismiss: () -> Unit) {
