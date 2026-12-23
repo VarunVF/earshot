@@ -99,6 +99,11 @@ class SmoothLoopsTest {
             }
         }
 
+        fun lastHeard(): Int {
+            catchUp()
+            return heard.last()
+        }
+
         override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
             catchUp()
             if (waiting.size > BUFFER_MS * RATE / 1000) return false
@@ -249,16 +254,16 @@ class SmoothLoopsTest {
     @Test
     fun thePositionIsWhereTheSoundIs() {
         load(1000) { it.copy(loopStartMs = 1000, loopEndMs = 2000) }
-        practice.play()
-        repeat(3) { repeats ->
-            until { practice.state.value!!.repeatsDone == repeats + 1 }
-            until { player.isPlaying }
-            shadowOf(Looper.getMainLooper()).idle()
-            val sound = speaker.heard.last() * 1000L / RATE
-            // One may be just before the jump and the other just after it.
-            val off = abs(player.currentPosition - sound) % 1000
-            assertTrue("at ${player.currentPosition}, but playing $sound", minOf(off, 1000 - off) < 100)
+        val sounds = CopyOnWriteArrayList<Pair<Long, Long>>()
+        // On the player's own thread, as the sound moves on while another thread looks at the position.
+        for (at in listOf(1100L, 1500L, 1900L)) {
+            player.createMessage { _, _ -> sounds += at to speaker.lastHeard() * 1000L / RATE }
+                .setLooper(player.playbackLooper).setPosition(at).setDeleteAfterDelivery(false).send()
         }
+        practice.play()
+        until { practice.state.value!!.repeatsDone == 3 }
+        assertTrue("$sounds", sounds.size >= 9)
+        for ((position, sound) in sounds) assertEquals("$sounds", position.toDouble(), sound.toDouble(), 50.0)
     }
 
     @Test
