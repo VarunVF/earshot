@@ -1,6 +1,6 @@
 Makes adding a note clearer.
 
-- While a song plays, the box in Notes and Song info says "Add a note at 0:26", and tapping anywhere on it starts a note at that time
+- For the current song, playing or paused, the box in Notes and Song info says "Add a note at 0:26", and tapping anywhere on it starts a note at that time
 - Before saving, you can switch the note to the whole song instead
 
 Updating keeps your library.
