@@ -3,6 +3,8 @@ package io.github.varunvf.player.playback
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.SessionCommand
@@ -69,6 +71,22 @@ class PlaybackServiceTest {
 
         connection.toggleShuffle()
         waitUntil("shuffling") { app.livePlayer?.shuffleModeEnabled == true }
+    }
+
+    @Test
+    fun showsNewDetailsWithoutStartingTheSongAgain() {
+        connection.playTracks(songs, 2, "All songs")
+        waitUntil("playing Lune") { connection.state.value.title == "Lune" && app.livePlayer?.playWhenReady == true }
+        val moves = mutableListOf<Int>()
+        app.livePlayer!!.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) { moves += reason }
+        })
+        connection.showChanges(songs[2].copy(title = "Moon", artist = null))
+        connection.showChanges(songs[0].copy(title = "Tide 2"))
+        waitUntil("showing Moon") { connection.state.value.title == "Moon" && app.livePlayer?.getMediaItemAt(0)?.mediaMetadata?.title == "Tide 2" }
+        assertEquals(emptyList<Int>(), moves)
+        assertEquals(songs[2].uri, app.livePlayer?.currentMediaItem?.localConfiguration?.uri.toString())
+        assertEquals(true, app.livePlayer?.playWhenReady)
     }
 
     /** As the heart in the notification does. */

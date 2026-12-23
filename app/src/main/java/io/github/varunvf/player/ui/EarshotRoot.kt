@@ -32,7 +32,7 @@ import io.github.varunvf.player.data.GroupKind
 private enum class Screen {
     Library, Playlists, Favourites, Settings, // The main screens. See MainTab.
     NowPlaying, Folders, Review, Album, Artist, Genre, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage,
-    EditTags, Equaliser, Stats, YearReview, Intro,
+    Equaliser, Stats, YearReview, Intro,
 }
 
 /** A screen and what it shows: a playlist's id, or the key of an album, artist or folder. */
@@ -175,14 +175,7 @@ private fun MainFlow(vm: MainViewModel) {
                     onEdit = { open(Route(Screen.EditSmartPlaylist, route.arg)) },
                 )
                 Screen.EditSmartPlaylist -> EditSmartPlaylistScreen(vm, route.arg.toLong(), onBack = back)
-                Screen.SongInfo -> SongInfoScreen(
-                    vm,
-                    route.arg.toLong(),
-                    onBack = back,
-                    onOpenPlayer = openPlayer,
-                    onEditTags = { open(Route(Screen.EditTags, route.arg)) },
-                )
-                Screen.EditTags -> EditTagsScreen(vm, route.arg.toLong(), onBack = back)
+                Screen.SongInfo -> SongInfoScreen(vm, route.arg.toLong(), onBack = back, onOpenPlayer = openPlayer)
                 Screen.Stage -> StageScreen(vm, route.arg.toLong(), onBack = back)
                 Screen.Intro -> IntroScreen(onBack = back)
                 Screen.Equaliser -> EqualiserScreen(vm, onBack = back)

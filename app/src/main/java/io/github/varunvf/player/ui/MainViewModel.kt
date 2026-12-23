@@ -29,10 +29,10 @@ import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.Section
 import io.github.varunvf.player.data.SettingsStore
 import io.github.varunvf.player.data.SmartRules
+import io.github.varunvf.player.data.SongDetails
 import io.github.varunvf.player.data.SongShape
 import io.github.varunvf.player.data.SongSort
 import io.github.varunvf.player.data.SortOrder
-import io.github.varunvf.player.data.Tags
 import io.github.varunvf.player.data.TempoAndKey
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.TrackGroup
@@ -430,12 +430,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { earshot.database.listenDao().clear() }
     }
 
-    suspend fun readTags(track: Track): Result<Tags> = runCatching { earshot.tags.read(track) }
+    /** What the song's file says, or null if the user hasn't changed anything from that. */
+    fun detailsInFile(trackId: Long): Flow<SongDetails?> = earshot.songEditor.inFile(trackId)
 
-    /** Fails with a [SecurityException] if Android wants the user asked first. */
-    suspend fun writeTags(track: Track, tags: Tags): Result<Unit> = runCatching {
-        player.whileFileChanges(track.id) { earshot.tags.write(track, tags) }
-        message = "Saved the tags"
+    fun saveDetails(trackId: Long, details: SongDetails) {
+        viewModelScope.launch { earshot.songEditor.save(trackId, details)?.let(player::showChanges) }
     }
 
     fun deleteSmartPlaylist(id: Long) {
