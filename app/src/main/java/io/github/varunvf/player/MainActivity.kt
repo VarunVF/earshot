@@ -10,7 +10,11 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.varunvf.player.ui.EarshotRoot
+import io.github.varunvf.player.ui.MainViewModel
 import io.github.varunvf.player.ui.theme.EarshotTheme
 
 class MainActivity : ComponentActivity() {
@@ -37,8 +41,10 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) playFromSearch(intent)
         volumeControlStream = AudioManager.STREAM_MUSIC
         setContent {
-            EarshotTheme {
-                EarshotRoot()
+            val vm: MainViewModel = viewModel()
+            val wallpaperColours by vm.wallpaperColours.collectAsStateWithLifecycle()
+            EarshotTheme(wallpaperColours) {
+                EarshotRoot(vm)
             }
         }
     }

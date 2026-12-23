@@ -45,7 +45,7 @@ private const val DAY_MS = 24 * 60 * 60 * 1000L
 private const val TOP = 10
 
 @Composable
-fun StatsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlayer: () -> Unit) {
+fun StatsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlayer: () -> Unit, onOpenYear: () -> Unit) {
     var period by rememberSaveable { mutableStateOf(Period.Month) }
     var clearing by rememberSaveable { mutableStateOf(false) }
     val since = remember(period) { period.days?.let { System.currentTimeMillis() - it * DAY_MS } ?: 0L }
@@ -65,6 +65,13 @@ fun StatsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlayer: () -> Unit)
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item(key = "period") {
                 ChipRow(Period.entries, period, Period::label, { period = it })
+            }
+            item(key = "year") {
+                ListItem(
+                    onClick = onOpenYear,
+                    supportingContent = { Text("Your top songs, busiest day and more") },
+                    leadingContent = { IconTile(EarshotIcons.Star) },
+                ) { Text("Your year in music", style = MaterialTheme.typography.titleMedium) }
             }
             val stats = loaded ?: return@LazyColumn
             if (stats.songs.isEmpty()) {

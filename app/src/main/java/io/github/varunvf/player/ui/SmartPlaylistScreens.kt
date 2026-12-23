@@ -67,10 +67,15 @@ fun SmartPlaylistScreen(
     val player by vm.player.state.collectAsStateWithLifecycle()
     val playlist = playlists?.firstOrNull { it.id == playlistId }
     val tracks = playlist?.tracks.orEmpty()
+    val selection = rememberSelection()
     var deleting by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
+            if (selection.isOn) {
+                SelectionBar(vm, selection, tracks)
+                return@Scaffold
+            }
             TopAppBar(
                 title = { Text(playlist?.name.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { BackButton(onBack) },
@@ -115,6 +120,7 @@ fun SmartPlaylistScreen(
                     onClick = { vm.player.playTracks(tracks, index, playlist.name) },
                     onFavourite = { vm.toggleFavourite(track) },
                     menu = songMenu(vm, track),
+                    selection = selection,
                 )
             }
         }

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.EarshotApp
+import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.SongSort
 import io.github.varunvf.player.data.SortOrder
 import io.github.varunvf.player.data.track
@@ -272,5 +274,76 @@ class LibraryFlowTest {
         tap("More bass")
         waitFor("+6 dB")
         assertEquals(true, runBlocking { app.settings.equaliser.first { it.on } }.on)
+    }
+
+    @Test
+    fun ticksSeveralSongsAtOnce() {
+        waitFor("Tide")
+        compose.onNodeWithText("Tide").performTouchInput { longClick() }
+        waitFor("1 selected")
+        tap("Lune")
+        waitFor("2 selected")
+        compose.onNodeWithContentDescription("Options for selected songs").performClick()
+        tap("Add to favourites")
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Remove from favourites").fetchSemanticsNodes().size == 2 }
+        val favourites = runBlocking { app.library.allTracks.first() }.filter { it.favourite }
+        assertEquals(setOf("Tide", "Lune"), favourites.map { it.title }.toSet())
+        compose.onNodeWithText("2 selected").assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp")
+    fun removesSeveralSongsFromAPlaylist() {
+        runBlocking { app.playlists.create("Gig", listOf(1, 3, 2)) }
+        tap("Playlists")
+        waitFor("Gig")
+        tap("Gig")
+        waitFor("Lune")
+        compose.onNodeWithText("Lune").performTouchInput { longClick() }
+        compose.onNodeWithText("Harbour").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Options for selected songs").performClick()
+        compose.onNodeWithText("Remove from playlist").performScrollTo().performClick()
+        waitForSavedOrder("Tide")
+    }
+
+    @Test
+    fun browsesGenres() {
+        runBlocking { app.database.trackDao().setGenre(1, "Rock; Blues") }
+        waitFor("Genres")
+        compose.onNodeWithText("Genres").performScrollTo().performClick()
+        waitFor("Blues")
+        tap("Rock")
+        waitFor("Tide")
+        compose.onNodeWithText("Lune").assertDoesNotExist()
+    }
+
+    @Test
+    fun findsASongByItsNote() {
+        runBlocking { app.database.noteDao().save(Note(trackId = 3, positionMs = 65_000, text = "Capo on the second fret", createdAt = 1)) }
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("second")
+        waitFor("1:05 Capo on the second fret")
+        compose.onNodeWithText("Lune").assertExists()
+        compose.onNodeWithText("Tide").assertDoesNotExist()
+    }
+
+    @Test
+    fun shortensALongNoteToTheMatch() {
+        val note = Note(trackId = 1, positionMs = null, text = "The verse is easy but take care over the bridge", createdAt = 1)
+        assertEquals("…easy but take care over the bridge", listOf(note).snippet("bridge"))
+        assertEquals(null, listOf(note).snippet("chorus"))
+    }
+
+    @Test
+    fun looksBackOnTheYear() {
+        val now = System.currentTimeMillis()
+        runBlocking { app.database.listenDao().save(3, startedAt = now, heardMs = 7_200_000, counted = true) }
+        tap("Settings")
+        waitFor("Listening stats")
+        tap("Listening stats")
+        waitFor("Your year in music")
+        tap("Your year in music")
+        waitFor(hasText("1 song by 1 artist, on 1 day"))
+        compose.onNodeWithText("Top songs").performScrollTo().assertIsDisplayed()
     }
 }

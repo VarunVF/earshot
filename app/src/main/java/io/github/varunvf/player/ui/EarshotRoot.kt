@@ -31,8 +31,8 @@ import io.github.varunvf.player.data.GroupKind
 
 private enum class Screen {
     Library, Playlists, Favourites, Settings, // The main screens. See MainTab.
-    NowPlaying, Folders, Review, Album, Artist, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage,
-    EditTags, Equaliser, Stats,
+    NowPlaying, Folders, Review, Album, Artist, Genre, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage,
+    EditTags, Equaliser, Stats, YearReview,
 }
 
 /** A screen and what it shows: a playlist's id, or the key of an album, artist or folder. */
@@ -120,6 +120,7 @@ private fun MainFlow(vm: MainViewModel) {
                         val screen = when (kind) {
                             GroupKind.Albums -> Screen.Album
                             GroupKind.Artists -> Screen.Artist
+                            GroupKind.Genres -> Screen.Genre
                             GroupKind.Folders -> Screen.Folder
                         }
                         open(Route(screen, key))
@@ -153,6 +154,7 @@ private fun MainFlow(vm: MainViewModel) {
                 )
                 Screen.Album -> GroupScreen(vm, GroupKind.Albums, route.arg, onBack = back, onOpenPlayer = openPlayer)
                 Screen.Artist -> GroupScreen(vm, GroupKind.Artists, route.arg, onBack = back, onOpenPlayer = openPlayer)
+                Screen.Genre -> GroupScreen(vm, GroupKind.Genres, route.arg, onBack = back, onOpenPlayer = openPlayer)
                 Screen.Folder -> GroupScreen(vm, GroupKind.Folders, route.arg, onBack = back, onOpenPlayer = openPlayer)
                 Screen.Playlist -> PlaylistScreen(
                     vm,
@@ -181,7 +183,13 @@ private fun MainFlow(vm: MainViewModel) {
                 Screen.EditTags -> EditTagsScreen(vm, route.arg.toLong(), onBack = back)
                 Screen.Stage -> StageScreen(vm, route.arg.toLong(), onBack = back)
                 Screen.Equaliser -> EqualiserScreen(vm, onBack = back)
-                Screen.Stats -> StatsScreen(vm, onBack = back, onOpenPlayer = openPlayer)
+                Screen.Stats -> StatsScreen(
+                    vm,
+                    onBack = back,
+                    onOpenPlayer = openPlayer,
+                    onOpenYear = { open(Route(Screen.YearReview)) },
+                )
+                Screen.YearReview -> YearReviewScreen(vm, onBack = back, onOpenPlayer = openPlayer)
             }
         }
     }

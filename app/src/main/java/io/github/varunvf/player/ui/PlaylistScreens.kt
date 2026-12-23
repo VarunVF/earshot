@@ -60,6 +60,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.PlaylistTrack
 import io.github.varunvf.player.data.ReadyMade
+import io.github.varunvf.player.data.Track
 
 /** Playlists that fill themselves, then the user's own. */
 @Composable
@@ -194,6 +195,7 @@ fun PlaylistScreen(
     val name = playlists?.firstOrNull { it.id == playlistId }?.name.orEmpty()
     var renaming by rememberSaveable { mutableStateOf(false) }
     var notingEntry by rememberSaveable { mutableStateOf<Long?>(null) }
+    val selection = rememberSelection()
     var deleting by rememberSaveable { mutableStateOf(false) }
 
     // A local copy, so songs move under the finger before the new order is saved.
@@ -237,6 +239,14 @@ fun PlaylistScreen(
 
     Scaffold(
         topBar = {
+            if (selection.isOn) {
+                val remove = { picked: List<Track> ->
+                    val ids = picked.map { it.id }
+                    vm.removeFromPlaylist(*shown.orEmpty().filter { it.track.id in ids }.map { it.entryId }.toLongArray())
+                }
+                SelectionBar(vm, selection, tracks, extra = listOf("Remove from playlist" to remove))
+                return@Scaffold
+            }
             TopAppBar(
                 title = { Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { BackButton(onBack) },
@@ -280,6 +290,7 @@ fun PlaylistScreen(
                     track = entry.track,
                     isCurrent = player.mediaId == entry.track.id.toString(),
                     note = entry.stageNote,
+                    selection = selection,
                     onClick = { vm.player.playTracks(tracks, index, name) },
                     onFavourite = { vm.toggleFavourite(entry.track) },
                     menu = songMenu(
