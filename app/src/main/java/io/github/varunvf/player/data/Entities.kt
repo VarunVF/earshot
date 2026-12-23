@@ -41,7 +41,11 @@ data class Track(
     val year: Int? = null,
     /** As the file has it. A song in several genres has them separated by semicolons. */
     val genre: String? = null,
+    /** When the user took the song out of the library. Null while it's in it. Everything about the song is kept. */
+    val removedAt: Long? = null,
 ) {
+    val isRemoved: Boolean get() = removedAt != null
+
     /** The song is remembered, but its file isn't on the phone as far as Earshot knows. */
     val isMissing: Boolean get() = uri.startsWith(MISSING_PREFIX)
 }

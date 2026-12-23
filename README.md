@@ -25,6 +25,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 - **Select several songs** with a long press, to queue them or add them to a playlist together.
 - **Hidden folders.** Add a folder that Android's own music list leaves out.
 - **Finds new music** and offers it to you. Songs you move to another folder keep their playlists, favourites and play counts.
+- **Remove songs without deleting them.** The file stays on your phone, and you can bring a song back with its notes and playlist places.
 - **Playlists** you reorder by dragging, with M3U import and export.
 - **Smart playlists** that fill themselves. Most played, Recently added, Not heard in a while and Has notes come ready-made, and you can set rules for your own.
 - **Tag editing** for MP3, M4A, FLAC and Ogg Vorbis.

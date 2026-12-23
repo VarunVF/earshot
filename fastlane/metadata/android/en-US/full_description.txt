@@ -2,6 +2,7 @@ Earshot plays the music files on your phone. It has no internet permission, so A
 
 <b>Your library, as you want it</b>
 - Asks before adding anything, and lets you pick which folders count as music
+- Remove songs from Earshot without deleting the files, and bring them back later with their notes
 - Songs, albums, artists, folders and playlists, with sorting and search
 - Playlists that fill themselves from rules you set
 - M3U import and export, and backup to a single file

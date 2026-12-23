@@ -80,7 +80,8 @@ fun SelectionBar(
                     "Play in a new queue" to on { vm.player.playTracks(it, 0, songCount(it.size), asNew = true) },
                     if (picked.all { it.favourite }) "Remove from favourites" to on { vm.setFavourites(it, false) }
                     else "Add to favourites" to on { vm.setFavourites(it, true) },
-                ) + extra.map { (label, action) -> label to on(action) },
+                ) + extra.map { (label, action) -> label to on(action) } +
+                    ("Remove from library" to on(vm::removeFromLibrary)),
                 description = "Options for selected songs",
             )
         },

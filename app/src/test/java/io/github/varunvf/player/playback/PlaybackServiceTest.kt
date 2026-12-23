@@ -71,6 +71,17 @@ class PlaybackServiceTest {
         waitUntil("shuffling") { app.livePlayer?.shuffleModeEnabled == true }
     }
 
+    @Test
+    fun takesEveryCopyOfARemovedSongOutOfThePlayer() {
+        connection.playTracks(listOf(songs[0], songs[1], songs[0], songs[0], songs[2]), 4, "All songs")
+        waitUntil("playing Lune") { connection.state.value.title == "Lune" }
+        connection.removeSongs(setOf(1L))
+        waitUntil("only the others left") { connection.queue.value == listOf(2L, 3L) && connection.state.value.title == "Lune" }
+
+        connection.removeSongs(setOf(2L, 3L))
+        waitUntil("nothing left") { connection.queue.value.isEmpty() && connection.state.value.mediaId == null }
+    }
+
     /** As the heart in the notification does. */
     @Test
     fun lovesTheSongThatIsPlaying() {

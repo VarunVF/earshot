@@ -31,19 +31,34 @@ data class TrackDetails(
 
 @Dao
 interface TrackDao {
-    @Query("SELECT * FROM tracks ORDER BY title COLLATE NOCASE")
+    /** The songs in the library, without ones the user removed. */
+    @Query("SELECT * FROM tracks WHERE removedAt IS NULL ORDER BY title COLLATE NOCASE")
     fun observeAll(): Flow<List<Track>>
 
+    /** Like [observeAll], once. */
+    @Query("SELECT * FROM tracks WHERE removedAt IS NULL")
+    suspend fun getLibrary(): List<Track>
+
+    /** Songs the user took out of the library, the latest first. */
+    @Query("SELECT * FROM tracks WHERE removedAt IS NOT NULL ORDER BY removedAt DESC, title COLLATE NOCASE")
+    fun observeRemoved(): Flow<List<Track>>
+
+    /** Null for [at] puts the songs back. */
+    @Query("UPDATE tracks SET removedAt = :at WHERE id IN (:ids)")
+    suspend fun setRemoved(ids: List<Long>, at: Long?)
+
+    /** Every song Earshot knows, including removed ones. */
     @Query("SELECT * FROM tracks")
     suspend fun getAll(): List<Track>
 
+    /** Includes removed songs, so that their files aren't taken for new ones. */
     @Query("SELECT * FROM tracks WHERE source = 'mediastore'")
     suspend fun getScanned(): List<Track>
 
     @Query("SELECT * FROM tracks WHERE id = :id")
     suspend fun get(id: Long): Track?
 
-    @Query("SELECT COUNT(*) FROM tracks WHERE source = 'mediastore'")
+    @Query("SELECT COUNT(*) FROM tracks WHERE source = 'mediastore' AND removedAt IS NULL")
     suspend fun countScanned(): Int
 
     /** Ignores tracks already in the library, so favourites and play counts are kept. */
@@ -144,10 +159,11 @@ interface PlaylistDao {
     @Query(
         """
         SELECT p.id, p.name, COUNT(t.id) AS songCount, COALESCE(SUM(t.durationMs), 0) AS durationMs,
-            (SELECT trackId FROM playlist_entries WHERE playlistId = p.id ORDER BY position, id LIMIT 1) AS firstTrackId
+            (SELECT f.trackId FROM playlist_entries f JOIN tracks ft ON ft.id = f.trackId
+                WHERE f.playlistId = p.id AND ft.removedAt IS NULL ORDER BY f.position, f.id LIMIT 1) AS firstTrackId
         FROM playlists p
         LEFT JOIN playlist_entries e ON e.playlistId = p.id
-        LEFT JOIN tracks t ON t.id = e.trackId
+        LEFT JOIN tracks t ON t.id = e.trackId AND t.removedAt IS NULL
         GROUP BY p.id
         ORDER BY p.name COLLATE NOCASE
         """,
@@ -159,7 +175,7 @@ interface PlaylistDao {
         SELECT e.id AS entryId, e.startMs AS stageStartMs, e.trimDb AS stageTrimDb,
             e.playsOn AS stagePlaysOn, t.*
         FROM playlist_entries e JOIN tracks t ON t.id = e.trackId
-        WHERE e.playlistId = :playlistId
+        WHERE e.playlistId = :playlistId AND t.removedAt IS NULL
         ORDER BY e.position, e.id
         """,
     )
@@ -357,7 +373,7 @@ interface QueueDao {
     @Query("DELETE FROM queue_entries WHERE queueId = :id")
     suspend fun clear(id: Long)
 
-    @Query("SELECT id FROM tracks")
+    @Query("SELECT id FROM tracks WHERE removedAt IS NULL")
     suspend fun trackIds(): List<Long>
 
     @Insert
@@ -370,6 +386,28 @@ interface QueueDao {
         val known = trackIds().toHashSet()
         clear(id)
         insertEntries(trackIds.filter { it in known }.mapIndexed { i, track -> QueueEntry(queueId = id, trackId = track, position = i) })
+    }
+
+    @Query("SELECT * FROM queues ORDER BY lastUsedAt DESC, id DESC")
+    suspend fun getAll(): List<SavedQueue>
+
+    @Query("SELECT trackId FROM queue_entries WHERE queueId = :id ORDER BY position")
+    suspend fun songIds(id: Long): List<Long>
+
+    /** Takes songs out of every queue, and keeps each queue at the song it had got to. */
+    @Transaction
+    suspend fun takeOut(trackIds: Set<Long>) {
+        getAll().forEachIndexed { i, queue ->
+            val songs = songIds(queue.id)
+            val left = songs.filter { it !in trackIds }
+            if (left.size == songs.size) return@forEachIndexed
+            // The one used last is the player's own, which has to stay.
+            if (left.isEmpty() && i > 0) return@forEachIndexed delete(queue.id)
+            replaceTracks(queue.id, left)
+            val index = songs.take(queue.currentIndex).count { it !in trackIds }
+            val position = if (songs.getOrNull(queue.currentIndex) in trackIds) 0 else queue.positionMs
+            savePlace(queue.id, index, position, queue.shuffle, queue.repeatMode)
+        }
     }
 
     @Query("SELECT positionMs FROM resume_points WHERE trackId = :trackId")
@@ -409,7 +447,7 @@ interface ListenDao {
         """
         SELECT t.*, SUM(l.heardMs) AS heardMs, SUM(l.counted) AS plays
         FROM listens l JOIN tracks t ON t.id = l.trackId
-        WHERE l.startedAt >= :since
+        WHERE l.startedAt >= :since AND t.removedAt IS NULL
         GROUP BY t.id ORDER BY heardMs DESC
         """,
     )
@@ -419,7 +457,7 @@ interface ListenDao {
         """
         SELECT t.*, l.startedAt, l.heardMs, l.counted
         FROM listens l JOIN tracks t ON t.id = l.trackId
-        WHERE l.startedAt >= :from AND l.startedAt < :until ORDER BY l.startedAt
+        WHERE l.startedAt >= :from AND l.startedAt < :until AND t.removedAt IS NULL ORDER BY l.startedAt
         """,
     )
     fun observeBetween(from: Long, until: Long): Flow<List<HeardOnce>>
