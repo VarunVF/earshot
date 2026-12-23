@@ -15,10 +15,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,13 +32,17 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,7 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.Section
+import io.github.varunvf.player.data.TempoAndKey
 import io.github.varunvf.player.data.Track
+import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.playback.PracticeState
 import io.github.varunvf.player.playback.TapTempo
 import java.util.Locale
@@ -68,32 +79,80 @@ fun PracticePane(vm: MainViewModel, track: Track, position: () -> Long) {
 private fun PracticeTools(vm: MainViewModel, track: Track, state: PracticeState, position: () -> Long) {
     val practice = state.practice
     val change = vm.practice::change
-    Column(Modifier.padding(horizontal = 16.dp)) {
+    val sections by remember(track.id) { vm.sectionsFor(track.id) }.collectAsStateWithLifecycle(emptyList())
+    val tags by produceState(TempoAndKey(), track.uri, track.sizeBytes) { value = vm.tempoAndKey(track) }
+    val waveform by produceState<ByteArray?>(null, track.uri, track.sizeBytes) { value = vm.waveform(track) }
+    val parts = practice.playing(track.durationMs)
+
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Waveform(
+            levels = waveform,
+            durationMs = track.durationMs,
+            position = position,
+            parts = parts,
+            sections = sections,
+            onSeek = vm.player::seekTo,
+            onMoveStart = { at -> change { it.copy(loopStartMs = at) } },
+            onMoveEnd = { at -> change { it.copy(loopEndMs = at) } },
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+            Text(loopLabel(practice, sections), color = quiet, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+            Text(repeatLabel(state), color = quiet, style = MaterialTheme.typography.bodySmall)
+        }
+        FilledTonalButton(onClick = vm.practice::again) {
+            Icon(Icons.Filled.Replay, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+            Text("Again")
+        }
+        LoopTools(vm, track, practice, sections, position)
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
         Stepper("Speed", "${practice.speed}%", onLess = { change { it.copy(speed = it.speed - 5) } }) {
             change { it.copy(speed = it.speed + 5) }
         }
-        Stepper("Key", keyLabel(practice.semitones), onLess = { change { it.copy(semitones = it.semitones - 1) } }) {
-            change { it.copy(semitones = it.semitones + 1) }
-        }
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        LoopTools(vm, track, practice, position)
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
         SpeedTrainer(state, change)
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        CountInTools(practice, change)
+        KeyTools(vm, practice, tags, change)
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        BeforeEachRepeat(practice, tags, change)
     }
 }
 
-/** Marks where the loop starts and ends, and keeps named ones. */
+/** The parts that repeat, or none when it's the whole song. */
+private fun Practice.playing(durationMs: Long): List<LongRange> = when {
+    partList.isNotEmpty() -> partList
+    loopStartMs == null && loopEndMs == null -> emptyList()
+    else -> listOf((loopStartMs ?: 0)..(loopEndMs ?: durationMs))
+}
+
+private val Section.range get() = startMs..endMs
+
+private fun loopLabel(practice: Practice, sections: List<Section>): String {
+    val parts = practice.playing(Long.MAX_VALUE)
+    if (parts.isEmpty()) return "Repeating the whole song"
+    val names = parts.map { part -> sections.firstOrNull { it.range == part }?.name }
+    val what = if (names.any { it == null }) "" else names.joinToString(" + ") + " · "
+    val end = practice.loopEndMs?.let(::formatPosition) ?: "the end"
+    return "Looping $what${formatPosition(practice.loopStartMs ?: 0)} – $end"
+}
+
+private fun repeatLabel(state: PracticeState): String {
+    val practice = state.practice
+    val climbing = practice.trainer && state.speed < practice.trainerTarget
+    return if (climbing) "Repeat ${state.repeatsDone % practice.trainerRepeats + 1} of ${practice.trainerRepeats}" else "Repeat ${state.repeatsDone + 1}"
+}
+
+/** Marks where the loop starts and ends, and keeps named parts of the song. */
 @Composable
-private fun LoopTools(vm: MainViewModel, track: Track, practice: Practice, position: () -> Long) {
-    val sections by remember(track.id) { vm.sectionsFor(track.id) }.collectAsStateWithLifecycle(emptyList())
+private fun LoopTools(vm: MainViewModel, track: Track, practice: Practice, sections: List<Section>, position: () -> Long) {
     var naming by remember { mutableStateOf<Section?>(null) }
+    // The section picked last, so that moving the loop's edges can move it too.
+    var picked by remember { mutableStateOf<Long?>(null) }
+    var marking by remember { mutableStateOf<Long?>(null) }
     val change = vm.practice::change
     val start = practice.loopStartMs
     val end = practice.loopEndMs
+    val playing = practice.playing(track.durationMs)
 
-    Text("Loop", style = MaterialTheme.typography.titleSmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick = {
             val at = position()
@@ -105,7 +164,7 @@ private fun LoopTools(vm: MainViewModel, track: Track, practice: Practice, posit
             change { it.copy(loopEndMs = at) }
         }) { Text("End here (B)") }
         if (start != null || end != null) {
-            TextButton(onClick = { change { it.copy(loopStartMs = null, loopEndMs = null) } }) { Text("Clear") }
+            TextButton(onClick = { change { it.withParts(emptyList()) } }) { Text("Clear") }
         }
     }
     if (start != null) {
@@ -118,27 +177,61 @@ private fun LoopTools(vm: MainViewModel, track: Track, practice: Practice, posit
             change { it.copy(loopEndMs = end + NUDGE_MS) }
         }
     }
-    if (end != null) {
-        TextButton(onClick = { naming = Section(0, track.id, "", start ?: 0, end) }) { Text("Save as a section") }
+    if (end != null && practice.parts == null && sections.none { it.range == (start ?: 0)..end }) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { naming = Section(0, track.id, "", start ?: 0, end) }) { Text("Save as a section") }
+            sections.firstOrNull { it.id == picked }?.let { section ->
+                TextButton(onClick = { vm.saveSection(section.copy(startMs = start ?: 0, endMs = end)) }) { Text("Move ${section.name} here") }
+            }
+        }
     }
-    if (sections.isNotEmpty()) Text("Sections", style = MaterialTheme.typography.titleSmall)
+
+    Text("Sections", style = MaterialTheme.typography.titleSmall)
+    val from = marking
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        /** Saves what has played since the last tap, if it's long enough to be a section. */
+        fun finish(at: Long) {
+            if (from == null || at < from + PracticeController.SHORTEST_LOOP_MS) return
+            vm.saveSection(Section(0, track.id, newSectionName(sections), from, at))
+        }
+        if (from == null) {
+            OutlinedButton(onClick = { marking = position() }) { Text("Mark sections as it plays") }
+        } else {
+            Button(onClick = { position().let { finish(it); marking = it } }) { Text("Next section") }
+            OutlinedButton(onClick = { finish(position()); marking = null }) { Text("Finish") }
+        }
+    }
+    Text(
+        when {
+            from != null -> "Marking from ${formatPosition(from)}. Tap where the next section starts"
+            sections.size > 1 -> "Tap a section to loop it. Tick several to play them in a row"
+            else -> "Name the verse or the solo to come back to it"
+        },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
+    )
     for (section in sections) {
-        val current = section.startMs == (start ?: 0L) && section.endMs == end
+        val on = section.range in playing
         ListItem(
             onClick = {
-                change { it.copy(loopStartMs = section.startMs, loopEndMs = section.endMs) }
+                picked = section.id
+                change { it.withParts(listOf(section.range)) }
                 vm.practice.goToLoopStart()
             },
             supportingContent = { Text("${formatPosition(section.startMs)} to ${formatPosition(section.endMs)}") },
+            leadingContent = {
+                Checkbox(
+                    checked = on,
+                    onCheckedChange = { add ->
+                        val others = sections.map { it.range }.filter { it in playing && it != section.range }
+                        change { it.withParts(if (add) others + listOf(section.range) else others) }
+                    },
+                    modifier = Modifier.semantics { contentDescription = "Loop ${section.name}" },
+                )
+            },
             trailingContent = {
                 OverflowMenu(
-                    buildList {
-                        add("Rename" to { naming = section })
-                        if (end != null && !current) {
-                            add("Move to the current loop" to { vm.saveSection(section.copy(startMs = start ?: 0, endMs = end)) })
-                        }
-                        add("Delete" to { vm.deleteSection(section) })
-                    },
+                    listOf("Rename" to { naming = section }, "Delete" to { vm.deleteSection(section) }),
                     description = "Options for ${section.name}",
                 )
             },
@@ -147,12 +240,15 @@ private fun LoopTools(vm: MainViewModel, track: Track, practice: Practice, posit
                 section.name,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                color = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                color = if (on) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurface,
             )
         }
     }
     naming?.let { SectionNameDialog(it, onSave = vm::saveSection, onDismiss = { naming = null }) }
 }
+
+private fun newSectionName(sections: List<Section>): String =
+    generateSequence(sections.size + 1) { it + 1 }.map { "Section $it" }.first { name -> sections.none { it.name == name } }
 
 @Composable
 private fun SpeedTrainer(state: PracticeState, change: ((Practice) -> Practice) -> Unit) {
@@ -164,10 +260,19 @@ private fun SpeedTrainer(state: PracticeState, change: ((Practice) -> Practice) 
         Text("Speeds up a little as the loop repeats", color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
+    val climb = practice.trainerTarget - practice.speed
+    if (climb > 0) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("${practice.speed}%", style = MaterialTheme.typography.bodySmall)
+            LinearProgressIndicator(progress = { (state.speed - practice.speed).toFloat() / climb }, modifier = Modifier.weight(1f))
+            Text("${practice.trainerTarget}%", style = MaterialTheme.typography.bodySmall)
+        }
+    }
     Text(
-        if (practice.trainerTarget <= practice.speed) "Set a target above ${practice.speed}% to speed up"
-        else "Now at ${state.speed}%, after ${times(state.repeatsDone)}",
+        if (climb <= 0) "Set a target above ${practice.speed}% to speed up"
+        else "Now ${state.speed}%. Tap Again if a repeat went wrong, and it won't count",
         color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodySmall,
     )
     Stepper("Up to", "${practice.trainerTarget}%", onLess = { change { it.copy(trainerTarget = it.trainerTarget - 5) } }) {
         change { it.copy(trainerTarget = it.trainerTarget + 5) }
@@ -183,27 +288,60 @@ private fun SpeedTrainer(state: PracticeState, change: ((Practice) -> Practice) 
 }
 
 @Composable
-private fun CountInTools(practice: Practice, change: ((Practice) -> Practice) -> Unit) {
-    ToggleRow("Count-in", practice.countInBeats > 0) { on -> change { it.copy(countInBeats = if (on) 4 else 0) } }
-    if (practice.countInBeats == 0) {
-        Text("Clicks before each repeat", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        return
+private fun KeyTools(vm: MainViewModel, practice: Practice, tags: TempoAndKey, change: ((Practice) -> Practice) -> Unit) {
+    Stepper("Key", keyLabel(practice.semitones), onLess = { change { it.copy(semitones = it.semitones - 1) } }) {
+        change { it.copy(semitones = it.semitones + 1) }
     }
+    tags.key?.let { key ->
+        Text(
+            if (practice.semitones == 0) "The song is in $key" else "${semitones(practice.semitones)}, sounds in ${key.shifted(practice.semitones)}",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+    Stepper("Fine tuning", centsLabel(practice.cents), onLess = { change { it.copy(cents = it.cents - CENTS_STEP) } }) {
+        change { it.copy(cents = it.cents + CENTS_STEP) }
+    }
+
+    val playing by vm.referenceTone.playing.collectAsStateWithLifecycle()
+    val hz by vm.tuningHz.collectAsStateWithLifecycle()
+    DisposableEffect(Unit) { onDispose { vm.referenceTone.stop() } }
+    Stepper("Tuning note", "A = $hz Hz", onLess = { vm.setTuningHz(hz - 1) }) { vm.setTuningHz(hz + 1) }
+    OutlinedButton(onClick = { if (playing) vm.referenceTone.stop() else vm.referenceTone.start(hz) }) {
+        Text(if (playing) "Stop the note" else "Play the note")
+    }
+}
+
+@Composable
+private fun BeforeEachRepeat(practice: Practice, tags: TempoAndKey, change: ((Practice) -> Practice) -> Unit) {
+    Text("Before each repeat", style = MaterialTheme.typography.titleSmall)
+    Stepper(
+        "Gap",
+        if (practice.gapMs == 0) "None" else "${practice.gapMs / 1000} s",
+        onLess = { change { it.copy(gapMs = it.gapMs - 1000) } },
+    ) { change { it.copy(gapMs = it.gapMs + 1000) } }
+    ToggleRow("Count-in", practice.countInBeats > 0) { on -> change { it.copy(countInBeats = if (on) 4 else 0) } }
+    if (practice.countInBeats == 0) return
     val taps = remember { TapTempo() }
     Stepper(
-        "Beats",
+        "Clicks",
         "${practice.countInBeats}",
         onLess = { change { it.copy(countInBeats = (it.countInBeats - 1).coerceAtLeast(1)) } },
     ) { change { it.copy(countInBeats = (it.countInBeats + 1).coerceAtMost(16)) } }
     Stepper("Song's tempo", "${practice.bpm} bpm", onLess = { change { it.copy(bpm = it.bpm - 1) } }) {
         change { it.copy(bpm = it.bpm + 1) }
     }
-    OutlinedButton(onClick = {
-        taps.tap(SystemClock.elapsedRealtime())?.let { tapped ->
-            // Tapping along to slowed-down music gives the slower tempo.
-            change { it.copy(bpm = tapped * 100 / it.speed) }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = {
+            taps.tap(SystemClock.elapsedRealtime())?.let { tapped ->
+                // Tapping along to slowed-down music gives the slower tempo.
+                change { it.copy(bpm = tapped * 100 / it.speed) }
+            }
+        }) { Text("Tap the beat") }
+        tags.bpm?.takeIf { it != practice.bpm }?.let { bpm ->
+            TextButton(onClick = { change { it.copy(bpm = bpm) } }) { Text("Use $bpm from the file") }
         }
-    }) { Text("Tap the beat") }
+    }
 }
 
 @Composable
@@ -253,6 +391,7 @@ private fun SectionNameDialog(section: Section, onSave: (Section) -> Unit, onDis
 }
 
 private const val NUDGE_MS = 100L
+private const val CENTS_STEP = 2
 
 private fun times(n: Int) = if (n == 1) "1 repeat" else "$n repeats"
 
@@ -261,6 +400,10 @@ private fun keyLabel(semitones: Int): String = when {
     semitones > 0 -> "+$semitones"
     else -> "−${-semitones}"
 }
+
+private fun semitones(n: Int) = "${keyLabel(n)} ${if (n == 1 || n == -1) "semitone" else "semitones"}"
+
+private fun centsLabel(cents: Int) = if (cents == 0) "None" else "${keyLabel(cents)} cents"
 
 private fun formatTenths(ms: Long): String =
     String.format(Locale.ROOT, "%d:%02d.%d", ms / 60_000, ms / 1000 % 60, ms / 100 % 10)

@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
@@ -206,7 +207,7 @@ class LibraryFlowTest {
     }
 
     @Test
-    fun keepsAStageNoteWithTheSong() {
+    fun keepsStageOptionsWithTheSong() {
         runBlocking { app.playlists.create("Gig", listOf(1, 3)) }
         waitFor("Playlists")
         tap("Playlists")
@@ -214,11 +215,21 @@ class LibraryFlowTest {
         tap("Gig")
         waitFor("Lune")
         compose.onNodeWithContentDescription("Options for Lune").performClick()
-        tap("Stage note")
+        tap("On stage")
         waitFor("Save")
-        compose.onNode(hasSetTextAction()).performTextInput("Capo 2")
+        compose.onNode(hasSetTextAction() and hasText("Note")).performTextInput("Capo 2")
+        val start = compose.onNode(hasSetTextAction() and hasText("Start at"))
+        start.performTextReplacement("soon")
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        start.performTextReplacement("0:12")
+        compose.onNodeWithContentDescription("Quieter").performScrollTo().performClick().performClick()
+        compose.onNodeWithText("Go straight on").performScrollTo().performClick()
         tap("Save")
         waitFor("Capo 2")
+        val lune = runBlocking {
+            app.playlists.tracksIn(app.playlists.all.first().single().id).first { songs -> songs.any { it.stageStartMs > 0 } }
+        }.last()
+        assertEquals(listOf<Any?>(12_000L, -2, true), listOf(lune.stageStartMs, lune.stageTrimDb, lune.stagePlaysOn))
     }
 
     @Test

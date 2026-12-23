@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -20,14 +21,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -41,6 +47,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -64,6 +71,8 @@ import io.github.varunvf.player.data.formatDuration
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.playback.PlayerUiState
+import io.github.varunvf.player.playback.StageOptions
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -103,17 +112,20 @@ fun StageScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit) {
     fun scroll(pages: Float) {
         scope.launch { lyrics.animateScrollBy(lyrics.layoutInfo.viewportSize.height * pages) }
     }
-    PedalKeys(vm) { action ->
+    fun act(action: PedalAction) {
         when (action) {
             PedalAction.PlayPause -> vm.player.togglePlay()
             PedalAction.Next -> vm.player.next()
             PedalAction.Previous -> vm.player.previousSong()
-            PedalAction.Restart -> vm.player.seekTo(0)
+            PedalAction.Restart -> vm.player.seekTo(songs?.getOrNull(state.index)?.stageStartMs ?: 0)
             PedalAction.ScrollDown -> scroll(0.75f)
             PedalAction.ScrollUp -> scroll(-0.75f)
             PedalAction.Nothing -> Unit
         }
     }
+    PedalKeys(vm, ::act)
+    val onHeadset by rememberUpdatedState(::act)
+    LaunchedEffect(Unit) { vm.stageActions.collect { onHeadset(it) } }
 
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         Box(Modifier.fillMaxSize().background(Color.Black).safeDrawingPadding()) {
@@ -257,24 +269,67 @@ private fun PedalKeys(vm: MainViewModel, onAction: (PedalAction) -> Unit) {
     }
 }
 
+/** What stage mode shows and does for one song in one playlist. */
 @Composable
-fun StageNoteDialog(entry: PlaylistTrack, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    var text by rememberSaveable(entry.entryId) { mutableStateOf(entry.stageNote.orEmpty()) }
+fun StageOptionsDialog(entry: PlaylistTrack, onSave: (note: String, options: StageOptions) -> Unit, onDismiss: () -> Unit) {
+    var note by rememberSaveable(entry.entryId) { mutableStateOf(entry.stageNote.orEmpty()) }
+    var start by rememberSaveable(entry.entryId) { mutableStateOf(formatPosition(entry.stageStartMs)) }
+    var trim by rememberSaveable(entry.entryId) { mutableIntStateOf(entry.stageTrimDb) }
+    var playsOn by rememberSaveable(entry.entryId) { mutableStateOf(entry.stagePlaysOn) }
+    val startMs = parsePosition(start)?.takeIf { it < entry.track.durationMs || it == 0L }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Stage note") },
+        title = { Text("On stage") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Shown in stage mode for ${entry.track.title}, in this playlist only.")
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("For ${entry.track.title} in stage mode, in this playlist only.")
                 OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("Note") },
                     placeholder = { Text("Capo 2, start softly") },
                     modifier = Modifier.fillMaxWidth(),
                 )
+                OutlinedTextField(
+                    value = start,
+                    onValueChange = { start = it },
+                    label = { Text("Start at") },
+                    singleLine = true,
+                    isError = startMs == null,
+                    supportingText = if (startMs == null) ({ Text("Write a time in the song, such as 0:12") }) else null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Volume", Modifier.weight(1f))
+                    IconButton(onClick = { trim-- }, enabled = trim > StageOptions.TRIMS.first) {
+                        Icon(Icons.Filled.Remove, contentDescription = "Quieter")
+                    }
+                    Text(if (trim == 0) "As it is" else "${if (trim > 0) "+" else "−"}${abs(trim)} dB")
+                    IconButton(onClick = { trim++ }, enabled = trim < StageOptions.TRIMS.last) {
+                        Icon(Icons.Filled.Add, contentDescription = "Louder")
+                    }
+                }
+                Text("After this song")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((choice, label) in listOf(null to "As in Settings", false to "Wait", true to "Go straight on")) {
+                        FilterChip(selected = playsOn == choice, onClick = { playsOn = choice }, label = { Text(label) })
+                    }
+                }
             }
         },
-        confirmButton = { TextButton(onClick = { onDismiss(); onSave(text) }) { Text("Save") } },
+        confirmButton = {
+            TextButton(
+                onClick = { onDismiss(); onSave(note, StageOptions(startMs ?: 0, trim, playsOn)) },
+                enabled = startMs != null,
+            ) { Text("Save") }
+        },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** Reads "1:05", "1:02:05" or "65". Null if it isn't a time. */
+fun parsePosition(text: String): Long? {
+    val parts = text.trim().ifEmpty { "0" }.split(':').map { it.toLongOrNull()?.takeIf { n -> n >= 0 } ?: return null }
+    if (parts.size > 3 || parts.drop(1).any { it >= 60 }) return null
+    return parts.fold(0L) { total, part -> total * 60 + part } * 1000
 }
