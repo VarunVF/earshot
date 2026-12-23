@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -107,11 +106,7 @@ fun PracticePane(vm: MainViewModel, track: Track, position: () -> Long) {
 @Composable
 private fun SongRow(vm: MainViewModel, track: Track, on: Boolean) {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .toggleable(on, role = Role.Switch) { if (it) vm.practice.start() else vm.practice.stop() }
-            .semantics { contentDescription = "Practice mode" }
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -126,7 +121,7 @@ private fun SongRow(vm: MainViewModel, track: Track, on: Boolean) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        EarshotSwitch(on)
+        if (on) Tap("Stop practising", vm.practice::stop)
     }
 }
 
