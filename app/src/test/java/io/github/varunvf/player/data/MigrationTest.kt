@@ -137,4 +137,29 @@ class MigrationTest {
         assertEquals(listOf(Listen(7, 100, 60_000, true)), db.listenDao().getAll())
         db.close()
     }
+
+    @Test
+    fun updatingFrom050KeepsPracticeStageNotesAndQueues() = runBlocking {
+        createOldDatabase(5).use { old ->
+            old.execSQL(
+                "INSERT INTO tracks VALUES (7, 'content://media/7', 'mediastore', 1, 'Tide', 'Kavi', NULL, " +
+                    "185000, 'Music', 'audio/mpeg', 4000000, 1700000000, 1, 12, 1700000500, NULL, 2, NULL, 2021)",
+            )
+            old.execSQL("INSERT INTO playlists VALUES (3, 'Evening', 5)")
+            old.execSQL("INSERT INTO playlist_entries VALUES (1, 3, 7, 0, 'Capo 2')")
+            old.execSQL("INSERT INTO practice VALUES (7, 80, -1, 1000, 9000, 4, 112, 1, 100, 5, 2)")
+            old.execSQL("INSERT INTO queues VALUES (1, 'Evening', 0, 500, 0, 0, 5)")
+        }
+
+        val db = AppDatabase.build(context)
+        assertEquals(null, db.trackDao().getAll().single().genre)
+        val entry = db.playlistDao().observeTracks(3).first().single()
+        assertEquals(listOf("Capo 2", 0L, 0, null), listOf(entry.stageNote, entry.stageStartMs, entry.stageTrimDb, entry.stagePlaysOn))
+        assertEquals(
+            Practice(7, 80, -1, 1000, 9000, 4, 112, true, 100, 5, 2),
+            db.practiceDao().get(7),
+        )
+        assertEquals(false, db.queueDao().get(1)?.edited)
+        db.close()
+    }
 }

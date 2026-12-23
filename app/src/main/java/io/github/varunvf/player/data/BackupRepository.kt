@@ -87,6 +87,7 @@ class BackupRepository(
                         .put("songs", JSONArray(entries[playlist.id].orEmpty().map { it.trackId }))
                         // One for each song, empty where there's no note.
                         .put("stageNotes", JSONArray(entries[playlist.id].orEmpty().map { it.note.orEmpty() }))
+                        .put("stageOptions", JSONArray(entries[playlist.id].orEmpty().map(::stageOptionsToJson)))
                 },
             )
             json.put(
@@ -192,15 +193,27 @@ class BackupRepository(
             val name = playlist.getString("name")
             val backupIds = playlist.getJSONArray("songs")
             val notes = playlist.optJSONArray("stageNotes")
+            val options = playlist.optJSONArray("stageOptions")
             val saved = (0 until backupIds.length()).mapNotNull { i ->
-                songs[backupIds.getLong(i)]?.let { it to notes?.optString(i)?.ifEmpty { null } }
+                val option = options?.optJSONObject(i)
+                songs[backupIds.getLong(i)]?.let {
+                    PlaylistEntry(
+                        playlistId = 0,
+                        trackId = it,
+                        position = i,
+                        note = notes?.optString(i)?.ifEmpty { null },
+                        startMs = option?.optLong("startMs") ?: 0,
+                        trimDb = option?.optInt("trimDb") ?: 0,
+                        playsOn = if (option?.has("playsOn") == true) option.getBoolean("playsOn") else null,
+                    )
+                }
             }
-            val trackIds = saved.map { it.first }
+            val trackIds = saved.map { it.trackId }
             if (present[name] == trackIds) continue
             val unique = PlaylistRepository.uniqueName(name, names)
             // An earlier restore may already have added it under its new name.
             if (names.any { it.startsWith("$name (") && present[it] == trackIds }) continue
-            dao.createWithNotes(Playlist(name = unique, createdAt = playlist.getLong("createdAt")), saved)
+            dao.createWithEntries(Playlist(name = unique, createdAt = playlist.getLong("createdAt")), saved)
             names += unique
             added++
         }
@@ -261,6 +274,11 @@ class BackupRepository(
         }
     }
 
+    private fun stageOptionsToJson(entry: PlaylistEntry) = JSONObject()
+        .put("startMs", entry.startMs)
+        .put("trimDb", entry.trimDb)
+        .putOpt("playsOn", entry.playsOn)
+
     private fun practiceToJson(p: Practice) = JSONObject()
         .put("song", p.trackId)
         .put("speed", p.speed)
@@ -273,6 +291,9 @@ class BackupRepository(
         .put("trainerTarget", p.trainerTarget)
         .put("trainerStep", p.trainerStep)
         .put("trainerRepeats", p.trainerRepeats)
+        .put("cents", p.cents)
+        .put("gapMs", p.gapMs)
+        .putOpt("parts", p.parts)
 
     private fun practiceFromJson(o: JSONObject, trackId: Long) = Practice(
         trackId = trackId,
@@ -286,6 +307,9 @@ class BackupRepository(
         trainerTarget = o.getInt("trainerTarget"),
         trainerStep = o.getInt("trainerStep"),
         trainerRepeats = o.getInt("trainerRepeats"),
+        cents = o.optInt("cents"),
+        gapMs = o.optInt("gapMs"),
+        parts = o.textOrNull("parts"),
     )
 
     private fun songToJson(t: Track) = JSONObject()
@@ -306,6 +330,7 @@ class BackupRepository(
         .putOpt("trackNumber", t.trackNumber)
         .putOpt("albumArtist", t.albumArtist)
         .putOpt("year", t.year)
+        .putOpt("genre", t.genre)
 
     private fun songFromJson(o: JSONObject) = Track(
         uri = o.getString("uri"),
@@ -326,6 +351,7 @@ class BackupRepository(
         trackNumber = o.longOrNull("trackNumber")?.toInt(),
         albumArtist = o.textOrNull("albumArtist"),
         year = o.longOrNull("year")?.toInt(),
+        genre = o.textOrNull("genre"),
     )
 
     /** Finds a backed-up song in the library, even if its file has moved since. Each is found once. */

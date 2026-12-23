@@ -6,4 +6,6 @@
     <string name="widget_pause">Pause</string>
     <string name="widget_previous">Previous song</string>
     <string name="widget_next">Next song</string>
+    <string name="add_favourite">Add to favourites</string>
+    <string name="remove_favourite">Remove from favourites</string>
 </resources>

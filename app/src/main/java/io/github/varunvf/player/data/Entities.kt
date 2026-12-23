@@ -1,5 +1,6 @@
 package io.github.varunvf.player.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -38,6 +39,8 @@ data class Track(
     val trackNumber: Int? = null,
     val albumArtist: String? = null,
     val year: Int? = null,
+    /** As the file has it. A song in several genres has them separated by semicolons. */
+    val genre: String? = null,
 ) {
     /** The song is remembered, but its file isn't on the phone as far as Earshot knows. */
     val isMissing: Boolean get() = uri.startsWith(MISSING_PREFIX)
@@ -80,6 +83,12 @@ data class PlaylistEntry(
     val position: Int,
     /** What to remember when playing this on stage, such as "Capo 2". */
     val note: String? = null,
+    /** Where stage mode starts the song. */
+    @ColumnInfo(defaultValue = "0") val startMs: Long = 0,
+    /** How much louder or quieter stage mode plays it, in decibels. */
+    @ColumnInfo(defaultValue = "0") val trimDb: Int = 0,
+    /** Whether stage mode goes straight on to the next song. Null to do as the setting says. */
+    val playsOn: Boolean? = null,
 )
 
 /** Something the user wrote about a song, either in general or about one moment in it. */
@@ -146,13 +155,41 @@ data class Practice(
     /** Clicks before each repeat. 0 for none. */
     val countInBeats: Int = 0,
     /** The song's tempo at full speed, for the count-in. */
-    val bpm: Int = 100,
+    val bpm: Int = USUAL_BPM,
     /** Whether to speed up from [speed] to [trainerTarget] as the loop repeats. */
     val trainer: Boolean = false,
     val trainerTarget: Int = 100,
     val trainerStep: Int = 5,
     val trainerRepeats: Int = 2,
+    /** Fine tuning, in hundredths of a semitone. */
+    @ColumnInfo(defaultValue = "0") val cents: Int = 0,
+    /** Silence between repeats. */
+    @ColumnInfo(defaultValue = "0") val gapMs: Int = 0,
+    /** Several parts to repeat one after the other, as [withParts] writes them. Null for just the one above. */
+    val parts: String? = null,
 ) {
+    /** The parts being played one after the other, in order. Empty when it's just the loop. */
+    val partList: List<LongRange>
+        get() = parts.orEmpty().split(',').mapNotNull { part ->
+            val start = part.substringBefore('-').toLongOrNull()
+            val end = part.substringAfter('-', "").toLongOrNull()
+            if (start != null && end != null && end > start) start..end else null
+        }
+
+    /** Plays [ranges] in a row. The loop then runs from the start of the first to the end of the last. */
+    fun withParts(ranges: Collection<LongRange>): Practice {
+        val sorted = ranges.distinct().sortedWith(compareBy({ it.first }, { it.last }))
+        return copy(
+            loopStartMs = sorted.firstOrNull()?.first,
+            loopEndMs = sorted.maxOfOrNull { it.last },
+            parts = if (sorted.size > 1) sorted.joinToString(",") { "${it.first}-${it.last}" } else null,
+        )
+    }
+
+    companion object {
+        const val USUAL_BPM = 100
+    }
+
     /** The speed for a repeat of the loop, after [repeatsDone] have finished. */
     fun speedAfter(repeatsDone: Int): Int =
         if (!trainer || trainerTarget <= speed) speed
@@ -179,6 +216,8 @@ data class SavedQueue(
     val shuffle: Boolean = false,
     val repeatMode: Int = 0,
     val lastUsedAt: Long,
+    /** Whether the user put it together, so that playing something else shouldn't replace it. */
+    @ColumnInfo(defaultValue = "0") val edited: Boolean = false,
 )
 
 @Entity(

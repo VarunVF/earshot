@@ -25,6 +25,7 @@ enum class SmartField(val label: String, val ops: List<SmartOp>, val unit: Strin
     Title("Title", textOps),
     Artist("Artist", textOps),
     Album("Album", textOps),
+    Genre("Genre", textOps),
     Folder("Folder", textOps),
     Favourite("Favourite", yesNoOps),
     HasNotes("Has notes", yesNoOps),
@@ -51,6 +52,7 @@ data class SmartRule(val field: SmartField, val op: SmartOp, val value: String =
         SmartField.Title -> text(track.title)
         SmartField.Artist -> text(track.artist)
         SmartField.Album -> text(track.album)
+        SmartField.Genre -> genre(track.genre)
         SmartField.Folder -> text(track.folder)
         SmartField.Favourite -> track.favourite == (op == SmartOp.Yes)
         SmartField.HasNotes -> (track.id in tracksWithNotes) == (op == SmartOp.Yes)
@@ -69,6 +71,10 @@ data class SmartRule(val field: SmartField, val op: SmartOp, val value: String =
             else -> actual.orEmpty().equals(wanted, ignoreCase = true)
         }
     }
+
+    /** "Genre is Jazz" fits a song that's in both Jazz and Blues. */
+    private fun genre(actual: String?): Boolean =
+        if (op == SmartOp.Is) LibraryViews.splitGenres(actual).any(::text) else text(actual)
 
     private fun number(actual: Long, scale: Long): Boolean {
         val wanted = (value.trim().toLongOrNull() ?: return false) * scale

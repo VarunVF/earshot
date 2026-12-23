@@ -6,7 +6,7 @@ import androidx.media3.common.MediaMetadata
 import io.github.varunvf.player.data.Track
 
 /** A song as the player sees it. Its id leads back to the library. */
-fun Track.toMediaItem(): MediaItem = MediaItem.Builder()
+fun Track.toMediaItem(stage: StageOptions? = null): MediaItem = MediaItem.Builder()
     .setMediaId(id.toString())
     .setUri(uri)
     // Controllers in other processes drop the address above, but keep this one.
@@ -19,6 +19,7 @@ fun Track.toMediaItem(): MediaItem = MediaItem.Builder()
             .setDurationMs(durationMs.takeIf { it > 0 })
             .setIsPlayable(true)
             .setIsBrowsable(false)
+            .setExtras(stage?.toBundle())
             .build(),
     )
     .build()

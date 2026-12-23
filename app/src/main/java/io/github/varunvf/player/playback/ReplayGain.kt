@@ -26,7 +26,14 @@ data class GainTags(
 )
 
 /** How to play a song: turned down with [volume], or up with [boostMillibels]. */
-data class Gain(val volume: Float = 1f, val boostMillibels: Int = 0)
+data class Gain(val volume: Float = 1f, val boostMillibels: Int = 0) {
+    /** The same, but [db] louder or quieter. */
+    fun trimmed(db: Int): Gain {
+        if (db == 0) return this
+        val total = 20 * log10(volume) + boostMillibels / 100f + db
+        return if (total <= 0) Gain(volume = 10f.pow(total / 20)) else Gain(boostMillibels = (total * 100).toInt())
+    }
+}
 
 @OptIn(UnstableApi::class)
 object ReplayGain {

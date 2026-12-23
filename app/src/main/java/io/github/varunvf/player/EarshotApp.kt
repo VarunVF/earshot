@@ -13,11 +13,15 @@ import io.github.varunvf.player.data.SettingsStore
 import io.github.varunvf.player.data.SmartPlaylistRepository
 import io.github.varunvf.player.data.SongFile
 import io.github.varunvf.player.data.TagEditor
+import io.github.varunvf.player.data.WaveformLoader
 import io.github.varunvf.player.playback.Equaliser
+import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.playback.PracticeController
+import io.github.varunvf.player.playback.ReferenceTone
 import io.github.varunvf.player.playback.SleepTimer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** Holds the app-wide singletons. Everything stays on the device. */
@@ -30,7 +34,14 @@ class EarshotApp : Application() {
     val notes: NotesRepository by lazy { NotesRepository(this, database) }
     val backup: BackupRepository by lazy { BackupRepository(this, database, settings) }
     val queues: QueueRepository by lazy { QueueRepository(database.queueDao()) }
-    val practice: PracticeController by lazy { PracticeController(database.practiceDao(), scope) }
+    val practice: PracticeController by lazy {
+        PracticeController(
+            database.practiceDao(),
+            scope,
+            taggedBpm = { id -> database.trackDao().get(id)?.let { songFiles.tempoAndKey(it) }?.bpm },
+        )
+    }
+    val referenceTone = ReferenceTone()
     val sleepTimer = SleepTimer()
     val equaliser = Equaliser()
     val tags: TagEditor by lazy { TagEditor(this, database.trackDao()) }
@@ -38,8 +49,11 @@ class EarshotApp : Application() {
     /** For work that should finish even if a screen or the player closes. Runs on the main thread. */
     val scope: CoroutineScope = MainScope()
 
-    /** Whether to stop after each song, which stage mode turns on while it's open. */
-    val stopAfterEachSong = MutableStateFlow(false)
+    /** Whether stage mode is open. */
+    val onStage = MutableStateFlow(false)
+
+    /** Headset buttons pressed in stage mode that have been given another job. */
+    val stageActions = MutableSharedFlow<PedalAction>(extraBufferCapacity = 4)
 
     /** What a voice assistant asked for, until it's playing. Empty means anything. */
     val playRequest = MutableStateFlow<String?>(null)
@@ -47,5 +61,6 @@ class EarshotApp : Application() {
     /** The player, while the playback service is running. Use it on the main thread. */
     var livePlayer: Player? = null
     val songFiles: SongFile by lazy { SongFile(this) }
+    val waveforms: WaveformLoader by lazy { WaveformLoader(this) }
     val covers: CoverLoader by lazy { CoverLoader(this) }
 }

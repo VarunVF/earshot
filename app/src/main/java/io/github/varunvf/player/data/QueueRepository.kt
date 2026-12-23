@@ -1,6 +1,9 @@
 package io.github.varunvf.player.data
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -11,6 +14,11 @@ data class LoadedQueue(val queue: SavedQueue, val tracks: List<Track>)
 class QueueRepository(private val dao: QueueDao) {
     val all: Flow<List<QueueSummary>> = dao.observeAll()
 
+    private val _kept = MutableSharedFlow<String>(extraBufferCapacity = 1)
+
+    /** Names of queues that were set aside because the user had put them together. */
+    val kept: SharedFlow<String> = _kept.asSharedFlow()
+
     /** The queue the player is using. Null until something is played. */
     @Volatile
     var activeId: Long? = null
@@ -19,19 +27,28 @@ class QueueRepository(private val dao: QueueDao) {
     /** Keeps saves in the order they were made. */
     private val lock = Mutex()
 
-    /** Puts what's about to play in the current queue, or in a new one so the current one is kept. */
+    /**
+     * Puts what's about to play in the current queue, or in a new one so the current one is kept.
+     * A queue the user has put together is always kept.
+     */
     suspend fun start(name: String, asNew: Boolean): Long = lock.withLock {
         val current = activeId ?: dao.lastUsed()?.id
-        val id = if (current == null || asNew) {
+        val built = current?.let { dao.get(it) }?.takeIf { it.edited && dao.tracks(it.id).isNotEmpty() }
+        if (built != null) _kept.tryEmit(built.name)
+        val id = if (current == null || asNew || built != null) {
             dao.insert(SavedQueue(name = name, lastUsedAt = System.currentTimeMillis()))
         } else {
             dao.rename(current, name)
+            dao.setEdited(current, false)
             dao.markUsed(current, System.currentTimeMillis())
             current
         }
         activeId = id
         id
     }
+
+    /** Call when the user adds, moves or removes songs in the current queue. */
+    suspend fun markEdited() = lock.withLock { activeId?.let { dao.setEdited(it, true) } }
 
     /** The queue that was playing last, with songs whose files are gone left in place. */
     suspend fun loadLastUsed(): LoadedQueue? = lock.withLock { dao.lastUsed()?.let { load(it) } }

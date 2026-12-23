@@ -18,9 +18,10 @@ fun track(
     trackNumber: Int? = null,
     albumArtist: String? = null,
     year: Int? = null,
+    genre: String? = null,
 ) = Track(
     id, uri, source, null, title, artist, album, durationMs, folder, "audio/mpeg", sizeBytes, dateAddedSec,
-    favourite, playCount, lastPlayedAt, path, trackNumber, albumArtist, year,
+    favourite, playCount, lastPlayedAt, path, trackNumber, albumArtist, year, genre,
 )
 
 fun found(

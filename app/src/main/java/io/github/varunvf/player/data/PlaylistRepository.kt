@@ -44,6 +44,9 @@ class PlaylistRepository(private val context: Context, database: AppDatabase) {
 
     suspend fun setStageNote(entryId: Long, note: String) = playlists.setNote(entryId, note.trim().ifEmpty { null })
 
+    suspend fun setStageOptions(entryId: Long, startMs: Long, trimDb: Int, playsOn: Boolean?) =
+        playlists.setStageOptions(entryId, startMs.coerceAtLeast(0), trimDb, playsOn)
+
     suspend fun reorder(entryIds: List<Long>) = playlists.reorder(entryIds)
 
     /** Reads an M3U file and makes a playlist from the songs in it that are in the library. */

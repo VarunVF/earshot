@@ -8,6 +8,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import io.github.varunvf.player.data.LoadedQueue
+import io.github.varunvf.player.data.PlaylistTrack
 import io.github.varunvf.player.data.QueueRepository
 import io.github.varunvf.player.data.Track
 import kotlinx.coroutines.CompletableDeferred
@@ -149,18 +150,23 @@ class PlayerConnection(
     }
 
     /** Gets a setlist ready to play in order, without starting it. */
-    fun prepareSetlist(tracks: List<Track>, name: String) {
+    fun prepareSetlist(songs: List<PlaylistTrack>, name: String) {
         val c = controller ?: return
-        if (tracks.isEmpty()) return
+        if (songs.isEmpty()) return
+        val options = songs.map { StageOptions(it.stageStartMs, it.stageTrimDb, it.stagePlaysOn) }
+        val items = songs.zip(options) { song, option -> song.track.toMediaItem(option) }
         practice.stop()
         c.shuffleModeEnabled = false
         c.repeatMode = Player.REPEAT_MODE_OFF
         // Already set up, such as when coming back to stage mode after looking something up.
-        if (_queue.value == tracks.map { it.id }) return
+        if (_queue.value == songs.map { it.track.id }) {
+            items.forEachIndexed { i, item -> if (StageOptions.of(c.getMediaItemAt(i)) != options[i]) c.replaceMediaItem(i, item) }
+            return
+        }
         c.pause()
         scope.launch {
             queues.start(name, asNew = false)
-            c.setMediaItems(tracks.map { it.toMediaItem() }, 0, 0)
+            c.setMediaItems(items, 0, options.first().startMs)
             c.prepare()
         }
     }
@@ -194,7 +200,10 @@ class PlayerConnection(
     }
 
     fun shuffleTracks(tracks: List<Track>, name: String) {
-        if (tracks.isNotEmpty()) playTracks(tracks, tracks.indices.random(), name, shuffle = true)
+        if (tracks.isEmpty()) return
+        // Doesn't open with something that goes on for an hour, unless that's all there is.
+        val short = tracks.indices.filter { !LongSongsLast.isLong(tracks[it].durationMs, LongSongsLast.USUAL_LONG_MS) }
+        playTracks(tracks, short.ifEmpty { tracks.indices.toList() }.random(), name, shuffle = true)
     }
 
     fun switchQueue(id: Long) {
@@ -218,15 +227,26 @@ class PlayerConnection(
         val c = controller ?: return
         if (c.mediaItemCount == 0) {
             playTracks(tracks, 0, QUEUE_NAME)
+            markEdited()
             return
         }
         val items = tracks.map { it.toMediaItem() }
         if (next) c.addMediaItems(c.currentMediaItemIndex + 1, items) else c.addMediaItems(items)
+        markEdited()
     }
 
-    fun moveInQueue(from: Int, to: Int) { controller?.moveMediaItem(from, to) }
+    /** From now on the queue is the user's own, so playing something else sets it aside. */
+    private fun markEdited() { scope.launch { queues.markEdited() } }
 
-    fun removeFromQueue(index: Int) { controller?.removeMediaItem(index) }
+    fun moveInQueue(from: Int, to: Int) {
+        controller?.moveMediaItem(from, to)
+        markEdited()
+    }
+
+    fun removeFromQueue(index: Int) {
+        controller?.removeMediaItem(index)
+        markEdited()
+    }
 
     fun skipTo(index: Int) {
         val c = controller ?: return

@@ -16,6 +16,7 @@ data class FoundAudio(
     val trackNumber: Int?,
     val albumArtist: String?,
     val year: Int?,
+    val genre: String? = null,
 ) {
     /** The folder the user chooses to include or not. */
     val root: String get() = FolderClassifier.root(folder)
@@ -40,6 +41,7 @@ data class FoundAudio(
         trackNumber = trackNumber,
         albumArtist = albumArtist,
         year = year,
+        genre = genre,
     )
 
     fun toDetails(trackId: Long) = TrackDetails(
@@ -57,11 +59,12 @@ data class FoundAudio(
         trackNumber = trackNumber,
         albumArtist = albumArtist,
         year = year,
+        genre = genre,
     )
 }
 
 fun Track.toDetails() = TrackDetails(
-    id, uri, mediaStoreId, title, artist, album, durationMs, folder, mimeType, sizeBytes, path, trackNumber, albumArtist, year,
+    id, uri, mediaStoreId, title, artist, album, durationMs, folder, mimeType, sizeBytes, path, trackNumber, albumArtist, year, genre,
 )
 
 /**
