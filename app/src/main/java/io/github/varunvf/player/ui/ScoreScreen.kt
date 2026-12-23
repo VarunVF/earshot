@@ -57,8 +57,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,7 +98,8 @@ import io.github.varunvf.player.score.ScoreTiming
 import io.github.varunvf.player.score.SheetColours
 import io.github.varunvf.player.score.SheetLayout
 import io.github.varunvf.player.score.TextTab
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** A tab or score that follows the song being practised. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -427,15 +430,22 @@ private fun ScoreTiming.barsIn(startMs: Long, endMs: Long): IntRange = barAt(sta
 @Composable
 private fun cursor(vm: MainViewModel, layout: SheetLayout, timing: ScoreTiming, playing: Boolean, speed: Int): State<CursorAt?> {
     val at = remember(layout) { mutableStateOf(layout.cursor(timing.scoreMs(vm.exactPosition().toDouble()))) }
-    LaunchedEffect(layout, timing, playing, speed) {
-        val clock = SongClock()
-        while (playing) withFrameMillis {
-            at.value = layout.cursor(timing.scoreMs(clock.read(vm.exactPosition(), SystemClock.uptimeMillis(), speed).toDouble()))
-        }
-        // It can still be moved while it's paused.
+    val isPlaying by rememberUpdatedState(playing)
+    LaunchedEffect(layout, timing, speed) {
         while (true) {
-            at.value = layout.cursor(timing.scoreMs(vm.exactPosition().toDouble()))
-            delay(PAUSED_MS)
+            val clock = SongClock()
+            var playedAt = SystemClock.uptimeMillis() - if (isPlaying) 0 else CATCH_UP_MS
+            // When a loop goes back to its start, the player stops for a moment, but the sound carries on.
+            while (isPlaying || vm.isMeantToPlay() && SystemClock.uptimeMillis() - playedAt < CATCH_UP_MS) withFrameMillis {
+                val now = SystemClock.uptimeMillis()
+                if (isPlaying) playedAt = now
+                at.value = layout.cursor(timing.scoreMs(clock.read(vm.exactPosition(), now, speed).toDouble()))
+            }
+            // It can still be moved while it's paused.
+            while (!isPlaying) {
+                at.value = layout.cursor(timing.scoreMs(vm.exactPosition().toDouble()))
+                withTimeoutOrNull(PAUSED_MS) { snapshotFlow { isPlaying }.first { it } }
+            }
         }
     }
     return at
@@ -524,4 +534,5 @@ E|-0---------------|"""
 private const val SPEED_STEP = 5
 private const val LOOSE_MS = 20.0
 private const val PAUSED_MS = 100L
+private const val CATCH_UP_MS = 500L
 private const val NUDGE_MS = 20.0

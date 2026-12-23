@@ -587,6 +587,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Where the song is right now. The player itself knows better than [PlayerConnection], which estimates it. */
     fun exactPosition(): Long = earshot.livePlayer?.currentPosition ?: player.position()
 
+    /** Whether the music is on, even if the player needs a moment to load. */
+    fun isMeantToPlay(): Boolean = earshot.livePlayer?.playWhenReady ?: false
+
     /** How the song was set up the last time it was practised. */
     suspend fun lastPractice(trackId: Long): Practice? = practice.last(trackId)
 
