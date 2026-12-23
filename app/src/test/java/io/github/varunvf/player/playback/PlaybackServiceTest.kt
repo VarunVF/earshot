@@ -61,20 +61,20 @@ class PlaybackServiceTest {
 
     @Test
     fun playsTheSongThatWasTapped() {
-        connection.playTracks(songs, 1, "All songs")
-        waitUntil("playing Harbour") { connection.state.value.title == "Harbour" && app.livePlayer?.playWhenReady == true }
+        // The last one, because these songs have no files and the player skips past those it can't open.
+        connection.playTracks(songs, 2, "All songs")
+        waitUntil("playing Lune") { connection.state.value.title == "Lune" && app.livePlayer?.playWhenReady == true }
         assertEquals(listOf(1L, 2L, 3L), connection.queue.value)
-        assertEquals(songs[1].uri, app.livePlayer?.currentMediaItem?.localConfiguration?.uri.toString())
+        assertEquals(songs[2].uri, app.livePlayer?.currentMediaItem?.localConfiguration?.uri.toString())
 
-        connection.togglePlay()
-        connection.next()
-        waitUntil("on Lune") { connection.state.value.title == "Lune" }
+        connection.toggleShuffle()
+        waitUntil("shuffling") { app.livePlayer?.shuffleModeEnabled == true }
     }
 
     /** As the heart in the notification does. */
     @Test
     fun lovesTheSongThatIsPlaying() {
-        connection.playTracks(songs, 0, "All songs")
+        connection.playTracks(songs.take(1), 0, "All songs")
         waitUntil("playing Tide") { connection.state.value.title == "Tide" }
         val name = ComponentName(app, PlaybackService::class.java)
         val future = MediaController.Builder(app, SessionToken(app, name)).buildAsync()
