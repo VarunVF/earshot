@@ -38,7 +38,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 - **Tuning.** Fine-tune a song in cents, or play a tuning note at the A you choose.
 - **Notes** on a song or on a moment in it, marked on the seek bar. Tap one to go there.
 - **Lyrics** from the song's file or an `.lrc` file, following along if they're timed.
-- **Stage mode.** A playlist becomes a setlist in large type that works with a foot pedal or headset buttons. Each song can have its own start, volume and note.
+- **Stage mode.** Tap Stage mode in a playlist you made to turn it into a setlist, in large type, that works with a foot pedal or headset buttons. Each song can have its own start, volume and note.
 
 ### For listening
 

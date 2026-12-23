@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -89,6 +90,7 @@ fun StageScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit) {
     val name = playlists?.firstOrNull { it.id == playlistId }?.name
     val state by vm.player.state.collectAsStateWithLifecycle()
     val playsOn by vm.stagePlaysOn.collectAsStateWithLifecycle()
+    val explained by vm.stageExplained.collectAsStateWithLifecycle()
     val songs = saved?.filter { !it.track.isMissing }
     var ready by rememberSaveable { mutableStateOf(false) }
 
@@ -138,6 +140,37 @@ fun StageScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit) {
             IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopEnd)) {
                 Icon(Icons.Filled.Close, contentDescription = "Leave stage mode")
             }
+        }
+    }
+    if (explained == false) StageExplanation(onDismiss = vm::setStageExplained)
+}
+
+/** Says what stage mode is for, the first time it's opened. */
+@Composable
+private fun StageExplanation(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Stage mode") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text("For performing or rehearsing with this playlist as your setlist.")
+                StagePoint(EarshotIcons.Lyrics, "Easy to read from a stand", "Titles, lyrics and your notes are in large type, and the screen stays on.")
+                StagePoint(EarshotIcons.Queue, "One song at a time", "You see what's next. Earshot waits for you after each song, unless you change that in Settings.")
+                StagePoint(EarshotIcons.Play, "Hands-free", "Start and pause with a Bluetooth foot pedal or headset buttons. Settings has more they can do.")
+                StagePoint(EarshotIcons.Note, "Set up each song", "In the playlist, tap the three dots beside a song, then On stage, to add a note, a start time or its own volume.")
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
+    )
+}
+
+@Composable
+private fun StagePoint(icon: ImageVector, title: String, about: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+        Column {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+            Text(about)
         }
     }
 }

@@ -1,0 +1,6 @@
+Makes stage mode easier to find.
+
+- Every playlist you've made now has a "Stage mode" button, under Play and Shuffle
+- The first time you open it, a short explanation says what it's for and how to set it up
+
+Updating keeps your library.

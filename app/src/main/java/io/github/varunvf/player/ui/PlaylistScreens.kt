@@ -255,7 +255,6 @@ fun PlaylistScreen(
                         buildList {
                             add("Rename" to { renaming = true })
                             if (tracks.isNotEmpty()) {
-                                add("Stage mode" to onStage)
                                 addAll(queueMenu(vm, tracks, name))
                                 add("Export as M3U" to { exportM3u.launch("${name.replace('/', '-')}.m3u8") })
                             }
@@ -281,7 +280,10 @@ fun PlaylistScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (tracks.isNotEmpty()) PlayButtons(vm, tracks, name)
-                    QuietButton("Add songs", onAddSongs, Modifier.fillMaxWidth(), EarshotIcons.Plus)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (tracks.isNotEmpty()) QuietButton("Stage mode", onStage, Modifier.weight(1f), EarshotIcons.Stage)
+                        QuietButton("Add songs", onAddSongs, Modifier.weight(1f), EarshotIcons.Plus)
+                    }
                 }
             }
             itemsIndexed(shown, key = { _, e -> e.entryId }) { index, entry ->
