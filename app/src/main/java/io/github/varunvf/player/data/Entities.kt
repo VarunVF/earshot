@@ -43,6 +43,8 @@ data class Track(
     val genre: String? = null,
     /** When the user took the song out of the library. Null while it's in it. Everything about the song is kept. */
     val removedAt: Long? = null,
+    /** The image the user chose as its cover, as [CustomCovers] names it. Null to use the one in the file. */
+    val cover: String? = null,
 ) {
     val isRemoved: Boolean get() = removedAt != null
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -43,16 +44,7 @@ object AudioPermission {
         ContextCompat.checkSelfPermission(context, name) == PackageManager.PERMISSION_GRANTED
 }
 
-private val artColours = listOf(
-    Color(0xFFFF6B4A) to Color(0xFFFFB36B),
-    Color(0xFF3A7BD5) to Color(0xFF6DD5ED),
-    Color(0xFF7F6BD6) to Color(0xFFC9B8FF),
-    Color(0xFFE8A33C) to Color(0xFFF7D86B),
-    Color(0xFF2BB3A3) to Color(0xFF9BE3C9),
-    Color(0xFFEF5B8B) to Color(0xFFFF9A8B),
-)
-
-/** A song's cover, or a coloured stand-in that's the same for the whole album if it has none. */
+/** A song's cover, or one drawn from its name if it has none. Without a song, a record. */
 @Composable
 fun CoverArt(
     track: Track?,
@@ -62,7 +54,7 @@ fun CoverArt(
     resolution: CoverSize = CoverSize.Row,
 ) {
     val covers = (LocalContext.current.applicationContext as EarshotApp).covers
-    val cover by produceState(track?.let { covers.cached(it, resolution) }, track?.uri, track?.sizeBytes, resolution) {
+    val cover by produceState(track?.let { covers.cached(it, resolution) }, track?.uri, track?.sizeBytes, track?.cover, resolution) {
         value = track?.let { covers.cached(it, resolution) ?: covers.load(it, resolution) }
     }
     val bitmap = cover?.bitmap
@@ -75,22 +67,19 @@ fun CoverArt(
         )
         return
     }
-    val seed = track?.album ?: track?.title.orEmpty()
-    val (a, b) = artColours[Math.floorMod(seed.hashCode(), artColours.size)]
-    Box(
-        modifier
-            .size(size)
-            .clip(RoundedCornerShape(corner))
-            .background(Brush.linearGradient(listOf(a, b)))
-            .drawBehind { if (size > 140.dp) drawRecord(a, b) else drawRing() },
-    )
+    val shape = modifier.size(size).clip(RoundedCornerShape(corner))
+    if (track != null && cover == null) {
+        Box(shape.background(MaterialTheme.colorScheme.surfaceContainer)) // Still being read.
+    } else if (track != null) {
+        DefaultCover(track.title, track.artist, shape)
+    } else {
+        Box(shape.background(Brush.linearGradient(listOf(recordLabel, recordRim))).drawBehind { drawRecord(recordLabel, recordRim) })
+    }
 }
 
-private fun DrawScope.drawRing() {
-    drawCircle(Color.White.copy(alpha = 0.4f), radius = size.minDimension * 0.27f, style = Stroke(size.minDimension * 0.05f))
-}
+private val recordLabel = Color(0xFFFF6B4A)
+private val recordRim = Color(0xFFFFB36B)
 
-/** A record in the cover's colours, for where there's room to see it. */
 private fun DrawScope.drawRecord(label: Color, rim: Color) {
     val r = size.minDimension * 0.39f
     val below = center + Offset(0f, r * 0.08f)

@@ -1,0 +1,7 @@
+Makes songs easier to tell apart, and lets you choose their covers.
+
+- Songs without a cover get their initials on a pattern of their own, instead of the same few circles
+- "Change cover" in a song's three-dot menu lets you pick an image. It shows on the lock screen too, and is saved in backups. The song's file isn't changed
+- Long titles scroll slowly in the mini-player instead of being cut off
+
+Updating keeps your library.

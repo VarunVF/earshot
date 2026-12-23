@@ -2,8 +2,10 @@ package io.github.varunvf.player.data
 
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
 import androidx.room.withTransaction
 import java.io.IOException
+import java.io.InputStream
 import java.util.UUID
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -28,17 +30,29 @@ class NotABackupException(message: String) : IOException(message)
 /**
  * Saves everything the user has made in Earshot to one file, and brings it back. The music
  * itself isn't included: songs are recorded by their details and matched up with files later.
+ *
+ * The file is a line of JSON, then a line for each cover the user has chosen, with the songs it's
+ * on and the image. Covers are handled one at a time, as together they might not fit in memory.
+ * Versions of Earshot from before covers could be chosen stop after the first line.
  */
 class BackupRepository(
     private val context: Context,
     private val database: AppDatabase,
     private val settings: SettingsStore,
+    private val covers: CustomCovers,
 ) {
     suspend fun backUp(uri: Uri) = withContext(Dispatchers.IO) {
         val json = export().toString().toByteArray()
         // "wt" empties the file first, in case the user chose to replace a longer one.
-        val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Couldn't open the file")
-        GZIPOutputStream(out).use { it.write(json) }
+        val file = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Couldn't open the file")
+        GZIPOutputStream(file).buffered().use { out ->
+            out.write(json)
+            for ((cover, songs) in database.trackDao().getAll().groupBy { it.cover }) {
+                val image = cover?.let(covers::bytes) ?: continue
+                out.write("\n${songs.joinToString(",") { it.id.toString() }} ".toByteArray())
+                out.write(Base64.encode(image, Base64.NO_WRAP))
+            }
+        }
     }
 
     /**
@@ -46,13 +60,25 @@ class BackupRepository(
      * same backup twice changes nothing the second time.
      */
     suspend fun restore(uri: Uri): RestoreResult = withContext(Dispatchers.IO) {
-        val json = try {
+        try {
             val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't open the file")
-            JSONObject(String(GZIPInputStream(input).use { it.readUpTo(MAX_BACKUP_BYTES) }))
+            GZIPInputStream(input).buffered().use { file ->
+                val json = readFirstLine(file)
+                covers.change { import(json, readCovers(file)) }
+            }
         } catch (_: java.util.zip.ZipException) {
             throw NotABackupException("That file isn't an Earshot backup")
         } catch (_: java.io.EOFException) {
             throw NotABackupException("That backup is cut short, so it can't be restored")
+        } catch (_: JSONException) {
+            throw NotABackupException("That backup is damaged, so nothing was restored")
+        }
+    }
+
+    /** Everything but the covers. */
+    private fun readFirstLine(file: InputStream): JSONObject {
+        val json = try {
+            JSONObject(String(file.readLine(MAX_BACKUP_BYTES) ?: ByteArray(0)))
         } catch (_: JSONException) {
             throw NotABackupException("That file isn't an Earshot backup")
         }
@@ -60,10 +86,17 @@ class BackupRepository(
         if (json.optInt("format") > FORMAT) {
             throw NotABackupException("That backup is from a newer version of Earshot. Update Earshot, then try again")
         }
-        try {
-            import(json)
-        } catch (_: JSONException) {
-            throw NotABackupException("That backup is damaged, so nothing was restored")
+        return json
+    }
+
+    /** Saves the covers from the rest of the file. Returns the name of each song's, by the song's id in the backup. */
+    private fun readCovers(file: InputStream): Map<Long, String> {
+        val names = HashMap<Long, String>()
+        while (true) {
+            val line = String(file.readLine(MAX_COVER_BYTES) ?: return names, Charsets.ISO_8859_1)
+            val image = runCatching { Base64.decode(line.substringAfter(' ', ""), Base64.NO_WRAP) }.getOrNull() ?: continue
+            val name = covers.add(image) ?: continue
+            for (id in line.substringBefore(' ').split(',')) id.toLongOrNull()?.let { names[it] = name }
         }
     }
 
@@ -122,7 +155,7 @@ class BackupRepository(
         return json.put("settings", settings.export())
     }
 
-    private suspend fun import(json: JSONObject): RestoreResult {
+    private suspend fun import(json: JSONObject, covers: Map<Long, String>): RestoreResult {
         val result = database.withTransaction {
             val (songs, missing) = importSongs(json)
             importFolders(json)
@@ -131,6 +164,7 @@ class BackupRepository(
             val notes = importNotes(json, songs)
             importLyrics(json, songs)
             importPractice(json, songs)
+            for ((backupId, cover) in covers) songs[backupId]?.let { database.trackDao().setCoverIfNone(it, cover) }
             database.listenDao().insertAll(
                 json.objects("listens").mapNotNull { o ->
                     songs[o.getLong("song")]?.let { Listen(it, o.getLong("at"), o.getLong("ms"), o.getBoolean("counted")) }
@@ -401,5 +435,6 @@ class BackupRepository(
         /** Goes up only if older versions of Earshot couldn't read the file. Extra parts are fine. */
         private const val FORMAT = 1
         private const val MAX_BACKUP_BYTES = 256 * 1024 * 1024
+        private const val MAX_COVER_BYTES = 16 * 1024 * 1024
     }
 }

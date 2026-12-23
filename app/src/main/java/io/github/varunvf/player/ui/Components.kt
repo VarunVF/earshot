@@ -2,7 +2,9 @@
 
 package io.github.varunvf.player.ui
 
+import android.animation.ValueAnimator
 import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,12 +70,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -256,7 +263,11 @@ fun songMenu(vm: MainViewModel, track: Track, vararg extra: Pair<String, () -> U
         "Play next" to { vm.enqueue(listOf(track), next = true) },
         "Add to queue" to { vm.enqueue(listOf(track), next = false) },
         "Add to playlist" to { vm.addingToPlaylist = listOf(track) },
-    ) + extra + listOf("Song info" to { vm.openingInfo = track.id }, "Remove from library" to { vm.removeFromLibrary(listOf(track)) })
+    ) + extra + listOf(
+        "Change cover" to { vm.changingCover = track },
+        "Song info" to { vm.openingInfo = track.id },
+        "Remove from library" to { vm.removeFromLibrary(listOf(track)) },
+    )
 
 /** What to do with a whole list of songs called [name], besides playing it now. */
 fun queueMenu(vm: MainViewModel, tracks: List<Track>, name: String): List<Pair<String, () -> Unit>> = listOf(
@@ -473,6 +484,34 @@ fun MainBar(vm: MainViewModel, current: MainTab, onPick: (MainTab) -> Unit, onOp
     }
 }
 
+/**
+ * One line that slowly scrolls past if it's too long, unless the user has turned animations off.
+ * It fades out in the [edge] at each side, so the words start and end there rather than being cut.
+ */
+@Composable
+private fun ScrollingText(text: String, style: TextStyle, edge: Dp) {
+    if (!remember { ValueAnimator.areAnimatorsEnabled() }) {
+        Text(text, Modifier.padding(horizontal = edge), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        return
+    }
+    Text(
+        text,
+        style = style,
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .drawWithContent {
+                drawContent()
+                val part = edge.toPx() / size.width
+                val fade = Brush.horizontalGradient(0f to Color.Transparent, part to Color.Black, 1 - part to Color.Black, 1f to Color.Transparent)
+                drawRect(fade, blendMode = BlendMode.DstIn)
+            }
+            .basicMarquee(iterations = Int.MAX_VALUE, repeatDelayMillis = 2_500, initialDelayMillis = 2_000, velocity = 28.dp)
+            .padding(horizontal = edge),
+    )
+}
+
 /** Shows what's playing near the bottom of a screen, once something is. */
 @Composable
 fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit, atBottom: Boolean = true) {
@@ -506,17 +545,13 @@ fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit, atBottom: Boolean = 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CoverArt(track, size = 44.dp, corner = 10.dp)
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(4.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    state.title.orEmpty(),
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                ScrollingText(state.title.orEmpty(), MaterialTheme.typography.titleSmall, edge = 8.dp)
                 state.artist?.let {
                     Text(
                         it,
+                        Modifier.padding(horizontal = 8.dp),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodySmall,

@@ -6,6 +6,7 @@ Earshot plays the music files on your phone. It has no internet permission, so A
 - Songs, albums, artists, folders and playlists, with sorting and search
 - Playlists that fill themselves from rules you set
 - M3U import and export, and backup to a single file
+- Your own cover images, and a different pattern for each song without one
 - Tag editing for MP3, M4A, FLAC and Ogg Vorbis
 
 <b>For people who play along</b>

@@ -11,15 +11,15 @@ import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Reads cover art out of song files, and remembers it while the app is open. */
-class CoverLoader(private val context: Context) {
+/** Reads the covers the user has chosen and the ones in song files, and remembers them while the app is open. */
+class CoverLoader(private val context: Context, private val custom: CustomCovers) {
     /** Small covers for lists, and big ones for the player. */
     enum class CoverSize(val px: Int) { Row(160), Full(1080) }
 
     /** What's known about a song's cover. A null [bitmap] means it has none. */
     class Cover(val bitmap: Bitmap?)
 
-    private data class Key(val uri: String, val sizeBytes: Long, val size: CoverSize)
+    private data class Key(val uri: String, val sizeBytes: Long, val custom: String?, val size: CoverSize)
 
     private val cache = object : LruCache<Key, Cover>((Runtime.getRuntime().maxMemory() / 8).toInt()) {
         override fun sizeOf(key: Key, value: Cover) = 200 + (value.bitmap?.allocationByteCount ?: 0)
@@ -33,13 +33,16 @@ class CoverLoader(private val context: Context) {
 
     suspend fun load(track: Track, size: CoverSize): Cover {
         cached(track, size)?.let { return it }
-        if (track.isMissing) return Cover(null)
+        if (track.isMissing && track.cover == null) return Cover(null)
         return withContext(readers) {
-            cached(track, size) ?: Cover(read(track, size)).also { cache.put(key(track, size), it) }
+            cached(track, size) ?: Cover(chosen(track, size) ?: read(track, size)).also { cache.put(key(track, size), it) }
         }
     }
 
-    private fun key(track: Track, size: CoverSize) = Key(track.uri, track.sizeBytes, size)
+    private fun key(track: Track, size: CoverSize) = Key(track.uri, track.sizeBytes, track.cover, size)
+
+    private fun chosen(track: Track, size: CoverSize): Bitmap? =
+        track.cover?.let(custom::bytes)?.let { runCatching { decode(it, size.px) }.getOrNull() }
 
     private fun read(track: Track, size: CoverSize): Bitmap? = when (size) {
         // Android keeps small covers ready, and also finds images saved next to the songs.

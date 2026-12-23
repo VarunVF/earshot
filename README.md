@@ -28,6 +28,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 - **Remove songs without deleting them.** The file stays on your phone, and you can bring a song back with its notes and playlist places.
 - **Playlists** you reorder by dragging, with M3U import and export.
 - **Smart playlists** that fill themselves. Most played, Recently added, Not heard in a while and Has notes come ready-made, and you can set rules for your own.
+- **Your own covers.** Pick an image for any song. Songs without a cover get their own pattern and initials.
 - **Tag editing** for MP3, M4A, FLAC and Ogg Vorbis.
 - **Backup** and restore in a single file.
 
