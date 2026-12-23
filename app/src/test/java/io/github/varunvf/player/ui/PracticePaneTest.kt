@@ -3,6 +3,7 @@ package io.github.varunvf.player.ui
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -79,9 +80,9 @@ class PracticePaneTest {
     @Test
     fun loopsSeveralSectionsInARow() {
         tap("Verse")
-        compose.onNodeWithText("Looping Verse · 0:10 – 0:20").assertExists()
+        compose.onNodeWithText("Looping Verse").assertExists()
         compose.onNodeWithContentDescription("Loop Solo").performScrollTo().performClick()
-        compose.onNodeWithText("Looping Verse + Solo · 0:10 – 1:00").assertExists()
+        compose.onNodeWithText("Looping Verse + Solo").assertExists()
         assertEquals(listOf(10_000L..20_000L, 50_000L..60_000L), practice.partList)
         compose.onNodeWithContentDescription("Loop Verse").performScrollTo().performClick()
         assertEquals(50_000L to 60_000L, practice.loopStartMs to practice.loopEndMs)
@@ -110,6 +111,73 @@ class PracticePaneTest {
         compose.waitForIdle()
         assertEquals(10_000L, practice.loopStartMs)
         assertTrue("${practice.loopEndMs}", practice.loopEndMs!! in 39_000..41_000)
+    }
+
+    @Test
+    fun nudgesTheEndsOfTheLoop() {
+        tap("Verse")
+        compose.onNodeWithContentDescription("Start, 0:10.0").assertExists()
+        repeat(2) { compose.onNodeWithContentDescription("Start: more").performClick() }
+        compose.onNodeWithContentDescription("End: less").performClick()
+        assertEquals(10_200L to 19_900L, practice.loopStartMs to practice.loopEndMs)
+    }
+
+    @Test
+    fun anEndBeforeTheStartLeavesTheLoopAlone() {
+        tap("Solo")
+        position = 5_000
+        compose.onNodeWithText("End here (B)").performClick()
+        assertEquals(50_000L to 60_000L, practice.loopStartMs to practice.loopEndMs)
+        position = 55_000
+        compose.onNodeWithText("End here (B)").performClick()
+        assertEquals(55_000L, practice.loopEndMs)
+    }
+
+    @Test
+    fun theSpeedTrainerHasSomewhereToGo() {
+        compose.runOnIdle { app.practice.change { it.copy(trainer = true) } }
+        assertEquals(120, practice.trainerTarget)
+        compose.onNodeWithText("Climbs from 100% to 120%. Lower the speed above to start slower").assertExists()
+    }
+
+    @Test
+    fun closedGroupsStayClosedAndSayHowTheyAreSet() {
+        compose.onNodeWithContentDescription("Gap, None").assertExists()
+        tap("Before each repeat")
+        waitFor(hasText("Nothing"))
+        compose.onNodeWithContentDescription("Gap, None").assertDoesNotExist()
+        runBlocking { assertEquals(setOf("Before each repeat"), app.settings.closedPracticeGroups.first()) }
+        tap("Before each repeat")
+        waitFor(hasContentDescription("Gap, None"))
+    }
+
+    @Test
+    fun carriesOnOrStartsFromScratch() {
+        compose.runOnIdle { app.practice.change { it.withParts(listOf(10_000L..20_000L)).copy(speed = 70) } }
+        compose.runOnIdle { app.practice.stop() }
+        waitFor(hasText("Last time: looping Verse, 70% speed."))
+        compose.onNodeWithText("Carry on practising").performClick()
+        waitFor(hasText("Looping Verse"))
+        assertEquals(70, practice.speed)
+        compose.runOnIdle { assertEquals(10_000L, player.currentPosition) }
+        compose.runOnIdle { app.practice.stop() }
+        waitFor(hasText("Start from scratch"))
+        compose.onNodeWithText("Start from scratch").performClick()
+        waitFor(hasText("Repeating the whole song"))
+        assertEquals(100 to null, practice.speed to practice.loopStartMs)
+    }
+
+    @Test
+    fun findsTheSectionThatIsPlaying() {
+        val whole = Section(1, 1, "Song", 0, 100)
+        val verse = Section(2, 1, "Verse", 10_000, 20_000)
+        val chorus = Section(3, 1, "Chorus", 20_000, 30_000)
+        val sections = listOf(whole.copy(endMs = 90_000), verse, chorus)
+        fun at(ms: Long, vararg parts: LongRange) = sectionAt(ms, sections, parts.toList())?.name
+        assertEquals(listOf("Song", "Verse", "Chorus", null), listOf(at(5_000), at(10_000), at(20_000), at(95_000)))
+        assertEquals("Verse", at(20_100, 10_000L..20_000L)) // About to jump back.
+        assertEquals("Chorus", at(20_100, 10_000L..20_000L, 20_000L..30_000L))
+        assertEquals("Song", at(15_000, 0L..90_000L))
     }
 
     @Test

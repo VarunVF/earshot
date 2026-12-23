@@ -25,6 +25,7 @@ import io.github.varunvf.player.data.PlaylistSummary
 import io.github.varunvf.player.data.PlaylistTrack
 import io.github.varunvf.player.data.QueueSummary
 import io.github.varunvf.player.data.ScanReview
+import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.Section
 import io.github.varunvf.player.data.SettingsStore
 import io.github.varunvf.player.data.SmartRules
@@ -526,6 +527,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun deleteQueue(id: Long) {
         viewModelScope.launch { earshot.queues.delete(id) }
+    }
+
+    /** How the song was set up the last time it was practised. */
+    suspend fun lastPractice(trackId: Long): Practice? = practice.last(trackId)
+
+    /** The names of the groups of practice settings that the user has closed. */
+    val closedPracticeGroups: StateFlow<Set<String>> =
+        settings.closedPracticeGroups.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    fun setPracticeGroupClosed(group: String, closed: Boolean) {
+        viewModelScope.launch { settings.setPracticeGroupClosed(group, closed) }
     }
 
     fun sectionsFor(trackId: Long): Flow<List<Section>> = earshot.database.practiceDao().observeSections(trackId)

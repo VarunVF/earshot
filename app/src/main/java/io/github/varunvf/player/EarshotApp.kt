@@ -39,6 +39,7 @@ class EarshotApp : Application() {
             database.practiceDao(),
             scope,
             taggedBpm = { id -> database.trackDao().get(id)?.let { songFiles.tempoAndKey(it) }?.bpm },
+            onsets = { id -> database.trackDao().get(id)?.let { waveforms.onsets(it) } },
         )
     }
     val referenceTone = ReferenceTone()

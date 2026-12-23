@@ -167,6 +167,10 @@ data class Practice(
     @ColumnInfo(defaultValue = "0") val gapMs: Int = 0,
     /** Several parts to repeat one after the other, as [withParts] writes them. Null for just the one above. */
     val parts: String? = null,
+    /** Whether the user set [bpm], rather than Earshot working it out. */
+    @ColumnInfo(defaultValue = "0") val bpmChosen: Boolean = false,
+    /** How many repeats the speed trainer has counted, so that it carries on from there next time. */
+    @ColumnInfo(defaultValue = "0") val repeatsDone: Int = 0,
 ) {
     /** The parts being played one after the other, in order. Empty when it's just the loop. */
     val partList: List<LongRange>

@@ -294,6 +294,8 @@ class BackupRepository(
         .put("cents", p.cents)
         .put("gapMs", p.gapMs)
         .putOpt("parts", p.parts)
+        .put("bpmChosen", p.bpmChosen)
+        .put("repeatsDone", p.repeatsDone)
 
     private fun practiceFromJson(o: JSONObject, trackId: Long) = Practice(
         trackId = trackId,
@@ -310,6 +312,8 @@ class BackupRepository(
         cents = o.optInt("cents"),
         gapMs = o.optInt("gapMs"),
         parts = o.textOrNull("parts"),
+        bpmChosen = o.optBoolean("bpmChosen", o.getInt("bpm") != Practice.USUAL_BPM),
+        repeatsDone = o.optInt("repeatsDone"),
     )
 
     private fun songToJson(t: Track) = JSONObject()

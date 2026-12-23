@@ -12,7 +12,9 @@ import io.github.varunvf.player.data.HeardTrack
 import io.github.varunvf.player.data.ListeningStats
 import io.github.varunvf.player.data.QueueRepository
 import io.github.varunvf.player.data.track
+import io.github.varunvf.player.playback.PracticeController.Companion.endingAt
 import io.github.varunvf.player.playback.PracticeController.Companion.sensible
+import io.github.varunvf.player.playback.PracticeController.Companion.startingAt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -75,6 +77,33 @@ class PlaybackLogicTest {
         val odd = Practice(1, speed = 5, semitones = 40, loopStartMs = -5, loopEndMs = 100, bpm = 5000, trainerRepeats = 0).sensible()
         assertEquals(Practice(1, speed = 25, semitones = 12, loopStartMs = 0, loopEndMs = null, bpm = 300, trainerRepeats = 1), odd)
         assertEquals(900L, Practice(1, loopEndMs = 900).sensible().loopEndMs)
+    }
+
+    @Test
+    fun theTrainerAlwaysHasRoomToClimb() {
+        fun target(speed: Int, target: Int) = Practice(1, speed = speed, trainer = true, trainerTarget = target).sensible().trainerTarget
+        assertEquals(listOf(120, 90, 200, 200), listOf(target(100, 100), target(70, 90), target(190, 100), target(200, 200)))
+        assertEquals(100, Practice(1, trainerTarget = 100).sensible().trainerTarget)
+    }
+
+    @Test
+    fun movingOneEndOfTheLoopStopsShortOfTheOther() {
+        val practice = Practice(1, loopStartMs = 10_000, loopEndMs = 20_000)
+        assertEquals(19_500L, practice.startingAt(25_000).loopStartMs)
+        assertEquals(0L, practice.startingAt(-100).loopStartMs)
+        assertEquals(10_500L, practice.endingAt(3_000, 60_000).loopEndMs)
+        assertEquals(60_000L, practice.endingAt(70_000, 60_000).loopEndMs)
+    }
+
+    @Test
+    fun theBeatFadesUntilTheNextOne() {
+        val beats = Beats.even(bpm = 120, throughMs = 1_200, durationMs = 3_000)
+        assertEquals(listOf(200L, 700L, 1_200L, 1_700L, 2_200L, 2_700L), beats)
+        assertEquals(1f, Beats.pulse(beats, 700))
+        assertEquals(0.25f, Beats.pulse(beats, 950), 0.001f)
+        assertEquals(0f, Beats.pulse(beats, 100)) // Before the first.
+        assertEquals(0f, Beats.pulse(beats, 2_800))
+        assertEquals(0f, Beats.pulse(emptyList(), 700))
     }
 
     @Test

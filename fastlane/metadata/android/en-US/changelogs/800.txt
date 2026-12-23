@@ -1,0 +1,11 @@
+Makes practice mode quicker to use.
+
+- Tap any number to type it, such as a loop's start or the speed
+- The waveform and the loop's start and end stay on screen as you scroll
+- The section that's playing is marked in orange
+- Close the groups of settings you don't need
+- Earshot works out a song's tempo by listening to it, and a dot flashes on each beat
+- The speed trainer now aims 20% higher when it has no room to climb
+- Carry on where you left off, or start from scratch
+
+Updating keeps your library.

@@ -2,6 +2,7 @@ package io.github.varunvf.player.playback
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -10,14 +11,18 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.PlayerMessage
+import io.github.varunvf.player.data.Onsets
 import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.PracticeDao
 import kotlin.math.pow
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class PracticeState(
     val practice: Practice,
@@ -26,7 +31,17 @@ data class PracticeState(
     val repeatsDone: Int = 0,
     /** Between repeats: in the gap, or counting in. */
     val countingIn: Boolean = false,
+    /** The beats being counted, or null outside the count-in. */
+    val countIn: CountInBeats? = null,
+    /** Where the song's beats fall, or empty if that isn't known. */
+    val beats: List<Long> = emptyList(),
+    /** The tempo Earshot heard in the song. Null until it has listened, or if it couldn't tell. */
+    val heardBpm: Int? = null,
+    val tempoFrom: TempoFrom = TempoFrom.Nowhere,
 )
+
+/** Where the tempo for practising a song came from. */
+enum class TempoFrom { User, File, Song, Nowhere, StillListening }
 
 /**
  * Practice mode for the song that's playing: its own speed and key, and a part that repeats.
@@ -37,8 +52,10 @@ class PracticeController(
     private val dao: PracticeDao,
     private val scope: CoroutineScope,
     private val clicker: Clicker = AudioClicker(),
-    /** Reads the tempo from a song's tags, for the first time it's practised. */
+    /** Reads the tempo from a song's tags. */
     private val taggedBpm: suspend (trackId: Long) -> Int? = { null },
+    /** Listens to a song for its beat, which can take a few seconds. */
+    private val onsets: suspend (trackId: Long) -> Onsets? = { null },
     looper: Looper = Looper.getMainLooper(),
 ) : Player.Listener {
     private val _state = MutableStateFlow<PracticeState?>(null)
@@ -56,6 +73,10 @@ class PracticeController(
     private val handler = Handler(looper)
     private var player: ExoPlayer? = null
     private val partEnds = ArrayList<PlayerMessage>()
+    private var heard: Onsets? = null
+    private var listening: Job? = null
+    private var findingBeats: Job? = null
+    private var saving: Job? = null
     private val startMusic = Runnable {
         setCountingIn(false)
         player?.play()
@@ -73,22 +94,89 @@ class PracticeController(
         player = null
     }
 
-    /** Turns practice mode on for the current song, set up as it was last time. */
-    fun start() {
+    /**
+     * Turns practice mode on for the current song, set up as it was last time. With [fresh], only
+     * the tempo is kept.
+     */
+    fun start(fresh: Boolean = false) {
         val trackId = currentTrackId() ?: return
         scope.launch {
-            val practice = dao.get(trackId) ?: Practice(trackId, bpm = taggedBpm(trackId) ?: Practice.USUAL_BPM)
+            val saved = (last(trackId) ?: Practice(trackId))
+                .let { if (fresh) Practice(trackId, bpm = it.bpm, bpmChosen = it.bpmChosen) else it.sensible() }
+            val tagged = if (saved.bpmChosen) null else taggedBpm(trackId)
             if (currentTrackId() != trackId) return@launch
-            _state.value = PracticeState(practice, practice.speedAfter(0))
+            val practice = saved.copy(bpm = tagged ?: saved.bpm)
+            val from = if (saved.bpmChosen) TempoFrom.User else if (tagged != null) TempoFrom.File else TempoFrom.StillListening
+            val repeats = if (practice.trainer) practice.repeatsDone else 0
+            _state.value = PracticeState(practice, practice.speedAfter(repeats), repeats, tempoFrom = from)
+            if (fresh) save(practice)
             player?.pauseAtEndOfMediaItems = true
             applySpeed()
             watchLoopEnd()
+            // Playing from past the end of the loop would never come back to it.
+            val position = player?.currentPosition ?: 0
+            if (position < (practice.loopStartMs ?: 0) || position >= (practice.loopEndMs ?: Long.MAX_VALUE)) goToLoopStart()
+            listen(trackId)
+        }
+    }
+
+    /** How the song was set up the last time it was practised, or null if it never was. */
+    suspend fun last(trackId: Long): Practice? {
+        saving?.join()
+        return dao.get(trackId)
+    }
+
+    /** One after the other, so that the latest change is the one that's kept. */
+    private fun save(practice: Practice) {
+        val before = saving
+        saving = scope.launch {
+            before?.join()
+            dao.save(practice)
+        }
+    }
+
+    /** Finds the beat, and the tempo too unless something better says what it is. */
+    private fun listen(trackId: Long) {
+        listening?.cancel()
+        heard = null
+        listening = scope.launch {
+            val found = onsets(trackId)
+            val bpm = found?.let { withContext(Dispatchers.Default) { it.tempo() } }
+            val state = _state.value?.takeIf { it.practice.trackId == trackId } ?: return@launch
+            heard = found
+            _state.value = when {
+                state.tempoFrom != TempoFrom.StillListening -> state.copy(heardBpm = bpm)
+                bpm == null -> state.copy(tempoFrom = TempoFrom.Nowhere)
+                else -> state.copy(heardBpm = bpm, tempoFrom = TempoFrom.Song, practice = state.practice.copy(bpm = bpm))
+            }
+            findBeats()
+        }
+    }
+
+    /** Works out where the beats fall at the tempo that's set. */
+    private fun findBeats() {
+        findingBeats?.cancel()
+        val state = _state.value ?: return
+        val practice = state.practice
+        val onsets = heard
+        val duration = player?.duration?.takeIf { it != C.TIME_UNSET } ?: 0
+        findingBeats = scope.launch {
+            val beats = when {
+                state.tempoFrom == TempoFrom.Nowhere || state.tempoFrom == TempoFrom.StillListening -> emptyList()
+                // The count-in leads into the start of the loop, so that's on a beat.
+                onsets == null -> Beats.even(practice.bpm, practice.loopStartMs ?: 0, duration)
+                else -> withContext(Dispatchers.Default) { onsets.beats(practice.bpm) }
+            }
+            _state.value = _state.value?.copy(beats = beats)
         }
     }
 
     fun stop() {
         if (_state.value == null) return
         cancelCountIn()
+        listening?.cancel()
+        findingBeats?.cancel()
+        heard = null
         _state.value = null
         forgetPartEnds()
         player?.playbackParameters = PlaybackParameters.DEFAULT
@@ -97,15 +185,32 @@ class PracticeController(
 
     fun change(edit: (Practice) -> Practice) {
         val old = _state.value ?: return
-        val new = edit(old.practice).sensible()
+        val edited = edit(old.practice).sensible()
+        val newTempo = edited.bpm != old.practice.bpm
         // Changing the speed or the loop starts the trainer over.
         val restart = listOf<(Practice) -> Any?>({ it.speed }, { it.loopStartMs }, { it.loopEndMs }, { it.parts }, { it.trainer })
-            .any { it(old.practice) != it(new) }
+            .any { it(old.practice) != it(edited) }
         val repeats = if (restart) 0 else old.repeatsDone
-        _state.value = old.copy(practice = new, repeatsDone = repeats, speed = new.speedAfter(repeats))
+        val new = edited.copy(repeatsDone = repeats, bpmChosen = edited.bpmChosen || newTempo)
+        _state.value = old.copy(
+            practice = new,
+            repeatsDone = repeats,
+            speed = new.speedAfter(repeats),
+            tempoFrom = if (newTempo) TempoFrom.User else old.tempoFrom,
+        )
         applySpeed()
         watchLoopEnd()
-        scope.launch { dao.save(new) }
+        if (newTempo || heard == null && new.loopStartMs != old.practice.loopStartMs) findBeats()
+        save(new)
+    }
+
+    /** Takes the speed trainer back to the speed it starts from. */
+    fun restartTrainer() {
+        val state = _state.value ?: return
+        val practice = state.practice.copy(repeatsDone = 0)
+        _state.value = state.copy(practice = practice, repeatsDone = 0, speed = practice.speedAfter(0))
+        applySpeed()
+        save(practice)
     }
 
     /** Moves to the start of the part that repeats. */
@@ -142,7 +247,7 @@ class PracticeController(
             return
         }
         val beatMs = CountIn.beatMs(state.practice.bpm, state.speed)
-        setCountingIn(true)
+        setCountingIn(true, CountInBeats(SystemClock.uptimeMillis(), state.practice.countInBeats, beatMs))
         clicker.play(state.practice.countInBeats, beatMs)
         handler.postDelayed(startMusic, beatMs * state.practice.countInBeats)
     }
@@ -154,8 +259,8 @@ class PracticeController(
         setCountingIn(false)
     }
 
-    private fun setCountingIn(on: Boolean) {
-        _state.value = _state.value?.copy(countingIn = on)
+    private fun setCountingIn(on: Boolean, beats: CountInBeats? = null) {
+        _state.value = _state.value?.copy(countingIn = on, countIn = beats)
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -173,8 +278,10 @@ class PracticeController(
         val state = _state.value ?: return
         val player = player ?: return
         val repeats = state.repeatsDone + 1
-        _state.value = state.copy(repeatsDone = repeats, speed = state.practice.speedAfter(repeats))
+        val practice = state.practice.copy(repeatsDone = repeats)
+        _state.value = state.copy(practice = practice, repeatsDone = repeats, speed = practice.speedAfter(repeats))
         applySpeed()
+        if (practice.trainer) save(practice)
         val gapMs = state.practice.gapMs
         if (state.practice.countInBeats > 0 || gapMs > 0) player.pause()
         player.seekTo(state.practice.loopStartMs ?: 0)
@@ -223,6 +330,12 @@ class PracticeController(
 
     companion object {
         val SPEEDS = 25..200
+        val TEMPOS = 30..300
+        val TRAINER_STEPS = 1..50
+        val TRAINER_REPEATS = 1..50
+
+        /** How much faster than the starting speed the trainer aims for, until the user says. */
+        const val USUAL_CLIMB = 20
         val SEMITONES = -12..12
         val CENTS = -50..50
         const val LONGEST_GAP_MS = 4000
@@ -237,23 +350,36 @@ class PracticeController(
 
         private const val TOUCHING_MS = 50
 
-        /** Keeps every value in range, and drops a loop end that isn't after its start. */
+        /** Moves the start of the loop, but no further than just before its end. */
+        fun Practice.startingAt(ms: Long): Practice =
+            copy(loopStartMs = ms.coerceAtMost((loopEndMs ?: Long.MAX_VALUE) - SHORTEST_LOOP_MS).coerceAtLeast(0))
+
+        /** Moves the end of the loop, but no further back than just after its start. */
+        fun Practice.endingAt(ms: Long, durationMs: Long): Practice =
+            copy(loopEndMs = ms.coerceAtMost(durationMs).coerceAtLeast((loopStartMs ?: 0) + SHORTEST_LOOP_MS))
+
+        /**
+         * Keeps every value in range, drops a loop end that isn't after its start, and gives the
+         * speed trainer somewhere to go.
+         */
         fun Practice.sensible(): Practice {
             val start = loopStartMs?.coerceAtLeast(0)
             // Moving either end by hand leaves a plain loop.
             val sameParts = partList.let { it.firstOrNull()?.first == loopStartMs && it.maxOfOrNull { p -> p.last } == loopEndMs }
+            val from = speed.coerceIn(SPEEDS)
+            val to = trainerTarget.coerceIn(SPEEDS)
             return copy(
                 parts = parts.takeIf { sameParts },
                 cents = cents.coerceIn(CENTS),
                 gapMs = gapMs.coerceIn(0, LONGEST_GAP_MS),
-                speed = speed.coerceIn(SPEEDS),
+                speed = from,
                 semitones = semitones.coerceIn(SEMITONES),
                 loopStartMs = start,
                 loopEndMs = loopEndMs?.takeIf { it >= (start ?: 0) + SHORTEST_LOOP_MS },
-                bpm = bpm.coerceIn(30, 300),
-                trainerTarget = trainerTarget.coerceIn(SPEEDS),
-                trainerStep = trainerStep.coerceIn(1, 50),
-                trainerRepeats = trainerRepeats.coerceIn(1, 50),
+                bpm = bpm.coerceIn(TEMPOS),
+                trainerTarget = if (trainer && to <= from) (from + USUAL_CLIMB).coerceAtMost(SPEEDS.last) else to,
+                trainerStep = trainerStep.coerceIn(TRAINER_STEPS),
+                trainerRepeats = trainerRepeats.coerceIn(TRAINER_REPEATS),
             )
         }
     }

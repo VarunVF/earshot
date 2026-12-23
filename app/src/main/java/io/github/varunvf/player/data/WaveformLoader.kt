@@ -39,32 +39,43 @@ class WaveformBuilder(private val bars: Int, private val durationUs: Long) {
     }
 }
 
-/** Draws a song's shape by decoding all of it once. The result is small, so it's kept in the cache. */
+/**
+ * Draws a song's shape and finds where its sounds start, by decoding all of it once. The results are
+ * small, so they're kept in the cache.
+ */
 class WaveformLoader(private val context: Context) {
-    private val recent = LruCache<String, ByteArray>(8)
+    private val recentShapes = LruCache<String, ByteArray>(8)
+    private val recentOnsets = LruCache<String, ByteArray>(2)
 
     /** One at a time, because each uses one of the phone's few decoders. */
     private val lock = Mutex()
 
-    /** Null if the song is very long, or can't be decoded here. */
-    suspend fun load(track: Track): ByteArray? {
+    /** How loud the song is along its length. Null if it's very long, or can't be decoded here. */
+    suspend fun load(track: Track): ByteArray? = read(track, SHAPES, recentShapes) { it.size == BARS }
+
+    /** Null in the same cases as [load]. */
+    suspend fun onsets(track: Track): Onsets? = read(track, ONSETS, recentOnsets) { it.isNotEmpty() }?.let(::Onsets)
+
+    private suspend fun read(track: Track, folder: String, recent: LruCache<String, ByteArray>, isWhole: (ByteArray) -> Boolean): ByteArray? {
         if (track.isMissing || track.durationMs !in 1..LONGEST_MS) return null
         val name = "${track.id}-${track.sizeBytes}-${track.durationMs}"
         recent.get(name)?.let { return it }
         return withContext(Dispatchers.IO) {
             lock.withLock {
-                val file = File(File(context.cacheDir, "waveforms").apply { mkdirs() }, name)
-                val saved = runCatching { file.readBytes() }.getOrNull()?.takeIf { it.size == BARS }
-                val waveform = saved ?: runCatching { decode(track) { ensureActive() } }
+                fun file(folder: String) = File(File(context.cacheDir, folder).apply { mkdirs() }, name)
+                val saved = runCatching { file(folder).readBytes() }.getOrNull()?.takeIf(isWhole)
+                val found = saved ?: runCatching { decode(track) { ensureActive() } }
                     .onFailure { ensureActive() }
                     .getOrNull()
-                    ?.also { runCatching { file.writeBytes(it) } }
-                waveform?.also { recent.put(name, it) }
+                    ?.also { made -> made.forEach { (kind, bytes) -> runCatching { file(kind).writeBytes(bytes) } } }
+                    ?.get(folder)
+                found?.also { recent.put(name, it) }
             }
         }
     }
 
-    private fun decode(track: Track, checkActive: () -> Unit): ByteArray? {
+    /** What to keep about the song, by the folder it goes in. */
+    private fun decode(track: Track, checkActive: () -> Unit): Map<String, ByteArray>? {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -75,16 +86,20 @@ class WaveformLoader(private val context: Context) {
             extractor.selectTrack(index)
             val format = extractor.getTrackFormat(index)
             val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else track.durationMs * 1000
-            val builder = WaveformBuilder(BARS, durationUs)
+            val waveform = WaveformBuilder(BARS, durationUs)
+            val onsets = OnsetBuilder(durationUs)
+            fun result() = mapOf(SHAPES to waveform.build(), ONSETS to onsets.build().strengths)
             val decoder = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!).also { codec = it }
             decoder.configure(format, null, null, 0)
             decoder.start()
 
             var float = false
-            var samplesPerMs = 0.0
+            var rate = 0
+            var channels = 0
             fun readOutputFormat(out: MediaFormat) {
                 float = out.containsKey(MediaFormat.KEY_PCM_ENCODING) && out.getInteger(MediaFormat.KEY_PCM_ENCODING) == PcmFormat.ENCODING_PCM_FLOAT
-                samplesPerMs = out.getInteger(MediaFormat.KEY_SAMPLE_RATE) * out.getInteger(MediaFormat.KEY_CHANNEL_COUNT) / 1000.0
+                rate = out.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                channels = out.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
             }
             readOutputFormat(format)
 
@@ -106,12 +121,12 @@ class WaveformLoader(private val context: Context) {
                 when (val slot = decoder.dequeueOutputBuffer(info, WAIT_US)) {
                     MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> readOutputFormat(decoder.outputFormat)
                     // Some decoders never say they've finished.
-                    MediaCodec.INFO_TRY_AGAIN_LATER -> if (inputDone && ++idle > 200) return builder.build()
+                    MediaCodec.INFO_TRY_AGAIN_LATER -> if (inputDone && ++idle > 200) return result()
                     else -> if (slot >= 0) {
                         idle = 0
-                        decoder.getOutputBuffer(slot)?.let { measure(it, info, float, samplesPerMs, builder) }
+                        decoder.getOutputBuffer(slot)?.let { measure(it, info, float, rate, channels, waveform, onsets) }
                         decoder.releaseOutputBuffer(slot, false)
-                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return builder.build()
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return result()
                     }
                 }
             }
@@ -122,21 +137,34 @@ class WaveformLoader(private val context: Context) {
         }
     }
 
-    /** Looks at some of the samples, which is plenty for a picture. */
-    private fun measure(buffer: ByteBuffer, info: MediaCodec.BufferInfo, float: Boolean, samplesPerMs: Double, into: WaveformBuilder) {
+    private fun measure(
+        buffer: ByteBuffer,
+        info: MediaCodec.BufferInfo,
+        float: Boolean,
+        rate: Int,
+        channels: Int,
+        waveform: WaveformBuilder,
+        onsets: OnsetBuilder,
+    ) {
         buffer.position(info.offset).limit(info.offset + info.size)
         val pcm = buffer.slice().order(ByteOrder.nativeOrder())
         val count = info.size / if (float) 4 else 2
-        var i = 0
-        while (i < count) {
-            val level = if (float) pcm.getFloat(i * 4) else pcm.getShort(i * 2) / 32768f
-            into.add(info.presentationTimeUs + (i / samplesPerMs * 1000).toLong(), level.takeIf { abs(it) <= 1f } ?: 1f)
-            i += SAMPLE_STEP
+        fun level(i: Int) = (if (float) pcm.getFloat(i * 4) else pcm.getShort(i * 2) / 32768f).takeIf { abs(it) <= 1f } ?: 1f
+        // Some of the samples are plenty for a picture.
+        for (i in 0 until count step SAMPLE_STEP) {
+            waveform.add(info.presentationTimeUs + i / channels * 1_000_000L / rate, level(i))
+        }
+        for (moment in 0 until count / channels) {
+            var sum = 0f
+            for (channel in 0 until channels) sum += level(moment * channels + channel)
+            onsets.add(info.presentationTimeUs + moment * 1_000_000L / rate, sum / channels, rate)
         }
     }
 
     companion object {
         const val BARS = 400
+        private const val SHAPES = "waveforms"
+        private const val ONSETS = "onsets"
         private const val LONGEST_MS = 20 * 60_000L
         private const val WAIT_US = 5_000L
 

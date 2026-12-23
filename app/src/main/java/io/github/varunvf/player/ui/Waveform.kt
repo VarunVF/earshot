@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -31,8 +32,9 @@ import kotlin.math.roundToInt
 private enum class Grip { Start, End, Position }
 
 /**
- * The song's shape, with its sections named above and the parts that repeat lit up. Tap or drag to
- * move through the song, or drag either edge of the loop to move it.
+ * The song's shape, with its sections named above, the parts that repeat lit up, and the section
+ * that's playing marked. Tap or drag to move through the song, or drag either edge of the loop to
+ * move it.
  */
 @Composable
 fun Waveform(
@@ -42,6 +44,8 @@ fun Waveform(
     position: () -> Long,
     parts: List<LongRange>,
     sections: List<Section>,
+    /** The section that's playing. */
+    current: Section?,
     onSeek: (Long) -> Unit,
     onMoveStart: (Long) -> Unit,
     onMoveEnd: (Long) -> Unit,
@@ -52,6 +56,7 @@ fun Waveform(
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val idle = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
     val lit = MaterialTheme.colorScheme.secondary
+    val playing = MaterialTheme.colorScheme.primary
     val head = MaterialTheme.colorScheme.onSurface
     val duration = durationMs.coerceAtLeast(1)
     var dragging by remember { mutableStateOf<Pair<Grip, Long>?>(null) }
@@ -117,7 +122,8 @@ fun Waveform(
             val room = x(minOf(section.endMs, sections.getOrNull(i + 1)?.startMs?.takeIf { it > section.startMs } ?: section.endMs)) - left
             val pad = 4.dp.toPx()
             val on = shown.any { section.startMs >= it.first && section.endMs <= it.last }
-            drawLine(if (on) lit else idle, Offset(left, 0f), Offset(left, top - pad), strokeWidth = 1.dp.toPx())
+            val colour = if (section.id == current?.id) playing else if (on) lit else null
+            drawLine(colour ?: idle, Offset(left, 0f), Offset(left, top - pad), strokeWidth = 1.dp.toPx())
             if (room > pad * 4) {
                 val text = measurer.measure(
                     section.name,
@@ -126,8 +132,15 @@ fun Waveform(
                     maxLines = 1,
                     constraints = Constraints(maxWidth = (room - pad).roundToInt()),
                 )
-                drawText(text, if (on) lit else quiet, Offset(left + pad, 0f))
+                drawText(text, colour ?: quiet, Offset(left + pad, 0f))
             }
+        }
+
+        if (current != null) {
+            val corner = Offset(x(current.startMs), top)
+            val area = Size(x(current.endMs) - corner.x, size.height - top)
+            drawRoundRect(playing.copy(alpha = 0.14f), corner, area, CornerRadius(6.dp.toPx()))
+            drawRoundRect(playing, corner, area, CornerRadius(6.dp.toPx()), Stroke(1.5.dp.toPx()))
         }
 
         // As many bars as fit, each as tall as the loudest part of the song it stands for.
@@ -142,7 +155,7 @@ fun Waveform(
             val height = (level / 100f * tallest).coerceAtLeast(2.dp.toPx())
             val ms = ((i + 0.5f) / count * duration).toLong()
             drawRoundRect(
-                if (shown.any { ms in it }) lit else idle,
+                if (current != null && ms in current.startMs..current.endMs) playing else if (shown.any { ms in it }) lit else idle,
                 topLeft = Offset(i * step, top + (tallest - height) / 2),
                 size = Size(step * 0.6f, height),
                 cornerRadius = CornerRadius(step * 0.3f),
