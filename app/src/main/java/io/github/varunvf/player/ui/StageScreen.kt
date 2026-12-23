@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -66,8 +67,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.MainActivity
+import io.github.varunvf.player.data.Lyrics
+import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.PlaylistTrack
-import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.formatDuration
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
@@ -75,9 +77,13 @@ import io.github.varunvf.player.playback.PlayerUiState
 import io.github.varunvf.player.playback.StageOptions
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 private val quiet = Color(0xFFB8B8C0)
+
+/** For notes. Not from the theme, whose colours can be too dark to read on black. */
+private val cue = Color(0xFFFF8A6B)
 
 /**
  * A playlist as a setlist: this song, its note and lyrics, and the one after, in type that can
@@ -154,10 +160,10 @@ private fun StageExplanation(onDismiss: () -> Unit) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text("For performing or rehearsing with this playlist as your setlist.")
-                StagePoint(EarshotIcons.Lyrics, "Easy to read from a stand", "Titles, lyrics and your notes are in large type, and the screen stays on.")
+                StagePoint(EarshotIcons.Lyrics, "Easy to read from a stand", "The title, lyrics and your notes on the song are in large type, and the screen stays on. Notes at a moment appear when the song gets there.")
                 StagePoint(EarshotIcons.Queue, "One song at a time", "You see what's next. Earshot waits for you after each song, unless you change that in Settings.")
                 StagePoint(EarshotIcons.Play, "Hands-free", "Start and pause with a Bluetooth foot pedal or headset buttons. Settings has more they can do.")
-                StagePoint(EarshotIcons.Note, "Set up each song", "In the playlist, tap the three dots beside a song, then On stage, to add a note, a start time or its own volume.")
+                StagePoint(EarshotIcons.Note, "Set up each song", "In the playlist, tap the three dots beside a song, then On stage, to choose where it starts, how loud it is and what happens after it. Add notes in the player.")
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text("Got it") } },
@@ -191,20 +197,32 @@ private fun Setlist(
         }
     }
     val next = songs.getOrNull(state.index + 1)
-    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 8.dp)) {
-        if (maxHeight < 480.dp) {
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
-                    SongHeading(current, state.index, songs.size, titleLines = 1)
+    key(current.entryId) {
+        val notes by remember { vm.notesFor(current.track.id) }.collectAsStateWithLifecycle(emptyList())
+        val found by remember { vm.lyricsFor(current.track) }.collectAsStateWithLifecycle(null)
+        val words = found?.lyrics?.takeIf { it.lines.isNotEmpty() }
+        val general = notes.filter { it.positionMs == null }
+        val reached = notes.reachedAt(position)
+        BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 8.dp)) {
+            if (maxHeight < 480.dp) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                    Column(Modifier.weight(1f).fillMaxHeight()) {
+                        SongHeading(current, state.index, songs.size, titleLines = 1)
+                        SongNotes(general, Modifier.weight(1f))
+                        ReachedNote(reached, maxLines = 2)
+                        StageControls(vm, state, position, next)
+                    }
+                    StageLyrics(words, lyrics, { position }, Modifier.weight(1f).padding(end = 40.dp))
+                }
+            } else {
+                val most = maxHeight * 0.3f
+                Column(Modifier.fillMaxSize()) {
+                    SongHeading(current, state.index, songs.size, titleLines = 3)
+                    SongNotes(general, if (words == null) Modifier.weight(1f) else Modifier.heightIn(max = most))
+                    if (words != null) StageLyrics(words, lyrics, { position }, Modifier.weight(1f).fillMaxWidth())
+                    ReachedNote(reached, maxLines = 3)
                     StageControls(vm, state, position, next)
                 }
-                key(current.entryId) { StageLyrics(vm, current.track, lyrics, { position }, Modifier.weight(1f).padding(end = 40.dp)) }
-            }
-        } else {
-            Column(Modifier.fillMaxSize()) {
-                SongHeading(current, state.index, songs.size, titleLines = 3)
-                key(current.entryId) { StageLyrics(vm, current.track, lyrics, { position }, Modifier.weight(1f).fillMaxWidth()) }
-                StageControls(vm, state, position, next)
             }
         }
     }
@@ -223,16 +241,43 @@ private fun SongHeading(song: PlaylistTrack, index: Int, count: Int, titleLines:
             overflow = TextOverflow.Ellipsis,
         )
         song.track.artist?.let { Text(it, color = quiet, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        song.stageNote?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontSize = 26.sp, lineHeight = 32.sp) }
+    }
+}
+
+/** The last note the song has come to by [position]. It stays up until the next. */
+internal fun List<Note>.reachedAt(position: Long): Note? =
+    filter { it.positionMs != null && it.positionMs <= position }.maxByOrNull { it.positionMs!! }
+
+/** The notes about the whole song, which stay up. They scroll if there are too many to fit. */
+@Composable
+private fun SongNotes(notes: List<Note>, modifier: Modifier) {
+    Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (note in notes) Text(note.text, color = cue, fontSize = 26.sp, lineHeight = 32.sp)
+    }
+}
+
+/** The note on the part of the song that's playing, with the time it's for. */
+@Composable
+private fun ReachedNote(note: Note?, maxLines: Int) {
+    val at = note?.positionMs ?: return
+    Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(formatPosition(at), Modifier.alignByBaseline(), color = quiet, fontSize = 18.sp)
+        Text(
+            note.text,
+            Modifier.alignByBaseline(),
+            color = cue,
+            fontSize = 26.sp,
+            lineHeight = 32.sp,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
-private fun StageLyrics(vm: MainViewModel, track: Track, list: LazyListState, position: () -> Long, modifier: Modifier) {
-    val found by remember(track.id) { vm.lyricsFor(track) }.collectAsStateWithLifecycle(null)
-    val lyrics = found?.lyrics
+private fun StageLyrics(lyrics: Lyrics?, list: LazyListState, position: () -> Long, modifier: Modifier) {
     val line = if (lyrics?.synced == true) lyrics.lineAt(position()) else -1
-    LaunchedEffect(track.id) { list.scrollToItem(0) }
+    LaunchedEffect(Unit) { list.scrollToItem(0) }
     LaunchedEffect(line) {
         if (line >= 0 && !list.isScrollInProgress) {
             list.animateScrollToItem(line, scrollOffset = -list.layoutInfo.viewportSize.height / 3)
@@ -254,6 +299,8 @@ private fun StageLyrics(vm: MainViewModel, track: Track, list: LazyListState, po
 
 @Composable
 private fun StageControls(vm: MainViewModel, state: PlayerUiState, position: Long, next: PlaylistTrack?) {
+    val nextNotes by remember(next?.track?.id) { next?.let { vm.notesFor(it.track.id) } ?: flowOf(emptyList()) }
+        .collectAsStateWithLifecycle(emptyList())
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -277,7 +324,9 @@ private fun StageControls(vm: MainViewModel, state: PlayerUiState, position: Lon
         }
         Text(
             if (next == null) "Last song"
-            else "Next: " + listOfNotNull(next.track.title, next.stageNote, formatDuration(next.track.durationMs)).joinToString(" · "),
+            else // With its notes, such as a capo or a tuning to get ready.
+            "Next: " + (listOf(next.track.title, formatDuration(next.track.durationMs)) + nextNotes.filter { it.positionMs == null }.map { it.text.replace('\n', ' ') })
+                .joinToString(" · "),
             color = quiet,
             fontSize = 20.sp,
             maxLines = 2,
@@ -302,10 +351,9 @@ private fun PedalKeys(vm: MainViewModel, onAction: (PedalAction) -> Unit) {
     }
 }
 
-/** What stage mode shows and does for one song in one playlist. */
+/** How stage mode plays one song in one playlist. */
 @Composable
-fun StageOptionsDialog(entry: PlaylistTrack, onSave: (note: String, options: StageOptions) -> Unit, onDismiss: () -> Unit) {
-    var note by rememberSaveable(entry.entryId) { mutableStateOf(entry.stageNote.orEmpty()) }
+fun StageOptionsDialog(entry: PlaylistTrack, onSave: (StageOptions) -> Unit, onDismiss: () -> Unit) {
     var start by rememberSaveable(entry.entryId) { mutableStateOf(formatPosition(entry.stageStartMs)) }
     var trim by rememberSaveable(entry.entryId) { mutableIntStateOf(entry.stageTrimDb) }
     var playsOn by rememberSaveable(entry.entryId) { mutableStateOf(entry.stagePlaysOn) }
@@ -315,14 +363,7 @@ fun StageOptionsDialog(entry: PlaylistTrack, onSave: (note: String, options: Sta
         title = { Text("On stage") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("For ${entry.track.title} in stage mode, in this playlist only.")
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("Note") },
-                    placeholder = { Text("Capo 2, start softly") },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Text("For ${entry.track.title} in stage mode, in this playlist only. Notes you add to the song in the player show there too.")
                 OutlinedTextField(
                     value = start,
                     onValueChange = { start = it },
@@ -352,7 +393,7 @@ fun StageOptionsDialog(entry: PlaylistTrack, onSave: (note: String, options: Sta
         },
         confirmButton = {
             TextButton(
-                onClick = { onDismiss(); onSave(note, StageOptions(startMs ?: 0, trim, playsOn)) },
+                onClick = { onDismiss(); onSave(StageOptions(startMs ?: 0, trim, playsOn)) },
                 enabled = startMs != null,
             ) { Text("Save") }
         },

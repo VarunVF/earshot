@@ -3,6 +3,7 @@ package io.github.varunvf.player.data
 import android.content.Context
 import androidx.room.AutoMigration
 import androidx.room.migration.AutoMigrationSpec
+import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
@@ -19,6 +20,7 @@ import androidx.room.RoomDatabase
 // 6: genres, more practice and stage options, and queues the user has put together
 // 7: who set the tempo for practice, and how far the speed trainer got (0.8.0)
 // 8: where the user tapped a beat (0.8.2)
+// 9: stage notes became ordinary notes on the song (0.8.5)
 @Database(
     entities = [
         Track::class,
@@ -36,7 +38,7 @@ import androidx.room.RoomDatabase
         QueueEntry::class,
         Listen::class,
     ],
-    version = 8,
+    version = 9,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -65,10 +67,42 @@ abstract class AppDatabase : RoomDatabase() {
             db.execSQL("UPDATE practice SET bpmChosen = 1 WHERE bpm != ${Practice.USUAL_BPM}")
     }
 
+    /** Keeps each stage note as a note on the whole song, once if several playlists say the same. */
+    private object StageNotesToNotes : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                INSERT INTO notes (trackId, positionMs, text, createdAt)
+                SELECT DISTINCT e.trackId, NULL, TRIM(e.note), CAST(strftime('%s', 'now') AS INTEGER) * 1000
+                FROM playlist_entries e
+                WHERE TRIM(COALESCE(e.note, '')) != '' AND NOT EXISTS (
+                    SELECT 1 FROM notes n WHERE n.trackId = e.trackId AND n.positionMs IS NULL AND n.text = TRIM(e.note)
+                )
+                """,
+            )
+            // Older versions of Android can't drop a column, so the table is made again without it.
+            db.execSQL(
+                "CREATE TABLE playlist_entries_new (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`playlistId` INTEGER NOT NULL, `trackId` INTEGER NOT NULL, `position` INTEGER NOT NULL, " +
+                    "`startMs` INTEGER NOT NULL DEFAULT 0, `trimDb` INTEGER NOT NULL DEFAULT 0, `playsOn` INTEGER, " +
+                    "FOREIGN KEY(`playlistId`) REFERENCES `playlists`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                    "FOREIGN KEY(`trackId`) REFERENCES `tracks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL(
+                "INSERT INTO playlist_entries_new (id, playlistId, trackId, position, startMs, trimDb, playsOn) " +
+                    "SELECT id, playlistId, trackId, position, startMs, trimDb, playsOn FROM playlist_entries",
+            )
+            db.execSQL("DROP TABLE playlist_entries")
+            db.execSQL("ALTER TABLE playlist_entries_new RENAME TO playlist_entries")
+            db.execSQL("CREATE INDEX `index_playlist_entries_playlistId_position` ON `playlist_entries` (`playlistId`, `position`)")
+            db.execSQL("CREATE INDEX `index_playlist_entries_trackId` ON `playlist_entries` (`trackId`)")
+        }
+    }
+
     companion object {
         const val FILE_NAME = "earshot.db"
 
         fun build(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, FILE_NAME).build()
+            Room.databaseBuilder(context, AppDatabase::class.java, FILE_NAME).addMigrations(StageNotesToNotes).build()
     }
 }

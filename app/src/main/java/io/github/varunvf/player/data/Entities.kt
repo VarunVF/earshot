@@ -81,8 +81,6 @@ data class PlaylistEntry(
     val playlistId: Long,
     val trackId: Long,
     val position: Int,
-    /** What to remember when playing this on stage, such as "Capo 2". */
-    val note: String? = null,
     /** Where stage mode starts the song. */
     @ColumnInfo(defaultValue = "0") val startMs: Long = 0,
     /** How much louder or quieter stage mode plays it, in decibels. */

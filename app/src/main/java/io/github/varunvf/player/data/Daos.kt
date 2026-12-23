@@ -134,7 +134,6 @@ data class PlaylistSummary(
 data class PlaylistTrack(
     val entryId: Long,
     @Embedded val track: Track,
-    val stageNote: String? = null,
     val stageStartMs: Long = 0,
     val stageTrimDb: Int = 0,
     val stagePlaysOn: Boolean? = null,
@@ -157,7 +156,7 @@ interface PlaylistDao {
 
     @Query(
         """
-        SELECT e.id AS entryId, e.note AS stageNote, e.startMs AS stageStartMs, e.trimDb AS stageTrimDb,
+        SELECT e.id AS entryId, e.startMs AS stageStartMs, e.trimDb AS stageTrimDb,
             e.playsOn AS stagePlaysOn, t.*
         FROM playlist_entries e JOIN tracks t ON t.id = e.trackId
         WHERE e.playlistId = :playlistId
@@ -196,9 +195,6 @@ interface PlaylistDao {
     @Query("DELETE FROM playlist_entries WHERE id = :entryId")
     suspend fun deleteEntry(entryId: Long)
 
-    @Query("UPDATE playlist_entries SET note = :note WHERE id = :entryId")
-    suspend fun setNote(entryId: Long, note: String?)
-
     @Query("UPDATE playlist_entries SET startMs = :startMs, trimDb = :trimDb, playsOn = :playsOn WHERE id = :entryId")
     suspend fun setStageOptions(entryId: Long, startMs: Long, trimDb: Int, playsOn: Boolean?)
 
@@ -211,7 +207,7 @@ interface PlaylistDao {
         insertEntries(trackIds.mapIndexed { i, id -> PlaylistEntry(playlistId = playlistId, trackId = id, position = start + i) })
     }
 
-    /** Makes a playlist from a backup. The entries say which songs, with their stage notes and options. */
+    /** Makes a playlist from a backup. The entries say which songs, with their stage options. */
     @Transaction
     suspend fun createWithEntries(playlist: Playlist, entries: List<PlaylistEntry>) {
         val id = insert(playlist)

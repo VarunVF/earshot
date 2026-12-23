@@ -291,7 +291,6 @@ fun PlaylistScreen(
                 TrackRow(
                     track = entry.track,
                     isCurrent = player.mediaId == entry.track.id.toString(),
-                    note = entry.stageNote,
                     selection = selection,
                     onClick = { vm.player.playTracks(tracks, index, name) },
                     onFavourite = { vm.toggleFavourite(entry.track) },
@@ -340,7 +339,7 @@ fun PlaylistScreen(
     }
 
     shown?.firstOrNull { it.entryId == notingEntry }?.let { entry ->
-        StageOptionsDialog(entry, onSave = { note, options -> vm.setStageOptions(entry.entryId, note, options) }, onDismiss = { notingEntry = null })
+        StageOptionsDialog(entry, onSave = { vm.setStageOptions(entry.entryId, it) }, onDismiss = { notingEntry = null })
     }
     if (renaming) {
         PlaylistNameDialog(
