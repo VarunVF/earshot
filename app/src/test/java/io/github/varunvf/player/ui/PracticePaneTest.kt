@@ -93,6 +93,7 @@ class PracticePaneTest {
         tap("Mark sections as it plays")
         position = 30_000
         tap("Next section")
+        waitFor(hasText("0:00 to 0:30")) // The next one's name depends on this one being there.
         position = 45_000
         tap("Finish")
         waitFor(hasText("0:30 to 0:45"))
