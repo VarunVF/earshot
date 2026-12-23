@@ -199,6 +199,15 @@ class PlayerConnection(
         }
     }
 
+    /** Shows the song's new cover in the notification and on the lock screen, without interrupting it. */
+    fun showCover(track: Track) {
+        val c = controller ?: return
+        for (i in 0 until c.mediaItemCount) {
+            val item = c.getMediaItemAt(i)
+            if (item.mediaId == track.id.toString()) c.replaceMediaItem(i, track.toMediaItem(StageOptions.of(item)))
+        }
+    }
+
     fun shuffleTracks(tracks: List<Track>, name: String) {
         if (tracks.isEmpty()) return
         // Doesn't open with something that goes on for an hour, unless that's all there is.

@@ -82,6 +82,23 @@ class PlaybackServiceTest {
         waitUntil("nothing left") { connection.queue.value.isEmpty() && connection.state.value.mediaId == null }
     }
 
+    @Test
+    fun showsANewCoverWithoutChangingTheQueue() {
+        connection.playTracks(listOf(songs[2], songs[0], songs[2]), 2, "All songs")
+        waitUntil("playing Lune") { connection.state.value.title == "Lune" }
+        fun covers() = app.livePlayer!!.let { p -> (0 until p.mediaItemCount).map { p.getMediaItemAt(it).mediaMetadata.artworkUri } }
+        val address = CoverBitmapLoader.address("sea.jpg")
+
+        connection.showCover(songs[2].copy(cover = "sea.jpg"))
+        waitUntil("showing it") { covers() == listOf(address, null, address) }
+        assertEquals(address, app.livePlayer?.mediaMetadata?.artworkUri)
+        assertEquals(2, app.livePlayer?.currentMediaItemIndex)
+        assertEquals(songs[2].uri, app.livePlayer?.currentMediaItem?.localConfiguration?.uri.toString())
+
+        connection.showCover(songs[2])
+        waitUntil("back to usual") { covers() == listOf(null, null, null) }
+    }
+
     /** As the heart in the notification does. */
     @Test
     fun lovesTheSongThatIsPlaying() {

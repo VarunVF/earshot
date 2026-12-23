@@ -1,6 +1,8 @@
 package io.github.varunvf.player.ui
 
 import android.content.ComponentName
+import android.graphics.Bitmap
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
@@ -32,6 +34,7 @@ import io.github.varunvf.player.data.SortOrder
 import io.github.varunvf.player.data.track
 import io.github.varunvf.player.playback.PlaybackService
 import io.github.varunvf.player.ui.theme.EarshotTheme
+import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -41,6 +44,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** Drives the app's screens, down to a real database, with a few songs in it. */
 @RunWith(AndroidJUnit4::class)
@@ -408,5 +412,30 @@ class LibraryFlowTest {
         tap("Your year in music")
         waitFor(hasText("1 song by 1 artist, on 1 day"))
         compose.onNodeWithText("Top songs").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // To read an image.
+    fun choosesAndRemovesACover() {
+        fun cover() = runBlocking { app.database.trackDao().get(3)!!.cover }
+        waitFor("Lune")
+        compose.onNodeWithContentDescription("Options for Lune").performClick()
+        tap("Change cover")
+        compose.waitUntil(5_000) { shadowOf(app).nextStartedActivity?.type == "image/*" }
+
+        val image = File(app.cacheDir, "image.png").apply {
+            outputStream().use { Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        runBlocking { app.customCovers.set(3, Uri.fromFile(image)) }
+        waitFor("Lune")
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Options for Lune").performClick()
+        tap("Song info")
+        waitFor(hasContentDescription("Change cover"))
+        compose.onNodeWithContentDescription("Change cover").performClick()
+        waitFor("Remove")
+        tap("Remove")
+        compose.waitUntil(5_000) { cover() == null }
+        compose.onNodeWithText("Remove").assertDoesNotExist()
     }
 }

@@ -32,3 +32,16 @@ fun InputStream.readUpTo(limit: Int): ByteArray {
         if (out.size() > limit) throw IOException("The file is too big")
     }
 }
+
+/** Reads to the end of the line, or gives up if it's longer than [limit]. Null if there's nothing left. */
+fun InputStream.readLine(limit: Int): ByteArray? {
+    var next = read()
+    if (next < 0) return null
+    val out = ByteArrayOutputStream()
+    while (next >= 0 && next != '\n'.code) {
+        out.write(next)
+        if (out.size() > limit) throw IOException("The file is too big")
+        next = read()
+    }
+    return out.toByteArray()
+}
