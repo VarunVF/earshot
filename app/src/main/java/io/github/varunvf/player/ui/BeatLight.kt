@@ -26,24 +26,34 @@ import androidx.compose.ui.unit.dp
 import io.github.varunvf.player.playback.Beats
 import io.github.varunvf.player.playback.CountInBeats
 import io.github.varunvf.player.playback.PracticeState
+import io.github.varunvf.player.playback.SongClock
 
-/** A thin light across the screen that comes on with every beat, of the count-in or of the music. */
+/**
+ * A thin light across the screen that flashes on every beat, of the count-in or of the music. It draws nothing
+ * between beats, so that it doesn't look like something to press.
+ */
 @Composable
 fun BeatLight(state: PracticeState, playing: Boolean, position: () -> Long, modifier: Modifier = Modifier) {
     val at by rememberUpdatedState(position)
     var strength by remember { mutableFloatStateOf(0f) }
     val counting = state.countIn
-    LaunchedEffect(counting, playing, state.beats) {
+    LaunchedEffect(counting, playing, state.beats, state.speed) {
         strength = 0f
         if (counting == null && (!playing || state.beats.isEmpty())) return@LaunchedEffect
+        val clock = SongClock()
         while (true) withInfiniteAnimationFrameMillis {
-            strength = if (counting != null) Beats.fade(counting.beatsGone() % 1) else Beats.pulse(state.beats, at())
+            strength = if (counting != null) {
+                val gone = counting.beatsGone()
+                if (gone < counting.beats) Beats.strength(gone % 1 * counting.beatMs, counting.beatMs.toFloat()) else 0f
+            } else {
+                Beats.strength(state.beats, clock.read(at(), SystemClock.uptimeMillis(), state.speed), state.speed)
+            }
         }
     }
-    val lit = MaterialTheme.colorScheme.primary
+    val colour = MaterialTheme.colorScheme.primary
     Canvas(modifier.fillMaxWidth().height(5.dp)) {
         // Only read here, so that a beat redraws the light and nothing else.
-        if (strength > 0f) drawRoundRect(lit, cornerRadius = CornerRadius(size.height / 2), alpha = strength)
+        if (strength > 0) drawRoundRect(colour, alpha = strength, cornerRadius = CornerRadius(size.height / 2))
     }
 }
 

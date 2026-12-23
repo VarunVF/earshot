@@ -1,0 +1,7 @@
+Fixes the beat light and the end of loops in practice mode.
+
+- Every flash of the beat light is as bright as the last, then fades smoothly
+- Loops go back to their start on time, instead of sometimes running a little past the end
+- Tapping the beat lines the light up more closely
+
+Updating keeps your library.

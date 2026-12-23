@@ -97,14 +97,55 @@ class PlaybackLogicTest {
     }
 
     @Test
-    fun theBeatFadesUntilTheNextOne() {
+    fun aBeatIsBrightAndThenFades() {
         val beats = SteadyBeat.through(bpm = 120, throughMs = 1_200).times(3_000)
         assertEquals(listOf(200L, 700L, 1_200L, 1_700L, 2_200L, 2_700L), beats)
-        assertEquals(1f, Beats.pulse(beats, 700))
-        assertEquals(0.25f, Beats.pulse(beats, 950), 0.001f)
-        assertEquals(0f, Beats.pulse(beats, 100)) // Before the first.
-        assertEquals(0f, Beats.pulse(beats, 2_800))
-        assertEquals(0f, Beats.pulse(emptyList(), 700))
+        fun strengths(speed: Int, vararg at: Long) = at.map { Beats.strength(beats, it, speed) }
+        assertEquals(listOf(0f, 1f, 1f, 0.5f, 0f, 0f, 1f), strengths(100, 100, 200, 250, 375, 500, 699, 2_700))
+        // At half speed, 25 ms of the song takes 50.
+        assertEquals(listOf(1f, 0f), strengths(50, 225, 350))
+        assertEquals(0f, Beats.strength(emptyList(), 700, 100))
+        // Fast beats still go dark in between.
+        assertEquals(0f, Beats.strength(sinceMs = 180f, gapMs = 250f))
+    }
+
+    @Test
+    fun everyFlashIsTheSameHoweverThePlayerReportsItsPosition() {
+        val random = java.util.Random(3)
+        val beats = SteadyBeat.through(bpm = 112, throughMs = 300).times(60_000)
+        for (speed in listOf(50, 100, 130)) for (reportEveryMs in listOf(16, 64, 320)) {
+            val name = "$speed%, every $reportEveryMs ms"
+            val clock = SongClock()
+            val flashes = ArrayList<ArrayList<Float>>()
+            val starts = ArrayList<Long>()
+            var reported = 0L
+            var before = 0f
+            for (now in 0L until 30_000 step 16) {
+                // Up to 30 ms old, so sometimes slipping back, and standing still in between.
+                if (now % reportEveryMs == 0L) reported = (now * speed / 100 - random.nextInt(30)).coerceAtLeast(0)
+                val strength = Beats.strength(beats, clock.read(reported, now, speed), speed)
+                if (strength > 0 && before == 0f) { flashes += ArrayList<Float>(); starts += now }
+                if (strength > 0) flashes.last() += strength
+                before = strength
+            }
+            val gap = 60_000.0 / 112 * 100 / speed
+            assertEquals(name, 30_000 / gap, flashes.size.toDouble(), 1.0)
+            for (between in starts.zipWithNext { a, b -> b - a }) assertEquals(name, gap, between.toDouble(), 40.0)
+            for (flash in flashes.dropLast(1)) {
+                assertEquals(name, 1f, flash.first())
+                // Fades all the way, never brightening again or dropping by much at once.
+                for ((a, b) in (flash + 0f).zipWithNext()) assertTrue("$name: $flash", b <= a && a - b < 0.2f)
+            }
+        }
+    }
+
+    @Test
+    fun theSongClockFollowsJumps() {
+        val clock = SongClock()
+        assertEquals(5_000L, clock.read(5_000, 0, 100))
+        assertEquals(5_100L, clock.read(5_100, 100, 100))
+        assertEquals(2_000L, clock.read(2_000, 200, 100))
+        assertEquals(2_050L, clock.read(2_050, 300, 50))
     }
 
     @Test
