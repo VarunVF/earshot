@@ -81,7 +81,7 @@ object LibrarySync {
         val newFiles: List<FoundAudio>,
         /** Files the user chose to leave out earlier. */
         val leftOut: List<FoundAudio>,
-        /** Songs whose file isn't on the phone, or is on a memory card that isn't inserted. */
+        /** Songs whose file isn't on the phone, or is on a memory card that isn't inserted. Leaves out removed ones. */
         val missing: List<Track>,
     )
 
@@ -109,7 +109,7 @@ object LibrarySync {
             staleUris = missing.filter { it.uri in foundUris }.map { it.id },
             newFiles = newFiles,
             leftOut = leftOut,
-            missing = missing,
+            missing = missing.filter { !it.isRemoved },
         )
     }
 
@@ -166,13 +166,16 @@ object LibrarySync {
         return matches
     }
 
-    /** Songs that leave the library when the user picks [chosen] out of [listed] folders. */
+    /**
+     * Songs that leave the library when the user picks [chosen] out of [listed] folders. Ones the
+     * user removed have left already, and are kept to bring back.
+     */
     fun removedByChoice(
         scanned: List<Track>,
         chosen: Set<String>,
         listed: Set<String>,
         skipShortClips: Boolean,
-    ): List<Track> = scanned.filter { track ->
+    ): List<Track> = scanned.filter { !it.isRemoved }.filter { track ->
         val root = FolderClassifier.root(track.folder)
         when (root) {
             in chosen -> skipShortClips && track.durationMs in 1 until FolderClassifier.SHORT_CLIP_MS

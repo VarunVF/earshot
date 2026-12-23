@@ -45,6 +45,7 @@ object EarshotIcons {
     val Stats by lined("M5 20v-7M12 20V4M19 20v-11")
     val Refresh by lined("M20 12a8 8 0 1 1-2.5-5.8L20 8.5M20 4v4.5h-4.5")
     val FolderAdd by lined("M3 6h6l2 2h10v11H3zM12 10.5v6M9 13.5h6")
+    val Removed by lined("M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M8.5 12h7")
     val Colour by lined("M12 3.5l5 5.5a7 7 0 1 1-10 0z")
     val Equaliser by lined("M6 4v8M6 16v4M4 14h4M12 4v2M12 10v10M10 8h4M18 4v9M18 17v3M16 15h4")
     val Volume by lined("M4 9.5h3.5L12 5.5v13l-4.5-4H4zM15.5 9.5a4 4 0 0 1 0 5M18 7a7.5 7.5 0 0 1 0 10")

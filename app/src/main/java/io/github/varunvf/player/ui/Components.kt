@@ -39,8 +39,10 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -102,8 +104,14 @@ fun MessageHost(vm: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm.message) {
         vm.message?.let {
-            snackbar.showSnackbar(it)
+            val canUndo = vm.undoFor(it) != null
+            val result = snackbar.showSnackbar(
+                it,
+                actionLabel = if (canUndo) "Undo" else null,
+                duration = if (canUndo) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
             vm.message = null
+            if (result == SnackbarResult.ActionPerformed) vm.undoFor(it)?.invoke()
         }
     }
     SnackbarHost(snackbar)
@@ -248,7 +256,7 @@ fun songMenu(vm: MainViewModel, track: Track, vararg extra: Pair<String, () -> U
         "Play next" to { vm.enqueue(listOf(track), next = true) },
         "Add to queue" to { vm.enqueue(listOf(track), next = false) },
         "Add to playlist" to { vm.addingToPlaylist = listOf(track) },
-    ) + extra + ("Song info" to { vm.openingInfo = track.id })
+    ) + extra + listOf("Song info" to { vm.openingInfo = track.id }, "Remove from library" to { vm.removeFromLibrary(listOf(track)) })
 
 /** What to do with a whole list of songs called [name], besides playing it now. */
 fun queueMenu(vm: MainViewModel, tracks: List<Track>, name: String): List<Pair<String, () -> Unit>> = listOf(

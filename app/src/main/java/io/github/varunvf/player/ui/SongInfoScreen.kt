@@ -56,7 +56,15 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
                     if (track != null) {
                         FavouriteButton(track) { vm.toggleFavourite(track) }
                         OverflowMenu(
-                            songMenu(vm, track).dropLast(1) + listOfNotNull(("Edit tags" to onEditTags).takeIf { !track.isMissing }),
+                            songMenu(vm, track, *listOfNotNull(("Edit tags" to onEditTags).takeIf { !track.isMissing }).toTypedArray())
+                                .mapNotNull { (label, action) ->
+                                    when (label) {
+                                        "Song info" -> null
+                                        // Leaves the screen too, as there's no song to show any more.
+                                        "Remove from library" -> label to { action(); onBack() }
+                                        else -> label to action
+                                    }
+                                },
                         )
                     }
                 },

@@ -62,11 +62,13 @@ fun SettingsScreen(
     onOpenEqualiser: () -> Unit,
     onOpenStats: () -> Unit,
     onOpenIntro: () -> Unit,
+    onOpenRemoved: () -> Unit,
 ) {
     val context = LocalContext.current
     val skipShort by vm.skipShortClips.collectAsStateWithLifecycle()
     val checkOnOpen by vm.checkOnOpen.collectAsStateWithLifecycle()
     val hasChosenFolders by vm.hasChosenFolders.collectAsStateWithLifecycle()
+    val removed by vm.removedTracks.collectAsStateWithLifecycle()
     val pickFiles = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) vm.addFiles(uris)
     }
@@ -145,6 +147,15 @@ fun SettingsScreen(
                 { pickFiles.launch(arrayOf("audio/*")) },
             )
             SettingRow(EarshotIcons.FolderAdd, "Add a folder", "For folders scanning misses, like hidden ones", addFolder)
+            if (removed.isNotEmpty()) {
+                SettingRow(
+                    EarshotIcons.Removed,
+                    "Removed songs",
+                    "${songCount(removed.size)}. Bring back any you miss",
+                    onOpenRemoved,
+                    opens = true,
+                )
+            }
             SettingSwitch(
                 EarshotIcons.Timer,
                 "Skip short clips",
@@ -219,7 +230,7 @@ fun SettingsScreen(
             }
             SettingSwitch(
                 EarshotIcons.Next,
-                "Auto-play next song",
+                "Go straight to the next song",
                 "Otherwise stage mode waits after each song",
                 stagePlaysOn,
                 vm::setStagePlaysOn,

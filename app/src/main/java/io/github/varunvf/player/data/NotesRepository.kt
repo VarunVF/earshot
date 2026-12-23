@@ -41,7 +41,7 @@ class NotesRepository(private val context: Context, database: AppDatabase) {
      * same file name. Returns how many songs got lyrics.
      */
     suspend fun addLyricsFolder(tree: Uri): Int = withContext(Dispatchers.IO) {
-        val songs = tracks.getAll().filter { it.path != null }.groupBy { baseName(it.path!!) }
+        val songs = tracks.getLibrary().filter { it.path != null }.groupBy { baseName(it.path!!) }
         val found = ArrayList<SavedLyrics>()
         for (file in DocumentTree.files(context, tree)) {
             if (!file.name.endsWith(".lrc", ignoreCase = true)) continue
