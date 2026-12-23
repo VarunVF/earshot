@@ -1,0 +1,6 @@
+Fixes playback.
+
+- Tapping a song plays it again. In 0.6.0 and 0.7.0 nothing happened
+- The same fault stopped the player's buttons and the notification from working
+
+Updating keeps your library.

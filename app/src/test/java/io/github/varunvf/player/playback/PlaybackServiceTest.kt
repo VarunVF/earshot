@@ -1,0 +1,88 @@
+package io.github.varunvf.player.playback
+
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Bundle
+import androidx.media3.session.MediaController
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import androidx.media3.session.SessionToken
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.varunvf.player.EarshotApp
+import io.github.varunvf.player.data.track
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ServiceController
+import org.robolectric.shadows.ShadowLooper
+
+/** Plays through the real service, connected to the way the screens connect to it. */
+@RunWith(AndroidJUnit4::class)
+class PlaybackServiceTest {
+    private val app get() = ApplicationProvider.getApplicationContext<EarshotApp>()
+    private lateinit var service: ServiceController<PlaybackService>
+    private lateinit var connection: PlayerConnection
+    private val songs = listOf(track(1, "Tide", "Kavi"), track(2, "Harbour", "Kavi"), track(3, "Lune", "Mira"))
+
+    @Before
+    fun connect() {
+        runBlocking { app.database.trackDao().insertAll(songs) }
+        service = Robolectric.buildService(PlaybackService::class.java).create()
+        val name = ComponentName(app, PlaybackService::class.java)
+        val binder = service.get().onBind(Intent(MediaLibraryService.SERVICE_INTERFACE).setComponent(name))
+        shadowOf(app).setComponentNameAndServiceForBindService(name, binder)
+        connection = PlayerConnection(app, app.queues, app.practice, app.scope)
+        val ready = app.scope.async { connection.awaitConnection() }
+        waitUntil("connected") { ready.isCompleted }
+    }
+
+    @After
+    fun close() {
+        connection.release()
+        service.destroy()
+    }
+
+    private fun waitUntil(what: String, condition: () -> Boolean) {
+        repeat(200) {
+            ShadowLooper.idleMainLooper()
+            if (condition()) return
+            Thread.sleep(20)
+        }
+        throw AssertionError("Still not: $what. State: ${connection.state.value}")
+    }
+
+    @Test
+    fun playsTheSongThatWasTapped() {
+        connection.playTracks(songs, 1, "All songs")
+        waitUntil("playing Harbour") { connection.state.value.title == "Harbour" && app.livePlayer?.playWhenReady == true }
+        assertEquals(listOf(1L, 2L, 3L), connection.queue.value)
+        assertEquals(songs[1].uri, app.livePlayer?.currentMediaItem?.localConfiguration?.uri.toString())
+
+        connection.togglePlay()
+        connection.next()
+        waitUntil("on Lune") { connection.state.value.title == "Lune" }
+    }
+
+    /** As the heart in the notification does. */
+    @Test
+    fun lovesTheSongThatIsPlaying() {
+        connection.playTracks(songs, 0, "All songs")
+        waitUntil("playing Tide") { connection.state.value.title == "Tide" }
+        val name = ComponentName(app, PlaybackService::class.java)
+        val future = MediaController.Builder(app, SessionToken(app, name)).buildAsync()
+        waitUntil("connected") { future.isDone }
+        val answer = future.get().sendCustomCommand(SessionCommand("io.github.varunvf.player.TOGGLE_FAVOURITE", Bundle.EMPTY), Bundle.EMPTY)
+        waitUntil("answered") { answer.isDone }
+        assertEquals(SessionResult.RESULT_SUCCESS, answer.get().resultCode)
+        assertEquals(true, runBlocking { app.database.trackDao().get(1) }?.favourite)
+        future.get().release()
+    }
+}
