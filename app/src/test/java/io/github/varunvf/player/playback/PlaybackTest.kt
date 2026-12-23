@@ -444,4 +444,29 @@ class PlaybackTest {
         listen(2_000)
         assertEquals(1, read { db.listenDao().getAll() }.size)
     }
+
+    @Test
+    fun `practice carries on from the same place when a part takes the recording's place`() {
+        val other = song(9, 10)
+        load(songs[0], songs[2])
+        practice.attach(player)
+        practice.start()
+        until { practice.state.value != null }
+        practice.change { it.copy(loopStartMs = 2_000, loopEndMs = 4_000) }
+        player.seekTo(3_000)
+
+        practice.hear(Uri.parse(other.uri))
+        assertEquals(other.uri, player.currentMediaItem?.localConfiguration?.uri.toString())
+        assertEquals("1", player.currentMediaItem?.mediaId)
+        assertEquals(3_000, player.currentPosition)
+        assertEquals(2, player.mediaItemCount)
+        // It still loops.
+        player.play()
+        until { practice.state.value?.repeatsDone == 2 }
+        assertTrue(player.currentPosition < 4_100)
+
+        practice.stop()
+        assertEquals(songs[0].uri, player.currentMediaItem?.localConfiguration?.uri.toString())
+        assertEquals("1", player.currentMediaItem?.mediaId)
+    }
 }

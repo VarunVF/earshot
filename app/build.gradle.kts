@@ -69,6 +69,11 @@ android {
         includeInBundle = false
     }
 
+    androidResources {
+        // The same instrument sounds, uncompressed. The .sf3 is a quarter of the size.
+        ignoreAssetsPatterns += "!sonivox.sf2"
+    }
+
     testOptions {
         // Robolectric runs the database and screen tests on a plain JVM.
         unitTests.isIncludeAndroidResources = true
@@ -77,6 +82,13 @@ android {
     lint {
         abortOnError = true
         warningsAsErrors = false
+    }
+}
+
+kotlin {
+    compilerOptions {
+        // alphaTab marks everything it has with these.
+        optIn.addAll("kotlin.contracts.ExperimentalContracts", "kotlin.ExperimentalUnsignedTypes")
     }
 }
 
@@ -108,6 +120,11 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
     implementation(libs.androidx.datastore.preferences)
+    // Reads, draws and plays tabs and scores. Drawing with Android's own canvas saves shipping a 12 MB one.
+    implementation(libs.alphatab) {
+        exclude(group = "net.alphatab", module = "alphaSkia")
+        exclude(group = "net.alphatab", module = "alphaSkia-android")
+    }
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     testImplementation(libs.junit)

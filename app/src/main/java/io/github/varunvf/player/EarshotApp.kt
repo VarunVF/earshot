@@ -20,6 +20,7 @@ import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.playback.ReferenceTone
 import io.github.varunvf.player.playback.SleepTimer
+import io.github.varunvf.player.score.ScoreShelf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -65,5 +66,6 @@ class EarshotApp : Application() {
     val songFiles: SongFile by lazy { SongFile(this) }
     val waveforms: WaveformLoader by lazy { WaveformLoader(this) }
     val covers: CoverLoader by lazy { CoverLoader(this, customCovers) }
+    val scores: ScoreShelf by lazy { ScoreShelf(this) }
     val customCovers: CustomCovers by lazy { CustomCovers(this, database.trackDao()) }
 }

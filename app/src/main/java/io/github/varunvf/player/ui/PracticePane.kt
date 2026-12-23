@@ -80,7 +80,7 @@ import kotlin.math.roundToInt
 
 /** Speed, key and a repeating part, for working on a song. */
 @Composable
-fun PracticePane(vm: MainViewModel, track: Track, position: () -> Long) {
+fun PracticePane(vm: MainViewModel, track: Track, onOpenScore: () -> Unit = {}, position: () -> Long) {
     val state by vm.practice.state.collectAsStateWithLifecycle()
     val active = state
     val sections by remember(track.id) { vm.sectionsFor(track.id) }.collectAsStateWithLifecycle(emptyList())
@@ -96,6 +96,7 @@ fun PracticePane(vm: MainViewModel, track: Track, position: () -> Long) {
                 if (pinned) stickyHeader { loop() } else item { loop() }
                 item {
                     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+                        QuietButton("Tab or score", onOpenScore, Modifier.fillMaxWidth().padding(top = 8.dp), EarshotIcons.Note)
                         PracticeSettings(vm, track, active, sections, position)
                     }
                 }

@@ -32,7 +32,7 @@ import io.github.varunvf.player.data.GroupKind
 private enum class Screen {
     Library, Playlists, Favourites, Settings, // The main screens. See MainTab.
     NowPlaying, Folders, Review, Album, Artist, Genre, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage,
-    Equaliser, Stats, YearReview, Intro, RemovedSongs,
+    Equaliser, Stats, YearReview, Intro, RemovedSongs, Score,
 }
 
 /** A screen and what it shows: a playlist's id, or the key of an album, artist or folder. */
@@ -136,8 +136,9 @@ private fun MainFlow(vm: MainViewModel) {
                     onNewSmart = { open(Route(Screen.EditSmartPlaylist, "0")) },
                 )
                 Screen.Favourites -> FavouritesScreen(vm, bottomBar = bottomBar)
-                Screen.NowPlaying -> NowPlayingScreen(vm, onBack = back, onOpenQueue = { open(Route(Screen.Queue)) })
+                Screen.NowPlaying -> NowPlayingScreen(vm, onBack = back, onOpenQueue = { open(Route(Screen.Queue)) }, onOpenScore = { open(Route(Screen.Score)) })
                 Screen.Queue -> QueueScreen(vm, onBack = back)
+                Screen.Score -> ScoreScreen(vm, onBack = back)
                 Screen.Settings -> SettingsScreen(
                     vm,
                     bottomBar = bottomBar,
@@ -210,8 +211,8 @@ private fun transition(from: Screen, to: Screen): ContentTransform {
     val main = MainTab.entries.map { it.screen }
     return when {
         from in main && to in main -> EnterTransition.None togetherWith ExitTransition.None
-        to == Screen.NowPlaying && from != Screen.Queue -> slideInVertically { it } togetherWith fadeOut(targetAlpha = 0.5f)
-        from == Screen.NowPlaying && to != Screen.Queue ->
+        to == Screen.NowPlaying && from != Screen.Queue && from != Screen.Score -> slideInVertically { it } togetherWith fadeOut(targetAlpha = 0.5f)
+        from == Screen.NowPlaying && to != Screen.Queue && to != Screen.Score ->
             (fadeIn(initialAlpha = 0.5f) togetherWith slideOutVertically { it }).apply { targetContentZIndex = -1f }
         else -> fadeIn(tween(180)) togetherWith fadeOut(tween(120))
     }

@@ -1,5 +1,6 @@
 package io.github.varunvf.player.playback
 
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -182,6 +183,7 @@ class PracticeController(
         findingBeats?.cancel()
         heard = null
         _state.value = null
+        hear(null)
         forgetPartEnds()
         player?.playbackParameters = PlaybackParameters.DEFAULT
         player?.pauseAtEndOfMediaItems = stopAfterSong
@@ -222,6 +224,19 @@ class PracticeController(
     fun goToLoopStart() {
         val practice = _state.value?.practice ?: return
         player?.seekTo(practice.loopStartMs ?: 0)
+    }
+
+    /** Plays [sound] in place of the song's recording, from the same moment. Null brings the recording back. */
+    fun hear(sound: Uri?) {
+        val player = player ?: return
+        val item = player.currentMediaItem ?: return
+        val uri = sound ?: item.requestMetadata.mediaUri ?: return
+        if (item.localConfiguration?.uri == uri) return
+        val index = player.currentMediaItemIndex
+        val position = player.currentPosition
+        player.replaceMediaItem(index, item.buildUpon().setUri(uri).build())
+        player.seekTo(index, position)
+        if (_state.value != null) watchLoopEnd()
     }
 
     /** Starts the music, after the count-in if there is one. */
