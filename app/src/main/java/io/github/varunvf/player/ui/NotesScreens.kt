@@ -7,21 +7,26 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -45,14 +50,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.Lyrics
@@ -60,100 +65,181 @@ import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.Track
 import kotlinx.coroutines.delay
 
-/** A song's notes, with ways to add and change them. Tapping one with a time goes there. */
+/** The notes of the song that's playing. Tapping one with a time goes there, and the one the song has reached stands out. */
 @Composable
-fun NotesList(
-    vm: MainViewModel,
-    track: Track,
-    onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-    /** Where the song is now, or null if it isn't playing. */
-    position: (() -> Long)? = null,
-) {
+fun NotesList(vm: MainViewModel, track: Track, position: () -> Long, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
     val notes by remember(track.id) { vm.notesFor(track.id) }.collectAsStateWithLifecycle(null)
     val all = notes ?: return
-    LazyColumn(modifier.fillMaxSize()) {
-        items(all, key = { it.id }) { NoteCard(vm, it, onSeek) }
-        item(key = "add") { AddNote(vm, track, position) }
-        if (all.isEmpty()) {
-            item(key = "empty") {
-                Text(
-                    "Notes with a time show up on the seek bar, and appear as the song reaches them.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(16.dp),
-                )
-            }
+    if (all.isEmpty()) {
+        Text(
+            "No notes yet. Notes with a time show up on the seek bar, and appear as the song reaches them.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = modifier.padding(16.dp),
+        )
+        return
+    }
+    val reached by remember(all, position) {
+        derivedStateOf {
+            val now = position()
+            all.mapNotNull { it.positionMs }.filter { it <= now }.maxOrNull()
         }
     }
+    Box(modifier.fillMaxSize().padding(bottom = 8.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = FadeHeight)) {
+            items(all, key = { it.id }) { NoteCard(vm, it, onSeek, isReached = it.positionMs != null && it.positionMs == reached) }
+        }
+        // Lets the notes fade out above the song's title instead of being cut off against it.
+        val background = MaterialTheme.colorScheme.background
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(FadeHeight)
+                .background(Brush.verticalGradient(listOf(background.copy(alpha = 0f), background))),
+        )
+    }
 }
+
+private val FadeHeight = 28.dp
 
 /** Adds a note about this moment in the song if it's playing, or about the whole song. The editor can switch between them. */
 @Composable
 fun AddNote(vm: MainViewModel, track: Track, position: (() -> Long)?) {
+    NoteAdder(vm, track, position) { now, add ->
+        Row(
+            Modifier
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .fillMaxWidth()
+                .clip(NoteShape)
+                .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), NoteShape)
+                .clickable(role = Role.Button, onClick = add),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                EarshotIcons.Plus,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 14.dp).size(20.dp),
+            )
+            Text(
+                now?.let { "Add a note at ${formatPosition(it)}" } ?: "Add a note",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 14.dp),
+            )
+        }
+    }
+}
+
+/** [AddNote] as a button for the top of the notes, where it stays in reach however far they scroll. */
+@Composable
+fun AddNoteButton(vm: MainViewModel, track: Track, position: () -> Long) {
+    NoteAdder(vm, track, position) { now, add ->
+        Button(
+            onClick = add,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.secondary,
+                contentColor = MaterialTheme.colorScheme.onSecondary,
+            ),
+            contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
+        ) {
+            Icon(EarshotIcons.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(
+                "Add note at ${formatPosition(now ?: 0)}",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 6.dp),
+            )
+        }
+    }
+}
+
+/** Opens the editor for a new note when [button] calls add. The note is for the time the button was given. */
+@Composable
+private fun NoteAdder(
+    vm: MainViewModel,
+    track: Track,
+    position: (() -> Long)?,
+    button: @Composable (now: Long?, add: () -> Unit) -> Unit,
+) {
     var adding by remember(track.id) { mutableStateOf<Note?>(null) }
-    fun note(at: Long?) = Note(trackId = track.id, positionMs = at, text = "", createdAt = System.currentTimeMillis())
     val now by produceState(position?.invoke(), track.id, position) {
         while (position != null) {
             value = position()
             delay(500)
         }
     }
-    Row(
-        Modifier
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .fillMaxWidth()
-            .clip(NoteShape)
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), NoteShape)
-            .clickable(role = Role.Button) { adding = note(now) },
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            EarshotIcons.Plus,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 14.dp).size(20.dp),
-        )
-        Text(
-            now?.let { "Add a note at ${formatPosition(it)}" } ?: "Add a note",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 14.dp),
-        )
-    }
+    button(now) { adding = Note(trackId = track.id, positionMs = now, text = "", createdAt = System.currentTimeMillis()) }
     adding?.let { NoteDialog(it, isNew = true, onSave = vm::saveNote, onDismiss = { adding = null }) }
 }
 
+private const val SHORT_NOTE_LINES = 4
+
 @Composable
-fun NoteCard(vm: MainViewModel, note: Note, onSeek: (Long) -> Unit) {
+fun NoteCard(vm: MainViewModel, note: Note, onSeek: (Long) -> Unit, isReached: Boolean = false) {
     var editing by remember { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var isLong by remember(note.text) { mutableStateOf(false) }
     val context = LocalContext.current
+    val colours = MaterialTheme.colorScheme
+    val time = note.positionMs
     Row(
         Modifier
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .fillMaxWidth()
             .clip(NoteShape)
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable { note.positionMs?.let(onSeek) ?: run { editing = true } }
+            .background(if (isReached) colours.secondaryContainer else colours.surfaceContainer)
+            .clickable(onClickLabel = if (time == null) "Edit" else "Go to ${formatPosition(time)}") {
+                if (time == null) editing = true else onSeek(time)
+            }
+            .semantics { if (isReached) stateDescription = "Playing now" }
             .padding(start = 14.dp),
     ) {
-        Column(Modifier.weight(1f).padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    time?.let(::formatPosition) ?: "Whole song",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = when {
+                        isReached -> colours.onSecondary
+                        time != null -> colours.secondary
+                        else -> colours.onSurfaceVariant
+                    },
+                    modifier = Modifier
+                        .background(
+                            when {
+                                isReached -> colours.secondary
+                                time != null -> colours.secondary.copy(alpha = 0.16f)
+                                else -> colours.surfaceContainerHighest
+                            },
+                            CircleShape,
+                        )
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                )
+                Text(
+                    DateUtils.formatDateTime(context, note.createdAt, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colours.onSurfaceVariant,
+                )
+            }
             Text(
-                buildAnnotatedString {
-                    note.positionMs?.let {
-                        withStyle(SpanStyle(color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold)) {
-                            append(formatPosition(it))
-                        }
-                        append("  ")
-                    }
-                    append(note.text)
-                },
+                note.text,
                 style = MaterialTheme.typography.bodyMedium,
+                maxLines = if (expanded) Int.MAX_VALUE else SHORT_NOTE_LINES,
+                overflow = TextOverflow.Ellipsis,
+                onTextLayout = { if (!expanded) isLong = it.hasVisualOverflow },
+                modifier = Modifier.padding(top = 8.dp),
             )
-            val day = DateUtils.formatDateTime(context, note.createdAt, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH)
-            Text(
-                if (note.positionMs == null) "Whole song · $day" else "Added $day",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (isLong || expanded) {
+                Text(
+                    if (expanded) "Show less" else "Read more",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colours.secondary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button) { expanded = !expanded }
+                        .padding(top = 8.dp, bottom = 8.dp, end = 16.dp),
+                )
+            }
         }
         OverflowMenu(
             listOf("Edit" to { editing = true }, "Delete" to { vm.deleteNote(note) }),

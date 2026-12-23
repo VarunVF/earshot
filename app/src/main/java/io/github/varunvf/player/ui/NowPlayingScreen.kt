@@ -158,7 +158,10 @@ private fun Pane(
         }
         val edge = if (pane == PlayerPane.Practice) 16.dp else 28.dp
         Row(Modifier.fillMaxWidth().padding(start = edge, end = edge - 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(pane.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+            Text(pane.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+            Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterEnd) {
+                if (pane == PlayerPane.Notes) AddNoteButton(vm, track, position)
+            }
             IconButton(onClick = { onPick(PlayerPane.Cover) }) {
                 Icon(EarshotIcons.Close, contentDescription = "Show the cover")
             }
@@ -168,9 +171,7 @@ private fun Pane(
             when (pane) {
                 PlayerPane.Lyrics -> LyricsPane(vm, track, position)
                 PlayerPane.Practice -> PracticePane(vm, track, position)
-                else -> NotesList(
-                    vm, track, position = position, onSeek = vm.player::seekTo, modifier = Modifier.padding(horizontal = 12.dp),
-                )
+                else -> NotesList(vm, track, position, onSeek = vm.player::seekTo, modifier = Modifier.padding(horizontal = 12.dp))
             }
         }
     }
@@ -374,10 +375,10 @@ fun SeekBar(durationMs: Long, position: Long, notes: List<Note>, onSeek: (Long) 
         val style = MaterialTheme.typography.labelMedium
         Text(formatPosition(dragging?.toLong() ?: position), style = style, color = colours.onSurfaceVariant)
         Text(
-            when (timed.size) {
+            when (notes.size) {
                 0 -> ""
                 1 -> "1 note on this track"
-                else -> "${timed.size} notes on this track"
+                else -> "${notes.size} notes on this track"
             },
             style = style,
             color = colours.onSurfaceVariant,
