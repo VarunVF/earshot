@@ -22,12 +22,13 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
@@ -85,12 +87,12 @@ fun NotesList(
     }
 }
 
-/** Adds a note about the whole song, or about this moment in it if it's playing. */
+/** Adds a note about this moment in the song if it's playing, or about the whole song. The editor can switch between them. */
 @Composable
 fun AddNote(vm: MainViewModel, track: Track, position: (() -> Long)?) {
     var adding by remember(track.id) { mutableStateOf<Note?>(null) }
     fun note(at: Long?) = Note(trackId = track.id, positionMs = at, text = "", createdAt = System.currentTimeMillis())
-    val now by produceState(position?.invoke(), position) {
+    val now by produceState(position?.invoke(), track.id, position) {
         while (position != null) {
             value = position()
             delay(500)
@@ -102,7 +104,7 @@ fun AddNote(vm: MainViewModel, track: Track, position: (() -> Long)?) {
             .fillMaxWidth()
             .clip(NoteShape)
             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), NoteShape)
-            .clickable(role = Role.Button) { adding = note(null) },
+            .clickable(role = Role.Button) { adding = note(now) },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -112,18 +114,12 @@ fun AddNote(vm: MainViewModel, track: Track, position: (() -> Long)?) {
             modifier = Modifier.padding(start = 14.dp).size(20.dp),
         )
         Text(
-            "Add a note",
+            now?.let { "Add a note at ${formatPosition(it)}" } ?: "Add a note",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f).padding(horizontal = 10.dp, vertical = 14.dp),
         )
-        if (position != null) {
-            TextButton(
-                onClick = { adding = note(position()) },
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.secondary),
-            ) { Text("at ${formatPosition(now ?: 0)}") }
-        }
     }
-    adding?.let { NoteDialog(it, onSave = vm::saveNote, onDismiss = { adding = null }) }
+    adding?.let { NoteDialog(it, isNew = true, onSave = vm::saveNote, onDismiss = { adding = null }) }
 }
 
 @Composable
@@ -170,27 +166,51 @@ fun NoteCard(vm: MainViewModel, note: Note, onSeek: (Long) -> Unit) {
 private val NoteShape = RoundedCornerShape(16.dp)
 
 @Composable
-private fun NoteDialog(note: Note, onSave: (Note) -> Unit, onDismiss: () -> Unit) {
+private fun NoteDialog(note: Note, onSave: (Note) -> Unit, onDismiss: () -> Unit, isNew: Boolean = false) {
     var text by rememberSaveable { mutableStateOf(note.text) }
+    var at by rememberSaveable { mutableStateOf(note.positionMs) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(note.positionMs?.let { "Note at ${formatPosition(it)}" } ?: "Note about the song") },
+        title = { Text(at?.let { "Note at ${formatPosition(it)}" } ?: "Note about the song") },
         text = {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                label = { Text("Note") },
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val time = note.positionMs
+                if (isNew && time != null) {
+                    val colors = SegmentedButtonDefaults.colors(
+                        activeContainerColor = MaterialTheme.colorScheme.secondary,
+                        activeContentColor = MaterialTheme.colorScheme.onSecondary,
+                        activeBorderColor = MaterialTheme.colorScheme.outline,
+                        inactiveContainerColor = Color.Transparent,
+                        inactiveContentColor = MaterialTheme.colorScheme.onSurface,
+                        inactiveBorderColor = MaterialTheme.colorScheme.outline,
+                    )
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        listOf(time, null).forEachIndexed { index, choice ->
+                            SegmentedButton(
+                                selected = at == choice,
+                                onClick = { at = choice },
+                                shape = SegmentedButtonDefaults.itemShape(index, count = 2),
+                                colors = colors,
+                            ) { Text(choice?.let { "At ${formatPosition(it)}" } ?: "Whole song", maxLines = 1) }
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("Note") },
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+            }
         },
         confirmButton = {
             TextButton(
                 onClick = {
                     onDismiss()
-                    onSave(note.copy(text = text.trim()))
+                    onSave(note.copy(positionMs = at, text = text.trim()))
                 },
                 enabled = text.isNotBlank(),
             ) { Text("Save") }
