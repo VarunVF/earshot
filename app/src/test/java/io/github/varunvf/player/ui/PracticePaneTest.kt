@@ -154,7 +154,8 @@ class PracticePaneTest {
     @Test
     fun carriesOnOrStartsFromScratch() {
         compose.runOnIdle { app.practice.change { it.withParts(listOf(10_000L..20_000L)).copy(speed = 70) } }
-        compose.runOnIdle { app.practice.stop() }
+        compose.onNodeWithText("Stop practising").performClick()
+        compose.onNodeWithText("Stop practising").assertDoesNotExist()
         waitFor(hasText("Last time: looping Verse, 70% speed."))
         compose.onNodeWithText("Carry on practising").performClick()
         waitFor(hasText("Looping Verse"))

@@ -35,7 +35,9 @@ class OnsetsTest {
             val onsets = listen(30, band(bpm.toDouble(), firstBeat = 0.3))
             assertEquals(bpm, onsets.tempo())
             val beat = 60_000.0 / bpm
-            for (found in onsets.beats(bpm)) {
+            val beats = onsets.steadyBeat(bpm)!!.times(30_000)
+            assertTrue("$bpm bpm", beats.zipWithNext { a, b -> b - a }.all { abs(it - beat) <= 1.5 + beat / 100 })
+            for (found in beats) {
                 val off = (found - 300 + beat / 2).mod(beat) - beat / 2
                 assertTrue("$bpm bpm: $found is $off ms off the beat", abs(off) <= 30)
             }
@@ -45,7 +47,20 @@ class OnsetsTest {
     @Test
     fun followsTheTempoItIsTold() {
         val onsets = listen(30, band(120.0, firstBeat = 0.3))
-        assertEquals(1_000.0, onsets.beats(60).zipWithNext { a, b -> b - a }.average(), 10.0)
+        assertEquals(1_000.0, onsets.steadyBeat(60)!!.beatMs, 10.0)
+    }
+
+    @Test
+    fun findsATempoBetweenWholeNumbers() {
+        assertEquals(60_000 / 112.6, listen(60, band(112.6, firstBeat = 0.3)).steadyBeat(112)!!.beatMs, 0.5)
+    }
+
+    @Test
+    fun keepsTheBeatNearWhereTheUserTappedIt() {
+        // The ticks are halfway between the drums. Someone tapping on them means those.
+        val onsets = listen(30, band(120.0, firstBeat = 0.3))
+        val beat = onsets.steadyBeat(120, nearMs = 10_030)!!
+        assertEquals(50.0, beat.firstMs, 35.0)
     }
 
     @Test
@@ -55,6 +70,6 @@ class OnsetsTest {
         assertNull(listen(30) { random.nextGaussian() * 0.1 }.tempo())
         assertNull(listen(30) { sin(2 * PI * 440 * it) * 0.3 }.tempo())
         assertNull(listen(3, band(120.0, 0.0)).tempo()) // Too short to tell.
-        assertEquals(emptyList<Long>(), Onsets(ByteArray(0)).beats(120))
+        assertEquals(emptyList<Long>(), Onsets(ByteArray(0)).steadyBeat(120)?.times(1_000).orEmpty())
     }
 }

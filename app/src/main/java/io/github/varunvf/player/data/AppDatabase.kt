@@ -18,6 +18,7 @@ import androidx.room.RoomDatabase
 // 5: stage notes in playlists, and listening history
 // 6: genres, more practice and stage options, and queues the user has put together
 // 7: who set the tempo for practice, and how far the speed trainer got (0.8.0)
+// 8: where the user tapped a beat (0.8.2)
 @Database(
     entities = [
         Track::class,
@@ -35,7 +36,7 @@ import androidx.room.RoomDatabase
         QueueEntry::class,
         Listen::class,
     ],
-    version = 7,
+    version = 8,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -43,6 +44,7 @@ import androidx.room.RoomDatabase
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
         AutoMigration(from = 6, to = 7, spec = AppDatabase.KeepTempos::class),
+        AutoMigration(from = 7, to = 8),
     ],
     exportSchema = true,
 )

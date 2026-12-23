@@ -194,10 +194,13 @@ class PlaybackTest {
         }
         practice.change { it.copy(bpm = 60) }
         until { practice.state.value!!.beats.size in 95..105 }
+        practice.change { it.copy(beatAtMs = 30_690) } // Tapped on the other half of the beat.
+        until { practice.state.value!!.beats.first() == 700L }
         practice.stop()
 
         startPractice()
         until { practice.state.value!!.heardBpm != null }
+        until { practice.state.value!!.beats.firstOrNull() == 700L }
         assertEquals(60 to TempoFrom.User, practice.state.value!!.let { it.practice.bpm to it.tempoFrom })
     }
 

@@ -11,6 +11,7 @@ import io.github.varunvf.player.data.Heard
 import io.github.varunvf.player.data.HeardTrack
 import io.github.varunvf.player.data.ListeningStats
 import io.github.varunvf.player.data.QueueRepository
+import io.github.varunvf.player.data.SteadyBeat
 import io.github.varunvf.player.data.track
 import io.github.varunvf.player.playback.PracticeController.Companion.endingAt
 import io.github.varunvf.player.playback.PracticeController.Companion.sensible
@@ -97,7 +98,7 @@ class PlaybackLogicTest {
 
     @Test
     fun theBeatFadesUntilTheNextOne() {
-        val beats = Beats.even(bpm = 120, throughMs = 1_200, durationMs = 3_000)
+        val beats = SteadyBeat.through(bpm = 120, throughMs = 1_200).times(3_000)
         assertEquals(listOf(200L, 700L, 1_200L, 1_700L, 2_200L, 2_700L), beats)
         assertEquals(1f, Beats.pulse(beats, 700))
         assertEquals(0.25f, Beats.pulse(beats, 950), 0.001f)
@@ -121,10 +122,11 @@ class PlaybackLogicTest {
     fun tapsBecomeATempo() {
         val taps = TapTempo()
         assertNull(taps.tap(0))
-        assertEquals(120, taps.tap(500))
-        assertEquals(120, taps.tap(1000))
+        assertEquals(Tapped(120, 0), taps.tap(500))
+        assertEquals(Tapped(120, 0), taps.tap(1000))
         assertNull(taps.tap(9000)) // Starts over after a gap.
-        assertEquals(60, taps.tap(10_000))
+        assertEquals(Tapped(60, 0), taps.tap(10_000))
+        assertEquals(Tapped(57, 17), taps.tap(11_100)) // A little late.
     }
 
     @Test
