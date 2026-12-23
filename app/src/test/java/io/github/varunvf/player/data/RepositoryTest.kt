@@ -125,8 +125,78 @@ class RepositoryTest {
         assertEquals(listOf("Card song", "Tide"), titlesIn(mix))
         assertEquals(listOf("Card song"), library.checkForChanges(true).missing.map { it.title })
 
-        library.forgetTracks(library.checkForChanges(true).missing.map { it.id })
+        val card = songs().single { it.title == "Card song" }.id
+        db.noteDao().save(Note(trackId = card, positionMs = null, text = "Capo 2", createdAt = 1))
+        library.removeMissing(library.checkForChanges(true).missing.map { it.id })
         assertEquals(listOf("Tide"), titlesIn(mix))
+        assertTrue(library.checkForChanges(true).missing.isEmpty())
+        assertTrue(library.removedTracks.first().isEmpty())
+
+        // The card is back, with another address for the song. It's offered, not added by itself.
+        phone = listOf(found(1, "Tide"), found(2, "Card song", folder = "CardMusic").copy(uri = "content://media/60"))
+        val review = library.checkForChanges(true)
+        assertEquals(listOf("Card song"), review.newFiles.map { it.title })
+        assertEquals(listOf("Tide"), titles())
+        library.applyReview(review, setOf("content://media/60"))
+        assertEquals(listOf("Card song", "Tide"), titlesIn(mix))
+        assertEquals("Capo 2", db.noteDao().observe(card).first().single().text)
+        assertTrue(library.checkForChanges(true).newFiles.isEmpty())
+    }
+
+    @Test
+    fun turningAFolderOffAndOnAgainKeepsEverythingInIt() = runBlocking {
+        phone = listOf(found(1, "A"), found(2, "B"), found(3, "C", folder = "Lessons"))
+        import("Music", "Lessons")
+        val (a, b, c) = songs().map { it.id }
+        val mix = playlists.create("Mix", listOf(c, a))
+        library.setFavourite(c, true)
+        db.noteDao().save(Note(trackId = c, positionMs = 5_000, text = "Slide", createdAt = 1))
+        db.lyricsDao().saveAll(listOf(SavedLyrics(c, "La")))
+        db.practiceDao().saveSection(Section(0, c, "Solo", 0, 9_000))
+        library.removeTracks(listOf(b))
+
+        import("Music")
+        assertEquals(listOf("A"), titles())
+        assertEquals(listOf("A"), titlesIn(mix))
+        // The folder is still listed to turn on, and nothing in it is offered until then.
+        assertEquals(mapOf("Music" to 1, "Lessons" to 1), library.scanDevice().associate { it.path to it.count })
+        assertTrue(library.checkForChanges(true).newFiles.isEmpty())
+        assertEquals(listOf("B"), library.removedTracks.first().map { it.title })
+
+        import("Music", "Lessons")
+        // Turning folders on doesn't bring back a song that was removed by itself.
+        assertEquals(listOf("A", "C"), titles())
+        assertEquals(listOf("C", "A"), titlesIn(mix))
+        assertTrue(songs().single { it.id == c }.favourite)
+        assertEquals("Slide", db.noteDao().observe(c).first().single().text)
+        assertEquals(listOf(c), db.lyricsDao().getAll().map { it.trackId })
+        assertEquals("Solo", db.practiceDao().getAllSections().single().name)
+    }
+
+    @Test
+    fun skipsInTheSavedQueueWithoutAPlayer() = runBlocking {
+        phone = listOf(found(1, "A"), found(2, "B"), found(3, "C"))
+        import("Music")
+        val queues = QueueRepository(db.queueDao())
+        queues.skip(forward = true) // Nothing to do yet.
+        val id = db.queueDao().insert(SavedQueue(name = "All", currentIndex = 1, positionMs = 900, lastUsedAt = 1))
+        db.queueDao().replaceTracks(id, songs().map { it.id })
+        suspend fun place() = db.queueDao().get(id)!!.let { it.currentIndex to it.positionMs }
+
+        queues.skip(forward = true)
+        assertEquals(2 to 0L, place())
+        queues.skip(forward = true) // The last song.
+        assertEquals(2 to 0L, place())
+        queues.skip(forward = false)
+        queues.skip(forward = false)
+        queues.skip(forward = false)
+        assertEquals(0 to 0L, place())
+        db.queueDao().savePlace(id, 0, 0, false, 2) // Repeating all.
+        queues.skip(forward = false)
+        assertEquals(2 to 0L, place())
+        db.queueDao().savePlace(id, 1, 0, true, 0)
+        queues.skip(forward = true)
+        assertTrue(place().first != 1)
     }
 
     @Test

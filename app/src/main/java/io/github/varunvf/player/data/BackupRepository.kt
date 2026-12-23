@@ -394,6 +394,7 @@ class BackupRepository(
         .putOpt("year", t.year)
         .putOpt("genre", t.genre)
         .putOpt("removedAt", t.removedAt)
+        .put("comesBack", t.comesBack)
 
     private fun songFromJson(o: JSONObject) = Track(
         uri = o.getString("uri"),
@@ -416,6 +417,7 @@ class BackupRepository(
         year = o.longOrNull("year")?.toInt(),
         genre = o.textOrNull("genre"),
         removedAt = o.longOrNull("removedAt"),
+        comesBack = o.optBoolean("comesBack"),
     )
 
     /** Only what the user changed. Null if that's nothing. */

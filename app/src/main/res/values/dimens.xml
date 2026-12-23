@@ -1,0 +1,4 @@
+<resources>
+    <!-- Keeps the line clear of the widget's round corners, where Android can't cut it to fit them. -->
+    <dimen name="widget_line_inset">18dp</dimen>
+</resources>

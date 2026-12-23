@@ -24,6 +24,7 @@ import androidx.room.RoomDatabase
 // 10: songs taken out of the library (0.8.6)
 // 11: covers the user has chosen (0.8.7)
 // 12: what the file says about songs whose details were changed in Earshot (0.8.9)
+// 13: songs that left with their folder or file, and come back with it (0.8.11)
 @Database(
     entities = [
         Track::class,
@@ -42,7 +43,7 @@ import androidx.room.RoomDatabase
         Listen::class,
         FileDetails::class,
     ],
-    version = 12,
+    version = 13,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -54,6 +55,7 @@ import androidx.room.RoomDatabase
         AutoMigration(from = 9, to = 10),
         AutoMigration(from = 10, to = 11),
         AutoMigration(from = 11, to = 12),
+        AutoMigration(from = 12, to = 13),
     ],
     exportSchema = true,
 )

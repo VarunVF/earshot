@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,7 +71,12 @@ import io.github.varunvf.player.playback.PlayerUiState
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 
-private enum class PlayerPane { Cover, Lyrics, Notes, Practice }
+private enum class PlayerPane {
+    Cover, Lyrics, Notes, Practice;
+
+    /** Lyrics and notes scroll, so lines keep them apart from what's above and below. */
+    val scrolls: Boolean get() = this == Lyrics || this == Notes
+}
 
 @Composable
 fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onOpenQueue: () -> Unit) {
@@ -129,12 +136,17 @@ fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onOpenQueue: () -> U
             } else {
                 Column(Modifier.fillMaxSize()) {
                     Pane(vm, track, pane, { pane = it }, { position }, Modifier.weight(1f).fillMaxWidth())
-                    Column(Modifier.padding(start = 28.dp, end = 28.dp, bottom = 16.dp)) { controls() }
+                    val apart = pane.scrolls && track != null
+                    if (apart) PaneLine()
+                    Column(Modifier.padding(start = 28.dp, end = 28.dp, top = if (apart) 14.dp else 0.dp, bottom = 16.dp)) { controls() }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun PaneLine() = HorizontalDivider(Modifier.padding(horizontal = 28.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest)
 
 /** The cover, or the lyrics, notes or practice tools in its place. */
 @Composable
@@ -165,6 +177,10 @@ private fun Pane(
             IconButton(onClick = { onPick(PlayerPane.Cover) }) {
                 Icon(EarshotIcons.Close, contentDescription = "Show the cover")
             }
+        }
+        if (pane.scrolls) {
+            Spacer(Modifier.height(6.dp))
+            PaneLine()
         }
         // A new song starts afresh, so the last one's lyrics don't linger while its file is read.
         key(track.id) {
@@ -204,12 +220,8 @@ private fun Controls(
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Text(
-                state.title.orEmpty(),
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            // Moved over by its fading edge, so it lines up with the artist.
+            ScrollingText(state.title.orEmpty(), MaterialTheme.typography.headlineSmall, edge = 8.dp, Modifier.offset(x = (-8).dp))
             Text(
                 state.artist ?: "Unknown artist",
                 style = MaterialTheme.typography.bodyLarge,

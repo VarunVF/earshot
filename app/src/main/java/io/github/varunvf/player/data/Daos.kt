@@ -39,13 +39,24 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE removedAt IS NULL")
     suspend fun getLibrary(): List<Track>
 
-    /** Songs the user took out of the library, the latest first. */
-    @Query("SELECT * FROM tracks WHERE removedAt IS NOT NULL ORDER BY removedAt DESC, title COLLATE NOCASE")
+    /** Songs the user took out of the library one by one, the latest first. */
+    @Query("SELECT * FROM tracks WHERE removedAt IS NOT NULL AND comesBack = 0 ORDER BY removedAt DESC, title COLLATE NOCASE")
     fun observeRemoved(): Flow<List<Track>>
 
-    /** Null for [at] puts the songs back. */
-    @Query("UPDATE tracks SET removedAt = :at WHERE id IN (:ids)")
-    suspend fun setRemoved(ids: List<Long>, at: Long?)
+    /** Null for [at] puts the songs back. See [Track.comesBack]. */
+    @Query("UPDATE tracks SET removedAt = :at, comesBack = :comesBack WHERE id IN (:ids)")
+    suspend fun setRemoved(ids: List<Long>, at: Long?, comesBack: Boolean = false)
+
+    /** Puts back the songs that were waiting for these files. */
+    @Query("UPDATE tracks SET removedAt = NULL, comesBack = 0 WHERE comesBack = 1 AND uri IN (:uris)")
+    suspend fun bringBackFiles(uris: List<String>)
+
+    /** Puts back a song that was waiting for its file, which the user has now picked by hand. */
+    @Query(
+        "UPDATE tracks SET uri = :uri, source = 'picked', mediaStoreId = NULL, folder = :folder, path = :path, " +
+            "removedAt = NULL, comesBack = 0 WHERE id = :id",
+    )
+    suspend fun bringBackPicked(id: Long, uri: String, folder: String, path: String?)
 
     /** Every song Earshot knows, including removed ones. */
     @Query("SELECT * FROM tracks")

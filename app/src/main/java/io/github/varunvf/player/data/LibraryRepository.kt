@@ -58,7 +58,7 @@ class LibraryRepository(
         lastScan = found
         val saved = folderChoices()
         val ignored = ignoredKeys()
-        val removed = tracks.getScanned().filter { it.isRemoved }.mapTo(HashSet()) { it.uri }
+        val removed = tracks.getScanned().filter { it.isRemoved && !it.comesBack }.mapTo(HashSet()) { it.uri }
         found.filter { it.ignoreKey !in ignored && it.uri !in removed }
             .groupBy { it.root }
             .map { (root, items) ->
@@ -74,8 +74,8 @@ class LibraryRepository(
         LibrarySync.removedByChoice(tracks.getScanned(), chosen, listed, skipShortClips).size
 
     /**
-     * Adds the songs in the chosen folders and removes scanned songs from listed folders that
-     * weren't chosen. Hand-picked files are never touched. Returns the number of songs from
+     * Adds the songs in the chosen folders and takes out scanned songs from listed folders that
+     * weren't chosen, until their folder is chosen again. Hand-picked files are never touched. Returns the number of songs from
      * scanned folders now in the library.
      */
     suspend fun importFolders(chosen: Set<String>, listed: Set<String>, skipShortClips: Boolean): Int = exclusive {
@@ -87,16 +87,10 @@ class LibraryRepository(
             val ignored = folders.getIgnored()
             ignored.filter { FolderClassifier.root(it.folder) in listed - chosen }.forEach { folders.stopIgnoring(it.path) }
 
-            LibrarySync.removedByChoice(tracks.getScanned(), chosen, listed, skipShortClips)
-                .chunked(500)
-                .forEach { batch -> tracks.deleteIds(batch.map { it.id }) }
+            takeOut(LibrarySync.removedByChoice(tracks.getScanned(), chosen, listed, skipShortClips).map { it.id }, comesBack = true)
 
             val ignoredKeys = ignored.mapTo(HashSet()) { it.path }
-            tracks.insertAll(
-                found.filter {
-                    it.root in chosen && it.ignoreKey !in ignoredKeys && !(skipShortClips && it.isShort)
-                }.map { it.toTrack() },
-            )
+            add(found.filter { it.root in chosen && it.ignoreKey !in ignoredKeys && !(skipShortClips && it.isShort) })
             tracks.countScanned()
         }
     }
@@ -123,14 +117,20 @@ class LibraryRepository(
             }
             val added = (review.newFiles + review.leftOut).filter { it.uri in chosenUris }
             review.leftOut.filter { it.uri in chosenUris }.forEach { folders.stopIgnoring(it.ignoreKey) }
-            tracks.insertAll(added.map { it.toTrack() })
+            add(added)
             added.size
         }
     }
 
-    /** Forgets songs for good, with everything the user added to them. For songs whose files are gone. */
-    suspend fun forgetTracks(ids: List<Long>) = exclusive {
-        ids.chunked(500).forEach { tracks.deleteIds(it) }
+    /** Adds files to the library. Songs that were waiting for theirs come back with everything they had. */
+    private suspend fun add(files: List<FoundAudio>) {
+        files.chunked(500).forEach { batch -> tracks.bringBackFiles(batch.map { it.uri }) }
+        tracks.insertAll(files.map { it.toTrack() })
+    }
+
+    /** Takes out songs whose files are gone. If a file turns up again, adding it brings its song back. */
+    suspend fun removeMissing(ids: List<Long>) = exclusive {
+        database.withTransaction { takeOut(ids, comesBack = true) }
     }
 
     /**
@@ -138,11 +138,14 @@ class LibraryRepository(
      * their notes, playlist places and the rest are kept in case they're brought back.
      */
     suspend fun removeTracks(ids: List<Long>) = exclusive {
-        database.withTransaction {
-            val now = System.currentTimeMillis()
-            ids.chunked(500).forEach { tracks.setRemoved(it, now) }
-            database.queueDao().takeOut(ids.toSet())
-        }
+        database.withTransaction { takeOut(ids, comesBack = false) }
+    }
+
+    private suspend fun takeOut(ids: List<Long>, comesBack: Boolean) {
+        if (ids.isEmpty()) return
+        val now = System.currentTimeMillis()
+        ids.chunked(500).forEach { tracks.setRemoved(it, now, comesBack) }
+        database.queueDao().takeOut(ids.toSet())
     }
 
     /** Brings back songs that [removeTracks] took out, except to queues. */
@@ -200,8 +203,9 @@ class LibraryRepository(
             readPicked(uri, displayName, size, "Picked files")
         }
         // Picking the file of a song that was removed brings that song back, with its notes and all.
-        val removed = tracks.getAll().filter { it.isRemoved }
-        val (again, new) = picked.partition { file -> removed.any { it.isSameFile(file) } }
+        val (waiting, removed) = tracks.getAll().filter { it.isRemoved }.partition { it.comesBack }
+        val rest = picked.filterNot { bringBackPicked(it, waiting) }
+        val (again, new) = rest.partition { file -> removed.any { it.isSameFile(file) } }
         bringBack(removed.filter { song -> again.any { song.isSameFile(it) } }.map { it.id })
         tracks.insertAll(new)
         picked.size
@@ -213,15 +217,22 @@ class LibraryRepository(
      */
     suspend fun addPickedFolder(tree: Uri): Int = withContext(Dispatchers.IO) {
         keepAccess(tree)
-        val library = tracks.getAll()
+        val (waiting, library) = tracks.getAll().partition { it.comesBack }
         val addresses = library.mapTo(HashSet()) { it.uri }
         val names = library.mapTo(HashSet()) { it.path?.substringAfterLast('/') to it.sizeBytes }
         val songs = DocumentTree.files(context, tree)
             .filter { it.mimeType.startsWith("audio/") || it.mimeType == "application/ogg" }
             .filter { it.uri.toString() !in addresses && (it.name to it.sizeBytes) !in names }
             .mapNotNull { readPicked(it.uri, it.name, it.sizeBytes, it.folder) }
-        tracks.insertAll(songs)
+        tracks.insertAll(songs.filterNot { bringBackPicked(it, waiting) })
         songs.size
+    }
+
+    /** Whether [file] belongs to one of the songs [waiting] for theirs, which it then brings back. */
+    private suspend fun bringBackPicked(file: Track, waiting: List<Track>): Boolean {
+        val song = waiting.firstOrNull { it.isSameFile(file) } ?: return false
+        tracks.bringBackPicked(song.id, file.uri, file.folder, file.path)
+        return true
     }
 
     private fun Track.isSameFile(other: Track) = uri == other.uri ||

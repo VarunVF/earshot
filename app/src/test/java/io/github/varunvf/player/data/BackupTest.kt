@@ -133,6 +133,16 @@ class BackupTest {
     }
 
     @Test
+    fun songsThatLeftWithTheirFolderStillComeBackWithItOnANewPhone() = runBlocking {
+        fillOldPhone()
+        oldPhone.trackDao().setRemoved(listOf(11), 9, comesBack = true)
+        BackupRepository(context, oldPhone, settings, oldCovers).backUp(uri)
+        BackupRepository(context, newPhone, settings, newCovers).restore(uri)
+        assertTrue(newPhone.trackDao().getAll().single { it.title == "Tide" }.comesBack)
+        assertTrue(newPhone.trackDao().observeRemoved().first().isEmpty())
+    }
+
+    @Test
     fun addsToWhatIsAlreadyThereWithoutDoublingIt() = runBlocking {
         fillOldPhone()
         newPhone.trackDao().insertAll(listOf(track(1, "Tide", playCount = 9, sizeBytes = 5), track(2, "Other")))

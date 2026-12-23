@@ -270,7 +270,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun removeMissing() {
         val current = review ?: return
         viewModelScope.launch {
-            library.forgetTracks(current.missing.map { it.id })
+            library.removeMissing(current.missing.map { it.id })
             review = current.copy(missing = emptyList())
             message = "Removed ${songCount(current.missing.size)}"
         }

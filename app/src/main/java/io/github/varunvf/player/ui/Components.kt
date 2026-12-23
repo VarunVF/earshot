@@ -489,9 +489,9 @@ fun MainBar(vm: MainViewModel, current: MainTab, onPick: (MainTab) -> Unit, onOp
  * It fades out in the [edge] at each side, so the words start and end there rather than being cut.
  */
 @Composable
-private fun ScrollingText(text: String, style: TextStyle, edge: Dp) {
+fun ScrollingText(text: String, style: TextStyle, edge: Dp, modifier: Modifier = Modifier) {
     if (!remember { ValueAnimator.areAnimatorsEnabled() }) {
-        Text(text, Modifier.padding(horizontal = edge), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, modifier.padding(horizontal = edge), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
         return
     }
     Text(
@@ -499,7 +499,7 @@ private fun ScrollingText(text: String, style: TextStyle, edge: Dp) {
         style = style,
         maxLines = 1,
         softWrap = false,
-        modifier = Modifier
+        modifier = modifier
             .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .drawWithContent {
                 drawContent()
@@ -512,7 +512,10 @@ private fun ScrollingText(text: String, style: TextStyle, edge: Dp) {
     )
 }
 
-/** Shows what's playing near the bottom of a screen, once something is. */
+/**
+ * Shows what's playing near the bottom of a screen, once something is. The home screen widget
+ * (widget_player.xml) looks the same, so change them together.
+ */
 @Composable
 fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit, atBottom: Boolean = true) {
     val state by vm.player.state.collectAsStateWithLifecycle()
@@ -559,6 +562,7 @@ fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit, atBottom: Boolean = 
                     )
                 }
             }
+            IconButton(onClick = vm.player::previous) { Icon(EarshotIcons.Previous, contentDescription = "Previous song") }
             IconButton(onClick = vm.player::togglePlay) {
                 Icon(
                     if (state.isPlaying) EarshotIcons.Pause else EarshotIcons.Play,

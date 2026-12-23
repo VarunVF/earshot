@@ -195,7 +195,8 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
         ConfirmDialog(
             title = "Take ${songCount(removedCount)} out of your library?",
             text = "They're in folders you turned off, or are clips you've chosen to skip. They'll also leave " +
-                "your playlists, and their favourites and play counts will be lost. The files stay on your phone.",
+                "your playlists. The files stay on your phone, and if you add these songs again they'll be back in place, " +
+                "with their notes, lyrics and everything else.",
             confirm = "Take out",
             onConfirm = { vm.importFolders(chosen, onDone) },
             onDismiss = { removedCount = 0 },

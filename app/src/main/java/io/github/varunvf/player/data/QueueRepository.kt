@@ -1,5 +1,6 @@
 package io.github.varunvf.player.data
 
+import androidx.media3.common.Player
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -74,6 +75,26 @@ class QueueRepository(private val dao: QueueDao) {
 
     suspend fun savePlace(id: Long, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) =
         lock.withLock { dao.savePlace(id, index, positionMs, shuffle, repeatMode) }
+
+    /**
+     * Moves the queue used last to its next or previous song while there's no player to do it, so that's
+     * what plays next. Shuffled queues go to any other song, as the order they were in isn't kept.
+     */
+    suspend fun skip(forward: Boolean) = lock.withLock {
+        val queue = dao.lastUsed() ?: return@withLock
+        val songs = dao.tracks(queue.id).indices
+        if (songs.isEmpty()) return@withLock
+        val at = queue.currentIndex.coerceIn(songs)
+        val to = if (forward) at + 1 else at - 1
+        val index = when {
+            queue.shuffle && songs.last > 0 -> (songs - at).random()
+            to in songs -> to
+            queue.repeatMode == Player.REPEAT_MODE_ALL -> Math.floorMod(to, songs.count())
+            forward -> return@withLock
+            else -> 0
+        }
+        dao.savePlace(queue.id, index, 0, queue.shuffle, queue.repeatMode)
+    }
 
     /** The current queue can't be deleted, only replaced. */
     suspend fun delete(id: Long) = lock.withLock { if (id != activeId) dao.delete(id) }

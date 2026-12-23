@@ -45,6 +45,11 @@ data class Track(
     val removedAt: Long? = null,
     /** The image the user chose as its cover, as [CustomCovers] names it. Null to use the one in the file. */
     val cover: String? = null,
+    /**
+     * Set for a song that left along with its folder, or because its file was gone, rather than by itself.
+     * Its file is offered like a new one, and adding it brings the song back with all that was kept.
+     */
+    @ColumnInfo(defaultValue = "0") val comesBack: Boolean = false,
 ) {
     val isRemoved: Boolean get() = removedAt != null
 

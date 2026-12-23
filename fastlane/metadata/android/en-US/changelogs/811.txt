@@ -1,0 +1,10 @@
+Keeps your notes safe, and matches the widget to the player in the app.
+
+- Turning off a music folder, or removing songs whose files are gone, no longer deletes their notes, lyrics and practice sections. Add the songs again and everything is back in place
+- The widget looks like the player at the bottom of the app: rounded covers, a line for how far the song has got, and long titles that scroll
+- Songs without a cover show Earshot's icon in the widget
+- Previous and Next in the widget work after Earshot has closed
+- The player at the bottom of the app has a Previous button too
+- Long titles scroll on Now playing, and lyrics stand apart from the heading and the song title
+
+Updating keeps your library.

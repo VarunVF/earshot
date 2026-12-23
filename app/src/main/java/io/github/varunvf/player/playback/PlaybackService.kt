@@ -55,6 +55,7 @@ class PlaybackService : MediaLibraryService() {
     private lateinit var loudness: Loudness
     private lateinit var keeper: PlaybackKeeper
     private lateinit var stage: StageDirector
+    private lateinit var widget: PlayerWidget.Updater
     private val headset = HashMap<HeadsetButton, PedalAction>()
     private val scope = MainScope()
 
@@ -72,6 +73,7 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_LOCAL) // Keep the CPU awake while the screen is off.
             .build()
 
+        widget = PlayerWidget.Updater(this, player)
         val trackDao = app.database.trackDao()
         loudness = Loudness(player)
         keeper = PlaybackKeeper(
@@ -80,7 +82,10 @@ class PlaybackService : MediaLibraryService() {
             app.scope,
             onPlayed = { trackDao.markPlayed(it, System.currentTimeMillis()) },
             onHeard = { app.database.listenDao().save(it.trackId, it.startedAt, it.heardMs, it.counted) },
-            onTick = ::checkSleepTimer,
+            onTick = {
+                checkSleepTimer()
+                widget.onTick()
+            },
         )
         player.addListener(SkipUnplayable(player))
         player.addListener(loudness)
@@ -100,7 +105,7 @@ class PlaybackService : MediaLibraryService() {
         player.addListener(EqualiserAttacher())
         if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) app.equaliser.attach(player.audioSessionId)
         app.livePlayer = player
-        player.addListener(PlayerWidget.Updater(this))
+        player.addListener(widget)
 
         scope.launch { app.settings.gainMode.collect { loudness.mode = it } }
         scope.launch { app.settings.equaliser.collect(app.equaliser::apply) }
