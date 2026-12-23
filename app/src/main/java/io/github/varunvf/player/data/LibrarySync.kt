@@ -77,7 +77,7 @@ object LibrarySync {
         val updates: List<TrackDetails>,
         /** Songs whose saved address now belongs to a different file. */
         val staleUris: List<Long>,
-        /** Files never seen before, in folders the user hasn't turned down. */
+        /** Files that aren't in the library, in folders the user hasn't turned down. */
         val newFiles: List<FoundAudio>,
         /** Files the user chose to leave out earlier. */
         val leftOut: List<FoundAudio>,
@@ -93,7 +93,8 @@ object LibrarySync {
         skipShortClips: Boolean,
     ): Result {
         val matches = match(scanned, found, folderChoices)
-        val claimed = matches.values.mapTo(HashSet()) { it.uri }
+        // Files of songs that left with their folder or file are offered again, to bring the songs back.
+        val claimed = scanned.filter { !it.comesBack }.mapNotNullTo(HashSet()) { matches[it.id]?.uri }
         val foundUris = found.mapTo(HashSet()) { it.uri }
 
         val updates = scanned.mapNotNull { track ->

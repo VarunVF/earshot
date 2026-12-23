@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.Lyrics
 import io.github.varunvf.player.data.Note
@@ -355,7 +356,8 @@ private fun LyricLines(lyrics: Lyrics, position: () -> Long, onSeek: (Long) -> U
             val time = line.timeMs
             Text(
                 line.text.ifEmpty { " " },
-                style = if (lyrics.synced) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                // Not in the lettering of headings, which the song's title just below has.
+                style = MaterialTheme.typography.run { if (lyrics.synced) titleMedium.copy(fontSize = 19.sp, lineHeight = 27.sp) else bodyLarge },
                 color = when {
                     !lyrics.synced -> MaterialTheme.colorScheme.onSurface
                     index == current -> MaterialTheme.colorScheme.primary

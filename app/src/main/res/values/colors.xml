@@ -2,7 +2,9 @@
     <color name="coral">#FF6B4A</color>
     <color name="background">#141417</color>
     <color name="ink">#1A0D09</color>
-    <color name="widget_background">#FFFFFF</color>
-    <color name="widget_text">#1B1B1F</color>
-    <color name="widget_text_quiet">#5C5C66</color>
+    <!-- The widget has the colours of the mini-player, from Theme.kt. -->
+    <color name="widget_background">#F6EDE9</color>
+    <color name="widget_text">#16161A</color>
+    <color name="widget_text_quiet">#5D5D66</color>
+    <color name="widget_line">#C4401C</color>
 </resources>

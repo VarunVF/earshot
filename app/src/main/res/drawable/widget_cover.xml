@@ -1,13 +1,31 @@
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape>
-            <solid android:color="#FF6B4A" />
-            <corners android:radius="10dp" />
-        </shape>
-    </item>
-    <item android:bottom="12dp" android:end="12dp" android:start="12dp" android:top="12dp">
-        <vector android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-            <path android:fillColor="#FFFFFF" android:pathData="M12,3v10.55c-0.59,-0.34 -1.27,-0.55 -2,-0.55 -2.21,0 -4,1.79 -4,4s1.79,4 4,4 4,-1.79 4,-4V7h4V3h-6z" />
-        </vector>
-    </item>
-</layer-list>
+<!-- The app's icon, as a cover with the same rounded corners as the others. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="44dp"
+    android:height="44dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+    <path
+        android:fillColor="@color/coral"
+        android:pathData="M16.4,0H55.6A16.4,16.4 0,0 1,72 16.4V55.6A16.4,16.4 0,0 1,55.6 72H16.4A16.4,16.4 0,0 1,0 55.6V16.4A16.4,16.4 0,0 1,16.4 0z" />
+    <!-- As in ic_launcher_foreground, less the edge that launchers cut off. -->
+    <group android:translateX="-18" android:translateY="-18">
+        <path
+            android:fillColor="@color/ink"
+            android:pathData="M40,54m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0" />
+        <path
+            android:pathData="M52,44a14,14 0,0 1,0 20"
+            android:strokeWidth="5"
+            android:strokeColor="@color/ink"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M60,36a25,25 0,0 1,0 36"
+            android:strokeWidth="5"
+            android:strokeColor="@color/ink"
+            android:strokeLineCap="round" />
+        <path
+            android:pathData="M68,28a36,36 0,0 1,0 52"
+            android:strokeWidth="5"
+            android:strokeColor="@color/ink"
+            android:strokeLineCap="round" />
+    </group>
+</vector>

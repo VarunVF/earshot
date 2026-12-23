@@ -147,7 +147,8 @@ fun ReviewScreen(vm: MainViewModel, onBack: () -> Unit, onDone: () -> Unit, onCh
     if (removing && review != null) {
         ConfirmDialog(
             title = "Remove ${songCount(review.missing.size)}?",
-            text = "They'll also leave your playlists, and their favourites and play counts will be lost.",
+            text = "They'll also leave your playlists. If their files turn up again, add them and they'll be back in place, " +
+                "with their notes, lyrics and everything else.",
             confirm = "Remove",
             onConfirm = vm::removeMissing,
             onDismiss = { removing = false },
