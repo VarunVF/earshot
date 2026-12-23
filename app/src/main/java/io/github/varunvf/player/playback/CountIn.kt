@@ -74,6 +74,33 @@ object CountIn {
     }
 }
 
+/** Beats counted before the music starts. [startedAtMs] is on the clock that counts from when the phone started. */
+data class CountInBeats(val startedAtMs: Long, val beats: Int, val beatMs: Long)
+
+/** Where the music is in its beats. */
+object Beats {
+    /**
+     * How strongly to show the beat at [positionMs]: 1 as it lands, fading to 0 before the next.
+     * [beats] are in order.
+     */
+    fun pulse(beats: List<Long>, positionMs: Long): Float {
+        val at = beats.binarySearch(positionMs).let { if (it >= 0) it else -it - 2 }
+        val beat = beats.getOrNull(at) ?: return 0f
+        val gap = (beats.getOrNull(at + 1) ?: return 0f) - beat
+        return fade((positionMs - beat) / gap.toFloat())
+    }
+
+    /** [through] is how much of the beat has gone, from 0 to 1. */
+    fun fade(through: Float): Float = (1 - through).coerceIn(0f, 1f).let { it * it }
+
+    /** Even beats at [bpm] through a song, with one at [throughMs]. */
+    fun even(bpm: Int, throughMs: Long, durationMs: Long): List<Long> {
+        val gap = 60_000.0 / bpm.coerceAtLeast(1)
+        val first = throughMs % gap
+        return List(((durationMs - first) / gap).toInt().coerceAtLeast(0) + 1) { (first + it * gap).toLong() }
+    }
+}
+
 /** Works out a tempo from taps. */
 class TapTempo {
     private val taps = ArrayDeque<Long>()

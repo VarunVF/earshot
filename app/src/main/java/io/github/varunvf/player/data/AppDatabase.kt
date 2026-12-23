@@ -2,6 +2,8 @@ package io.github.varunvf.player.data
 
 import android.content.Context
 import androidx.room.AutoMigration
+import androidx.room.migration.AutoMigrationSpec
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -15,6 +17,7 @@ import androidx.room.RoomDatabase
 // 4: practice settings and sections, queues, and where long songs stopped (0.4.0)
 // 5: stage notes in playlists, and listening history
 // 6: genres, more practice and stage options, and queues the user has put together
+// 7: who set the tempo for practice, and how far the speed trainer got (0.8.0)
 @Database(
     entities = [
         Track::class,
@@ -32,13 +35,14 @@ import androidx.room.RoomDatabase
         QueueEntry::class,
         Listen::class,
     ],
-    version = 6,
+    version = 7,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
         AutoMigration(from = 5, to = 6),
+        AutoMigration(from = 6, to = 7, spec = AppDatabase.KeepTempos::class),
     ],
     exportSchema = true,
 )
@@ -52,6 +56,12 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun practiceDao(): PracticeDao
     abstract fun queueDao(): QueueDao
     abstract fun listenDao(): ListenDao
+
+    /** Before version 7 a tempo other than the usual one came from the user or the song's tags. */
+    class KeepTempos : AutoMigrationSpec {
+        override fun onPostMigrate(db: SupportSQLiteDatabase) =
+            db.execSQL("UPDATE practice SET bpmChosen = 1 WHERE bpm != ${Practice.USUAL_BPM}")
+    }
 
     companion object {
         const val FILE_NAME = "earshot.db"
