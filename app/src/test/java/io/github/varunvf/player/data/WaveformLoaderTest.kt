@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
@@ -23,11 +24,13 @@ class WaveformLoaderTest {
 
     /** Reads half of the song, and the rest once it's allowed to [finish]. */
     private inner class HalfwayLoader(private val works: Boolean = true) : WaveformLoader(context) {
+        val started = CompletableDeferred<Unit>()
         val finish = CountDownLatch(1)
         var decoded = 0
 
         override fun decode(track: Track, onProgress: (ByteArray) -> Unit, checkActive: () -> Unit): Map<String, ByteArray>? {
             decoded++
+            started.complete(Unit)
             onProgress(whole.copyOf(200))
             check(finish.await(5, TimeUnit.SECONDS))
             return if (works) mapOf(SHAPES to whole, ONSETS to byteArrayOf(1, 2, 3)) else null
@@ -43,6 +46,7 @@ class WaveformLoaderTest {
             val song = track(1, durationMs = 60_000)
             // Finding the beats is what reads the song, and the shape follows along.
             val onsets = async { loader.onsets(song) }
+            loader.started.await()
             loader.shape(song).first(::isHalf)
             // Another song has nothing to show until its turn.
             val other = loader.shape(track(2, durationMs = 60_000)).first() as SongShape.Reading
