@@ -8,6 +8,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.PlayerMessage
@@ -68,11 +69,12 @@ class PracticeController(
     var stopAfterSong = false
         set(value) {
             field = value
-            if (_state.value == null) player?.pauseAtEndOfMediaItems = value
+            if (_state.value == null) player?.pauseAtEndOfMediaItems = value else prepareJumps()
         }
 
     private val handler = Handler(looper)
     private var player: ExoPlayer? = null
+    private var smooth: SmoothLoops? = null
     private val partEnds = ArrayList<PlayerMessage>()
     private var heard: Onsets? = null
     private var listening: Job? = null
@@ -84,8 +86,10 @@ class PracticeController(
     }
     private val startCountIn = Runnable { countIn() }
 
-    fun attach(player: ExoPlayer) {
+    /** With [smooth], loops go back to their start without a pause. */
+    fun attach(player: ExoPlayer, smooth: SmoothLoops? = null) {
         this.player = player
+        this.smooth = smooth
         player.addListener(this)
     }
 
@@ -93,6 +97,7 @@ class PracticeController(
         stop()
         player?.removeListener(this)
         player = null
+        smooth = null
     }
 
     /**
@@ -183,6 +188,7 @@ class PracticeController(
         heard = null
         _state.value = null
         forgetPartEnds()
+        smooth?.set(emptyList())
         player?.playbackParameters = PlaybackParameters.DEFAULT
         player?.pauseAtEndOfMediaItems = stopAfterSong
     }
@@ -215,6 +221,7 @@ class PracticeController(
         val practice = state.practice.copy(repeatsDone = 0)
         _state.value = state.copy(practice = practice, repeatsDone = 0, speed = practice.speedAfter(0))
         applySpeed()
+        prepareJumps()
         save(practice)
     }
 
@@ -274,9 +281,17 @@ class PracticeController(
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
         if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) repeat()
+        if (!playWhenReady && reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) smooth?.letGo()
         // Something else started the music, such as a headset button.
         if (playWhenReady && _state.value?.countingIn == true) cancelCountIn()
     }
+
+    /** A call or another app can silence the player without pausing it. */
+    override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+        if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) smooth?.letGo()
+    }
+
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) = prepareJumps() // The song's length may be known now.
 
     /** Goes back to the start of the loop. */
     private fun repeat() {
@@ -289,7 +304,8 @@ class PracticeController(
         if (practice.trainer) save(practice)
         val gapMs = state.practice.gapMs
         if (state.practice.countInBeats > 0 || gapMs > 0) player.pause()
-        player.seekTo(state.practice.loopStartMs ?: 0)
+        jumpTo(state.practice.loopStartMs ?: 0)
+        prepareJumps()
         if (gapMs > 0) {
             setCountingIn(true)
             handler.postDelayed(startCountIn, gapMs.toLong())
@@ -309,13 +325,35 @@ class PracticeController(
      */
     private fun watchLoopEnd() {
         forgetPartEnds()
+        prepareJumps()
         val player = player ?: return
         val practice = _state.value?.practice ?: return
         val parts = joined(practice.partList)
-        for ((part, next) in parts.zipWithNext()) tellMeAt(player, part.last) { player.seekTo(next.first) }
+        for ((part, next) in parts.zipWithNext()) tellMeAt(player, part.last) { jumpTo(next.first) }
         val end = parts.lastOrNull()?.last ?: practice.loopEndMs ?: return
         if (player.duration != C.TIME_UNSET && end >= player.duration) return
         tellMeAt(player, end) { repeat() }
+    }
+
+    private fun jumpTo(positionMs: Long) {
+        smooth?.jumpTo(positionMs) ?: player?.seekTo(positionMs)
+    }
+
+    /** Gets the sound ready for each jump that should be heard without a pause. */
+    private fun prepareJumps() {
+        val smooth = smooth ?: return
+        val player = player ?: return
+        val state = _state.value ?: return
+        val practice = state.practice
+        val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: Long.MAX_VALUE
+        val parts = joined(practice.partList).ifEmpty { listOf((practice.loopStartMs ?: 0)..(practice.loopEndMs ?: Long.MAX_VALUE)) }
+        fun end(part: LongRange) = part.last.takeIf { it < duration }
+        val jumps = parts.zipWithNext { part, next -> SmoothLoops.Jump(end(part), next.first, end(next)) }
+        val pauses = practice.gapMs > 0 || practice.countInBeats > 0
+        val last = end(parts.last())
+        val back = SmoothLoops.Jump(last, parts.first().first, end(parts.first()), parametersFor(practice, practice.speedAfter(state.repeatsDone + 1)))
+        // The sleep timer may want to stop at the end of the song.
+        smooth.set(if (pauses || last == null && stopAfterSong) jumps else jumps + back)
     }
 
     private fun tellMeAt(player: ExoPlayer, positionMs: Long, action: () -> Unit) {
@@ -328,8 +366,11 @@ class PracticeController(
 
     private fun applySpeed() {
         val state = _state.value ?: return
-        player?.playbackParameters = PlaybackParameters(state.speed / 100f, 2f.pow((state.practice.semitones + state.practice.cents / 100f) / 12f))
+        player?.playbackParameters = parametersFor(state.practice, state.speed)
     }
+
+    private fun parametersFor(practice: Practice, speed: Int) =
+        PlaybackParameters(speed / 100f, 2f.pow((practice.semitones + practice.cents / 100f) / 12f))
 
     private fun currentTrackId(): Long? = player?.currentMediaItem?.mediaId?.toLongOrNull()
 

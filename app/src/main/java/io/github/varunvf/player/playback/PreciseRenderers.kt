@@ -18,6 +18,10 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
  */
 @OptIn(UnstableApi::class)
 open class PreciseRenderers(context: Context, private val isPrecise: () -> Boolean) : DefaultRenderersFactory(context) {
+    /** Where the sound goes, once the player has been built. */
+    var loopSink: LoopSink? = null
+        private set
+
     override fun buildAudioRenderers(
         context: Context,
         extensionRendererMode: Int,
@@ -28,8 +32,10 @@ open class PreciseRenderers(context: Context, private val isPrecise: () -> Boole
         eventListener: AudioRendererEventListener,
         out: ArrayList<Renderer>,
     ) {
+        val loopSink = LoopSink(audioSink)
+        this.loopSink = loopSink
         out += object : MediaCodecAudioRenderer(
-            context, codecAdapterFactory, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, audioSink,
+            context, codecAdapterFactory, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, loopSink,
         ) {
             override fun getDurationToProgressUs(positionUs: Long, elapsedRealtimeUs: Long, isOnBufferAvailableListenerRegistered: Boolean): Long {
                 val usual = super.getDurationToProgressUs(positionUs, elapsedRealtimeUs, isOnBufferAvailableListenerRegistered)
