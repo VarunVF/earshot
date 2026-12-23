@@ -24,6 +24,7 @@ data class PracticeState(
     /** The speed now, which the speed trainer raises as it goes. */
     val speed: Int,
     val repeatsDone: Int = 0,
+    /** Between repeats: in the gap, or counting in. */
     val countingIn: Boolean = false,
 )
 
@@ -36,6 +37,8 @@ class PracticeController(
     private val dao: PracticeDao,
     private val scope: CoroutineScope,
     private val clicker: Clicker = AudioClicker(),
+    /** Reads the tempo from a song's tags, for the first time it's practised. */
+    private val taggedBpm: suspend (trackId: Long) -> Int? = { null },
     looper: Looper = Looper.getMainLooper(),
 ) : Player.Listener {
     private val _state = MutableStateFlow<PracticeState?>(null)
@@ -52,11 +55,12 @@ class PracticeController(
 
     private val handler = Handler(looper)
     private var player: ExoPlayer? = null
-    private var loopEnd: PlayerMessage? = null
+    private val partEnds = ArrayList<PlayerMessage>()
     private val startMusic = Runnable {
         setCountingIn(false)
         player?.play()
     }
+    private val startCountIn = Runnable { countIn() }
 
     fun attach(player: ExoPlayer) {
         this.player = player
@@ -73,7 +77,7 @@ class PracticeController(
     fun start() {
         val trackId = currentTrackId() ?: return
         scope.launch {
-            val practice = dao.get(trackId) ?: Practice(trackId)
+            val practice = dao.get(trackId) ?: Practice(trackId, bpm = taggedBpm(trackId) ?: Practice.USUAL_BPM)
             if (currentTrackId() != trackId) return@launch
             _state.value = PracticeState(practice, practice.speedAfter(0))
             player?.pauseAtEndOfMediaItems = true
@@ -86,8 +90,7 @@ class PracticeController(
         if (_state.value == null) return
         cancelCountIn()
         _state.value = null
-        loopEnd?.cancel()
-        loopEnd = null
+        forgetPartEnds()
         player?.playbackParameters = PlaybackParameters.DEFAULT
         player?.pauseAtEndOfMediaItems = stopAfterSong
     }
@@ -96,7 +99,7 @@ class PracticeController(
         val old = _state.value ?: return
         val new = edit(old.practice).sensible()
         // Changing the speed or the loop starts the trainer over.
-        val restart = listOf<(Practice) -> Any?>({ it.speed }, { it.loopStartMs }, { it.loopEndMs }, { it.trainer })
+        val restart = listOf<(Practice) -> Any?>({ it.speed }, { it.loopStartMs }, { it.loopEndMs }, { it.parts }, { it.trainer })
             .any { it(old.practice) != it(new) }
         val repeats = if (restart) 0 else old.repeatsDone
         _state.value = old.copy(practice = new, repeatsDone = repeats, speed = new.speedAfter(repeats))
@@ -120,6 +123,24 @@ class PracticeController(
             return
         }
         cancelCountIn()
+        countIn()
+    }
+
+    /** Goes back for another try, without counting the repeat that went wrong. */
+    fun again() {
+        if (_state.value == null) return
+        cancelCountIn()
+        player?.pause()
+        goToLoopStart()
+        play()
+    }
+
+    private fun countIn() {
+        val state = _state.value ?: return
+        if (state.practice.countInBeats == 0) {
+            startMusic.run()
+            return
+        }
         val beatMs = CountIn.beatMs(state.practice.bpm, state.speed)
         setCountingIn(true)
         clicker.play(state.practice.countInBeats, beatMs)
@@ -128,6 +149,7 @@ class PracticeController(
 
     fun cancelCountIn() {
         handler.removeCallbacks(startMusic)
+        handler.removeCallbacks(startCountIn)
         clicker.stop()
         setCountingIn(false)
     }
@@ -153,28 +175,48 @@ class PracticeController(
         val repeats = state.repeatsDone + 1
         _state.value = state.copy(repeatsDone = repeats, speed = state.practice.speedAfter(repeats))
         applySpeed()
-        if (state.practice.countInBeats > 0) player.pause()
+        val gapMs = state.practice.gapMs
+        if (state.practice.countInBeats > 0 || gapMs > 0) player.pause()
         player.seekTo(state.practice.loopStartMs ?: 0)
-        play()
+        if (gapMs > 0) {
+            setCountingIn(true)
+            handler.postDelayed(startCountIn, gapMs.toLong())
+        } else {
+            play()
+        }
     }
 
-    /** Asks the player to say when it reaches the end of the loop. The end of the song is reported anyway. */
+    private fun forgetPartEnds() {
+        partEnds.forEach { it.cancel() }
+        partEnds.clear()
+    }
+
+    /**
+     * Asks the player to say when it reaches the end of the loop, or of each part of it. The end
+     * of the song is reported anyway.
+     */
     private fun watchLoopEnd() {
-        loopEnd?.cancel()
-        loopEnd = null
+        forgetPartEnds()
         val player = player ?: return
-        val end = _state.value?.practice?.loopEndMs ?: return
+        val practice = _state.value?.practice ?: return
+        val parts = joined(practice.partList)
+        for ((part, next) in parts.zipWithNext()) tellMeAt(player, part.last) { player.seekTo(next.first) }
+        val end = parts.lastOrNull()?.last ?: practice.loopEndMs ?: return
         if (player.duration != C.TIME_UNSET && end >= player.duration) return
-        loopEnd = player.createMessage { _, _ -> repeat() }
+        tellMeAt(player, end) { repeat() }
+    }
+
+    private fun tellMeAt(player: ExoPlayer, positionMs: Long, action: () -> Unit) {
+        partEnds += player.createMessage { _, _ -> action() }
             .setLooper(handler.looper)
-            .setPosition(player.currentMediaItemIndex, end)
+            .setPosition(player.currentMediaItemIndex, positionMs)
             .setDeleteAfterDelivery(false)
             .send()
     }
 
     private fun applySpeed() {
         val state = _state.value ?: return
-        player?.playbackParameters = PlaybackParameters(state.speed / 100f, 2f.pow(state.practice.semitones / 12f))
+        player?.playbackParameters = PlaybackParameters(state.speed / 100f, 2f.pow((state.practice.semitones + state.practice.cents / 100f) / 12f))
     }
 
     private fun currentTrackId(): Long? = player?.currentMediaItem?.mediaId?.toLongOrNull()
@@ -182,12 +224,28 @@ class PracticeController(
     companion object {
         val SPEEDS = 25..200
         val SEMITONES = -12..12
+        val CENTS = -50..50
+        const val LONGEST_GAP_MS = 4000
         const val SHORTEST_LOOP_MS = 500L
+
+        /** Runs parts together where one starts before, or just as, the last one ends. */
+        fun joined(parts: List<LongRange>): List<LongRange> = parts.fold(emptyList()) { done, part ->
+            val last = done.lastOrNull()
+            if (last != null && part.first <= last.last + TOUCHING_MS) done.dropLast(1) + listOf(last.first..maxOf(last.last, part.last))
+            else done + listOf(part)
+        }
+
+        private const val TOUCHING_MS = 50
 
         /** Keeps every value in range, and drops a loop end that isn't after its start. */
         fun Practice.sensible(): Practice {
             val start = loopStartMs?.coerceAtLeast(0)
+            // Moving either end by hand leaves a plain loop.
+            val sameParts = partList.let { it.firstOrNull()?.first == loopStartMs && it.maxOfOrNull { p -> p.last } == loopEndMs }
             return copy(
+                parts = parts.takeIf { sameParts },
+                cents = cents.coerceIn(CENTS),
+                gapMs = gapMs.coerceIn(0, LONGEST_GAP_MS),
                 speed = speed.coerceIn(SPEEDS),
                 semitones = semitones.coerceIn(SEMITONES),
                 loopStartMs = start,

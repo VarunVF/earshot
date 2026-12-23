@@ -2,7 +2,10 @@ package io.github.varunvf.player.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.os.Bundle
+import android.view.KeyEvent
 import androidx.annotation.OptIn
+import androidx.core.content.IntentCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -10,21 +13,30 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
+import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.MainActivity
 import io.github.varunvf.player.PlayerWidget
+import io.github.varunvf.player.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
@@ -33,12 +45,15 @@ import kotlinx.coroutines.launch
  * library through it too.
  */
 @OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalCoroutinesApi::class)
 class PlaybackService : MediaLibraryService() {
     private val app get() = application as EarshotApp
     private var session: MediaLibrarySession? = null
     private lateinit var player: ExoPlayer
     private lateinit var loudness: Loudness
     private lateinit var keeper: PlaybackKeeper
+    private lateinit var stage: StageDirector
+    private val headset = HashMap<HeadsetButton, PedalAction>()
     private val scope = MainScope()
 
     override fun onCreate() {
@@ -68,8 +83,17 @@ class PlaybackService : MediaLibraryService() {
         player.addListener(SkipUnplayable(player))
         player.addListener(loudness)
         player.addListener(keeper)
+        val stageStops = MutableStateFlow(false)
+        stage = StageDirector(
+            player,
+            setTrim = { loudness.trimDb = it },
+            setStopAfterSong = { stageStops.value = it },
+            mustStop = { app.sleepTimer.state.value == SleepState.EndOfSong },
+        )
+        player.addListener(stage) // Before the sleep timer, which turns itself off at the end of the song.
         player.addListener(SleepAtEndOfSong()) // Before practice mode, which would start the song again.
-        player.addListener(ReadyNextSong(player) { app.stopAfterEachSong.value && app.practice.state.value == null })
+        val longSongsLast = LongSongsLast(player)
+        player.addListener(longSongsLast)
         app.practice.attach(player)
         player.addListener(EqualiserAttacher())
         if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) app.equaliser.attach(player.audioSessionId)
@@ -79,10 +103,23 @@ class PlaybackService : MediaLibraryService() {
         scope.launch { app.settings.gainMode.collect { loudness.mode = it } }
         scope.launch { app.settings.equaliser.collect(app.equaliser::apply) }
         scope.launch {
-            app.settings.resumeFromMinutes.collect { keeper.resumeFromMs = if (it > 0) it * 60_000L else null }
+            app.settings.resumeFromMinutes.collect {
+                keeper.resumeFromMs = if (it > 0) it * 60_000L else null
+                longSongsLast.longFromMs = keeper.resumeFromMs ?: LongSongsLast.USUAL_LONG_MS
+            }
+        }
+        // Practice mode repeats the song itself, so the setlist waits.
+        scope.launch {
+            combine(app.onStage, app.practice.state) { on, practice -> on && practice == null }
+                .distinctUntilChanged()
+                .collect { stage.isOnStage = it }
+        }
+        scope.launch { app.settings.stagePlaysOn.collect { stage.playsOn = it } }
+        for (button in HeadsetButton.entries) {
+            scope.launch { app.settings.headsetAction(button).collect { headset[button] = it } }
         }
         scope.launch {
-            combine(app.sleepTimer.state, app.stopAfterEachSong) { sleep, each -> each || sleep == SleepState.EndOfSong }
+            combine(app.sleepTimer.state, stageStops) { sleep, each -> each || sleep == SleepState.EndOfSong }
                 .collect {
                     loudness.fade = app.sleepTimer.fade()
                     app.practice.stopAfterSong = it
@@ -95,9 +132,38 @@ class PlaybackService : MediaLibraryService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaLibrarySession.Builder(this, player, Callback(app, scope))
+        session = MediaLibrarySession.Builder(this, player, Callback(app, scope, ::onStageButton))
             .setSessionActivity(openApp)
             .build()
+
+        val current = MutableStateFlow(player.currentMediaItem?.mediaId)
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                current.value = mediaItem?.mediaId
+            }
+        })
+        scope.launch {
+            current.flatMapLatest { id -> id?.toLongOrNull()?.let(trackDao::observeFavourite) ?: flowOf(null) }
+                .distinctUntilChanged()
+                .collect { session?.setMediaButtonPreferences(listOfNotNull(it?.let(::heart))) }
+        }
+    }
+
+    /** The heart in the notification and on the lock screen. */
+    private fun heart(favourite: Boolean): CommandButton =
+        CommandButton.Builder(if (favourite) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+            .setDisplayName(getString(if (favourite) R.string.remove_favourite else R.string.add_favourite))
+            .setSessionCommand(TOGGLE_FAVOURITE)
+            .build()
+
+    /** Does what stage mode has a headset button set to. Returns false to leave it to the player. */
+    private fun onStageButton(key: KeyEvent): Boolean {
+        if (!app.onStage.value) return false
+        val button = HeadsetButton.forKey(key.keyCode) ?: return false
+        val action = headset[button] ?: button.usual
+        if (action == button.usual) return false
+        if (key.action == KeyEvent.ACTION_DOWN && key.repeatCount == 0) app.stageActions.tryEmit(action)
+        return true
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -169,8 +235,39 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    private class Callback(private val app: EarshotApp, private val scope: CoroutineScope) : MediaLibrarySession.Callback {
+    private class Callback(
+        private val app: EarshotApp,
+        private val scope: CoroutineScope,
+        private val onButton: (KeyEvent) -> Boolean,
+    ) : MediaLibrarySession.Callback {
         private val browser = LibraryBrowser(app.database)
+
+        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
+            val usual = super.onConnect(session, controller)
+            if (!session.mayBrowse(controller) && !session.isMediaNotificationController(controller)) return usual
+            val commands = usual.availableSessionCommands.buildUpon().add(TOGGLE_FAVOURITE).build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+                .setAvailableSessionCommands(commands)
+                .setAvailablePlayerCommands(usual.availablePlayerCommands)
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> = answer {
+            val id = session.player.currentMediaItem?.mediaId?.toLongOrNull()
+            if (customCommand != TOGGLE_FAVOURITE || id == null) return@answer SessionResult(SessionError.ERROR_NOT_SUPPORTED)
+            app.database.trackDao().toggleFavourite(id)
+            SessionResult(SessionResult.RESULT_SUCCESS)
+        }
+
+        override fun onMediaButtonEvent(session: MediaSession, controllerInfo: MediaSession.ControllerInfo, intent: Intent): Boolean {
+            val key = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java) ?: return false
+            return onButton(key)
+        }
 
         private fun isEarshot(controller: MediaSession.ControllerInfo) = controller.packageName == app.packageName
 
@@ -302,5 +399,9 @@ class PlaybackService : MediaLibraryService() {
             scope.launch(Dispatchers.Main.immediate) { runCatching { work() }.fold(future::set, future::setException) }
             return future
         }
+    }
+
+    private companion object {
+        val TOGGLE_FAVOURITE = SessionCommand("io.github.varunvf.player.TOGGLE_FAVOURITE", Bundle.EMPTY)
     }
 }

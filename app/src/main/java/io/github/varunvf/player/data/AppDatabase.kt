@@ -14,6 +14,7 @@ import androidx.room.RoomDatabase
 // 3: notes, lyrics added by hand and smart playlists (0.3.0)
 // 4: practice settings and sections, queues, and where long songs stopped (0.4.0)
 // 5: stage notes in playlists, and listening history
+// 6: genres, more practice and stage options, and queues the user has put together
 @Database(
     entities = [
         Track::class,
@@ -31,12 +32,13 @@ import androidx.room.RoomDatabase
         QueueEntry::class,
         Listen::class,
     ],
-    version = 5,
+    version = 6,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4),
         AutoMigration(from = 4, to = 5),
+        AutoMigration(from = 5, to = 6),
     ],
     exportSchema = true,
 )

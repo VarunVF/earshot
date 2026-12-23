@@ -41,7 +41,7 @@ class BackupTest {
     private fun fillOldPhone() = runBlocking {
         oldPhone.trackDao().insertAll(
             listOf(
-                track(11, "Tide", "Kavi", favourite = true, playCount = 7, lastPlayedAt = 500),
+                track(11, "Tide", "Kavi", genre = "Indie", favourite = true, playCount = 7, lastPlayedAt = 500),
                 track(12, "Lune", "Mira", year = 2020, trackNumber = 2),
             ),
         )
@@ -52,8 +52,11 @@ class BackupTest {
         oldPhone.lyricsDao().saveAll(listOf(SavedLyrics(12, "la la")))
         SmartPlaylistRepository(oldPhone).save(0, "Loved", SmartRules(listOf(SmartRule(SmartField.Favourite, SmartOp.Yes))))
         oldPhone.practiceDao().saveSection(Section(trackId = 11, name = "Bridge", startMs = 60_000, endMs = 80_000))
-        oldPhone.practiceDao().save(Practice(11, speed = 70, loopEndMs = 80_000, trainer = true))
-        oldPhone.playlistDao().observeTracks(1).first().let { oldPhone.playlistDao().setNote(it[1].entryId, "Capo 2") }
+        oldPhone.practiceDao().save(Practice(11, speed = 70, loopStartMs = 10_000, loopEndMs = 80_000, trainer = true, cents = -8, gapMs = 2000, parts = "10000-20000,60000-80000"))
+        oldPhone.playlistDao().observeTracks(1).first().let {
+            oldPhone.playlistDao().setNote(it[1].entryId, "Capo 2")
+            oldPhone.playlistDao().setStageOptions(it[1].entryId, 5_000, -3, false)
+        }
         oldPhone.listenDao().save(11, 400, 90_000, true)
         settings.setPedalAction(Pedal.Back, PedalAction.ScrollUp)
         settings.setEqualiser(EqualiserSettings(true, EqualiserCurve(listOf(3f, 0f, -2f, 0f, 1f))))
@@ -79,6 +82,7 @@ class BackupTest {
         assertEquals(listOf("Lune", "Tide", "Lune"), playlist(newPhone, "Evening"))
         assertTrue(newPhone.trackDao().getAll().all { it.isMissing })
         assertFalse(settings.skipShortClips.first())
+        assertEquals("Indie", newPhone.trackDao().getAll().single { it.title == "Tide" }.genre)
 
         // The same files, in another folder and with other addresses.
         val phone = listOf(
@@ -90,12 +94,14 @@ class BackupTest {
         val tide = newPhone.trackDao().getAll().single { it.title == "Tide" }
         assertEquals("content://media/71", tide.uri)
         assertEquals(Triple(true, 7, 500L), Triple(tide.favourite, tide.playCount, tide.lastPlayedAt))
-        assertEquals(Practice(tide.id, speed = 70, loopEndMs = 80_000, trainer = true), newPhone.practiceDao().get(tide.id))
+        assertEquals(Practice(tide.id, speed = 70, loopStartMs = 10_000, loopEndMs = 80_000, trainer = true, cents = -8, gapMs = 2000, parts = "10000-20000,60000-80000"), newPhone.practiceDao().get(tide.id))
         assertEquals(PedalAction.ScrollUp, settings.pedalAction(Pedal.Back).first())
         assertEquals(EqualiserSettings(true, EqualiserCurve(listOf(3f, 0f, -2f, 0f, 1f))), settings.equaliser.first())
         assertEquals(listOf(Listen(tide.id, 400, 90_000, true)), newPhone.listenDao().getAll())
         val evening = newPhone.playlistDao().getAll().single().id
         assertEquals(listOf(null, "Capo 2", null), newPhone.playlistDao().observeTracks(evening).first().map { it.stageNote })
+        val options = newPhone.playlistDao().observeTracks(evening).first().map { Triple(it.stageStartMs, it.stageTrimDb, it.stagePlaysOn) }
+        assertEquals(listOf(Triple(0L, 0, null), Triple(5_000L, -3, false), Triple(0L, 0, null)), options)
         assertEquals(30, settings.resumeFromMinutes.first())
         assertEquals(listOf("Bridge"), newPhone.noteDao().observe(tide.id).first().map { it.text })
     }

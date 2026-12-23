@@ -62,6 +62,7 @@ class TagEditor(private val context: Context, private val tracks: TrackDao) {
                             (track.trackNumber ?: 0) / 1000 * 1000 + number
                         },
                         year = wanted.year.take(4).toIntOrNull(),
+                        genre = wanted.genre.ifEmpty { null },
                         sizeBytes = edited.length(),
                     )
                 } finally {
@@ -71,7 +72,7 @@ class TagEditor(private val context: Context, private val tracks: TrackDao) {
         }
         tracks.updateTags(
             updated.id, updated.title, updated.artist, updated.album, updated.albumArtist,
-            updated.trackNumber, updated.year, updated.sizeBytes,
+            updated.trackNumber, updated.year, updated.genre, updated.sizeBytes,
         )
         // Tells Android's own index, which other apps and the next scan read.
         updated.path?.takeIf { it.startsWith("/") }?.let { MediaScannerConnection.scanFile(context, arrayOf(it), null, null) }

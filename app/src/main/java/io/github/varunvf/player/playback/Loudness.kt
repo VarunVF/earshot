@@ -7,7 +7,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 
-/** Sets how loud the player is, from the song's ReplayGain tags and the sleep timer's fade. */
+/** Sets how loud the player is, from the song's ReplayGain tags, stage mode and the sleep timer's fade. */
 @OptIn(UnstableApi::class)
 class Loudness(private val player: ExoPlayer) : Player.Listener {
     var mode = GainMode.Off
@@ -18,6 +18,13 @@ class Loudness(private val player: ExoPlayer) : Player.Listener {
 
     /** 1 for normal, down to 0 for silent. */
     var fade = 1f
+        set(value) {
+            field = value
+            apply()
+        }
+
+    /** Decibels to add on top, which stage mode sets for each song. */
+    var trimDb = 0
         set(value) {
             field = value
             apply()
@@ -37,7 +44,7 @@ class Loudness(private val player: ExoPlayer) : Player.Listener {
     }
 
     private fun apply() {
-        val gain = ReplayGain.gainFor(tags, mode)
+        val gain = ReplayGain.gainFor(tags, mode).trimmed(trimDb)
         player.volume = gain.volume * fade
         // The effect isn't available on every phone. Without it, quiet songs just stay quiet.
         runCatching {

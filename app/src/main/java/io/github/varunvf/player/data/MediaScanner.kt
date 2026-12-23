@@ -24,6 +24,7 @@ object MediaScanner {
     private const val TRACK = "track"
     private const val YEAR = "year"
     private const val ALBUM_ARTIST = "album_artist"
+    private const val GENRE = "genre"
 
     fun scan(context: Context): List<FoundAudio> {
         val modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
@@ -32,13 +33,15 @@ object MediaScanner {
         } else {
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         }
+        // Android 11 added the album artist and the genre to the list of files.
         val hasAlbumArtist = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
         val projection = buildList {
             addAll(listOf(ID, TITLE, ARTIST, ALBUM, DURATION, MIME, SIZE, ADDED, NAME, DATA, TRACK, YEAR))
             if (modern) add(RELATIVE_PATH)
-            if (hasAlbumArtist) add(ALBUM_ARTIST)
+            if (hasAlbumArtist) addAll(listOf(ALBUM_ARTIST, GENRE))
         }.toTypedArray()
 
+        val oldGenres = if (hasAlbumArtist) emptyMap() else runCatching { genresOnOldAndroid(context) }.getOrDefault(emptyMap())
         val found = ArrayList<FoundAudio>()
         context.contentResolver.query(collection, projection, null, null, null)?.use { c ->
             val iId = c.getColumnIndexOrThrow(ID)
@@ -55,6 +58,7 @@ object MediaScanner {
             val iYear = c.getColumnIndexOrThrow(YEAR)
             val iRelativePath = if (modern) c.getColumnIndexOrThrow(RELATIVE_PATH) else -1
             val iAlbumArtist = if (hasAlbumArtist) c.getColumnIndexOrThrow(ALBUM_ARTIST) else -1
+            val iGenre = if (hasAlbumArtist) c.getColumnIndexOrThrow(GENRE) else -1
             while (c.moveToNext()) {
                 val id = c.getLong(iId)
                 val path = c.getString(iPath)
@@ -81,10 +85,28 @@ object MediaScanner {
                     trackNumber = c.getInt(iTrack).takeIf { it > 0 },
                     albumArtist = if (hasAlbumArtist) c.getString(iAlbumArtist).cleanTag() else null,
                     year = c.getInt(iYear).takeIf { it > 0 },
+                    genre = if (hasAlbumArtist) c.getString(iGenre).cleanTag() else oldGenres[id],
                 )
             }
         }
         return found
+    }
+
+    /** Before Android 11, each genre has its own list of songs instead. */
+    private fun genresOnOldAndroid(context: Context): Map<Long, String> {
+        val resolver = context.contentResolver
+        val genres = HashMap<Long, String>()
+        resolver.query(MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI, arrayOf(ID, "name"), null, null, null)?.use { c ->
+            while (c.moveToNext()) c.getString(1).cleanTag()?.let { genres[c.getLong(0)] = it }
+        }
+        val bySong = HashMap<Long, String>()
+        for ((genre, name) in genres) {
+            val members = MediaStore.Audio.Genres.Members.getContentUri("external", genre)
+            resolver.query(members, arrayOf("audio_id"), null, null, null)?.use { c ->
+                while (c.moveToNext()) bySong.merge(c.getLong(0), name) { a, b -> "$a; $b" }
+            }
+        }
+        return bySong
     }
 
     private fun String?.cleanTag(): String? = this?.takeUnless { it.isBlank() || it == "<unknown>" }

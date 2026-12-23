@@ -2,7 +2,6 @@ package io.github.varunvf.player.data
 
 import android.content.Context
 import android.net.Uri
-import android.provider.DocumentsContract
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -16,6 +15,9 @@ class NotesRepository(private val context: Context, database: AppDatabase) {
     private val tracks = database.trackDao()
 
     val tracksWithNotes: Flow<Set<Long>> = notes.observeTracksWithNotes().map { it.toSet() }
+
+    /** Every note, by the song it's about. */
+    val all: Flow<Map<Long, List<Note>>> = notes.observeAll().map { all -> all.groupBy { it.trackId } }
 
     fun notesFor(trackId: Long): Flow<List<Note>> = notes.observe(trackId)
 
@@ -41,22 +43,11 @@ class NotesRepository(private val context: Context, database: AppDatabase) {
     suspend fun addLyricsFolder(tree: Uri): Int = withContext(Dispatchers.IO) {
         val songs = tracks.getAll().filter { it.path != null }.groupBy { baseName(it.path!!) }
         val found = ArrayList<SavedLyrics>()
-        val folders = ArrayDeque(listOf(DocumentsContract.getTreeDocumentId(tree)))
-        while (folders.isNotEmpty()) {
-            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folders.removeFirst())
-            context.contentResolver.query(children, documentColumns, null, null, null)?.use { c ->
-                while (c.moveToNext()) {
-                    val id = c.getString(0)
-                    val name = c.getString(1).orEmpty()
-                    if (c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) {
-                        folders += id
-                    } else if (name.endsWith(".lrc", ignoreCase = true)) {
-                        val matches = songs[baseName(name)] ?: continue
-                        val text = runCatching { readLyrics(DocumentsContract.buildDocumentUriUsingTree(tree, id)) }.getOrNull()
-                        if (text != null) matches.mapTo(found) { SavedLyrics(it.id, text) }
-                    }
-                }
-            }
+        for (file in DocumentTree.files(context, tree)) {
+            if (!file.name.endsWith(".lrc", ignoreCase = true)) continue
+            val matches = songs[baseName(file.name)] ?: continue
+            val text = runCatching { readLyrics(file.uri) }.getOrNull()
+            if (text != null) matches.mapTo(found) { SavedLyrics(it.id, text) }
         }
         val unique = found.distinctBy { it.trackId }
         lyrics.saveAll(unique)
@@ -75,10 +66,5 @@ class NotesRepository(private val context: Context, database: AppDatabase) {
 
     private companion object {
         const val MAX_LYRICS_BYTES = 1024 * 1024
-        val documentColumns = arrayOf(
-            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE,
-        )
     }
 }
