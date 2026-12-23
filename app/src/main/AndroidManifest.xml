@@ -7,10 +7,6 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
-    <!-- Edit a song's tags. Android 10+ asks about each file instead. -->
-    <uses-permission
-        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
-        android:maxSdkVersion="28" />
 
     <!-- Keep playing in the background and with the screen off. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

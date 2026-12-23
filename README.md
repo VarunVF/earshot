@@ -28,8 +28,8 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 - **Remove songs without deleting them.** The file stays on your phone, and you can bring a song back with its notes and playlist places.
 - **Playlists** you reorder by dragging, with M3U import and export.
 - **Smart playlists** that fill themselves. Most played, Recently added, Not heard in a while and Has notes come ready-made, and you can set rules for your own.
+- **Edit a song's details**, such as its title, artist or genre. Your changes stay in Earshot, and the file isn't touched.
 - **Your own covers.** Pick an image for any song. Songs without a cover get their own pattern and initials.
-- **Tag editing** for MP3, M4A, FLAC and Ogg Vorbis.
 - **Backup** and restore in a single file.
 
 ### For playing along
@@ -65,7 +65,7 @@ Earshot needs Android 8.0 or newer.
 To get updates, add this repo to [Obtainium](https://github.com/ImranR98/Obtainium). Each release also has a `SHA256SUMS.txt` to check your download against.
 
 > [!NOTE]
-> Earshot is new. The features added since 0.2.0 pass automated tests but haven't been tried on a phone or in a car yet. Try tag editing on a copy of a song first, and please [report anything that goes wrong](https://github.com/VarunVF/earshot/issues).
+> Earshot is new. The features added since 0.2.0 pass automated tests but haven't been tried on a phone or in a car yet. Please [report anything that goes wrong](https://github.com/VarunVF/earshot/issues).
 
 ## What's next
 

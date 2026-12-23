@@ -13,7 +13,7 @@ import io.github.varunvf.player.data.QueueRepository
 import io.github.varunvf.player.data.SettingsStore
 import io.github.varunvf.player.data.SmartPlaylistRepository
 import io.github.varunvf.player.data.SongFile
-import io.github.varunvf.player.data.TagEditor
+import io.github.varunvf.player.data.SongEditor
 import io.github.varunvf.player.data.WaveformLoader
 import io.github.varunvf.player.playback.Equaliser
 import io.github.varunvf.player.playback.PedalAction
@@ -46,7 +46,7 @@ class EarshotApp : Application() {
     val referenceTone = ReferenceTone()
     val sleepTimer = SleepTimer()
     val equaliser = Equaliser()
-    val tags: TagEditor by lazy { TagEditor(this, database.trackDao()) }
+    val songEditor: SongEditor by lazy { SongEditor(database) }
 
     /** For work that should finish even if a screen or the player closes. Runs on the main thread. */
     val scope: CoroutineScope = MainScope()

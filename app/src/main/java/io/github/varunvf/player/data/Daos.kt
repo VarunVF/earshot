@@ -75,22 +75,6 @@ interface TrackDao {
     @Update(entity = Track::class)
     suspend fun updateDetails(details: List<TrackDetails>)
 
-    @Query(
-        "UPDATE tracks SET title = :title, artist = :artist, album = :album, albumArtist = :albumArtist, " +
-            "trackNumber = :trackNumber, year = :year, genre = :genre, sizeBytes = :sizeBytes WHERE id = :id",
-    )
-    suspend fun updateTags(
-        id: Long,
-        title: String,
-        artist: String?,
-        album: String?,
-        albumArtist: String?,
-        trackNumber: Int?,
-        year: Int?,
-        genre: String?,
-        sizeBytes: Long,
-    )
-
     /** Frees a track's address, which must be unique, so another track can take it. */
     @Query("UPDATE tracks SET uri = 'missing:' || id WHERE id = :id")
     suspend fun releaseUri(id: Long)
@@ -123,6 +107,25 @@ interface TrackDao {
 
     @Query("UPDATE tracks SET favourite = :favourite, playCount = :playCount, lastPlayedAt = :lastPlayedAt WHERE id = :id")
     suspend fun setHistory(id: Long, favourite: Boolean, playCount: Int, lastPlayedAt: Long?)
+}
+
+/** See [FileDetails]. */
+@Dao
+interface FileDetailsDao {
+    @Query("SELECT * FROM file_details")
+    suspend fun getAll(): List<FileDetails>
+
+    @Query("SELECT * FROM file_details WHERE trackId = :trackId")
+    suspend fun get(trackId: Long): FileDetails?
+
+    @Query("SELECT * FROM file_details WHERE trackId = :trackId")
+    fun observe(trackId: Long): Flow<FileDetails?>
+
+    @Upsert
+    suspend fun save(details: FileDetails)
+
+    @Query("DELETE FROM file_details WHERE trackId = :trackId")
+    suspend fun delete(trackId: Long)
 }
 
 @Dao

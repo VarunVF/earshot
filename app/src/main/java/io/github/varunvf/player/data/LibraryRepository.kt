@@ -154,15 +154,31 @@ class LibraryRepository(
 
     private suspend fun ignoredKeys() = folders.getIgnored().mapTo(HashSet()) { it.path }
 
-    private suspend fun compare(found: List<FoundAudio>, skipShortClips: Boolean) =
-        LibrarySync.compare(tracks.getScanned(), found, folderChoices(), ignoredKeys(), skipShortClips)
+    /** Songs are matched by what their files say, whatever the user has changed it to. */
+    private suspend fun compare(found: List<FoundAudio>, skipShortClips: Boolean): LibrarySync.Result {
+        val library = tracks.getScanned()
+        val result = LibrarySync.compare(database.asInFiles(library), found, folderChoices(), ignoredKeys(), skipShortClips)
+        val missing = result.missing.mapTo(HashSet()) { it.id }
+        return result.copy(missing = library.filter { it.id in missing })
+    }
 
     private suspend fun applyUpdates(result: LibrarySync.Result) {
         // Addresses are unique, so free every one that is about to change hands first.
-        val before = tracks.getScanned().associate { it.id to it.uri }
+        val before = tracks.getScanned().associateBy { it.id }
         result.staleUris.forEach { tracks.releaseUri(it) }
-        result.updates.filter { before[it.id] != it.uri }.forEach { tracks.releaseUri(it.id) }
-        tracks.updateDetails(result.updates)
+        result.updates.filter { before[it.id]?.uri != it.uri }.forEach { tracks.releaseUri(it.id) }
+
+        // What the user changed stays as they have it. The rest follows the file.
+        val files = database.fileDetailsDao()
+        val edited = files.getAll().associate { it.trackId to it.details }
+        tracks.updateDetails(
+            result.updates.map { update ->
+                val old = edited[update.id] ?: return@map update
+                val mine = before.getValue(update.id).details.updatedFrom(old, update.details)
+                if (mine == update.details) files.delete(update.id) else files.save(FileDetails(update.id, update.details))
+                update.withDetails(mine)
+            },
+        )
     }
 
     private suspend fun <T> exclusive(block: suspend () -> T): T =

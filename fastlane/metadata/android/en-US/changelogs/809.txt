@@ -1,0 +1,9 @@
+Lets you edit a song's details in Song info, without changing its file.
+
+- Tap the pencil in Song info to change the title, artist, album, track, year or genre
+- Your changes stay in Earshot. They're kept when you scan again, and saved in backups
+- Empty a field to go back to what the file says, or go back for all of them at once
+- This replaces "Edit tags". Songs you edited with it keep those tags, as they're in the file
+- Earshot no longer writes to your music files, so it no longer asks to on older phones
+
+Updating keeps your library.

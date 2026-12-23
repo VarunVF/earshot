@@ -171,36 +171,8 @@ class PlayerConnection(
         }
     }
 
-    /**
-     * Runs [change], which rewrites a song's file, with the player's hands off that file. Then
-     * shows the song as [change] returns it.
-     */
-    suspend fun whileFileChanges(trackId: Long, change: suspend () -> Track) {
-        val isCurrent = controller?.currentMediaItem?.mediaId == trackId.toString()
-        val wasPlaying = isCurrent && controller?.playWhenReady == true
-        val position = position()
-        if (isCurrent) {
-            controller?.pause()
-            controller?.stop()
-        }
-        try {
-            val track = change()
-            controller?.let { c ->
-                for (i in 0 until c.mediaItemCount) {
-                    if (c.getMediaItemAt(i).mediaId == trackId.toString()) c.replaceMediaItem(i, track.toMediaItem())
-                }
-            }
-        } finally {
-            if (isCurrent) controller?.let {
-                it.seekTo(position)
-                it.prepare()
-                if (wasPlaying) it.play()
-            }
-        }
-    }
-
-    /** Shows the song's new cover in the notification and on the lock screen, without interrupting it. */
-    fun showCover(track: Track) {
+    /** Shows a song's new details or cover wherever it is in the queue, without interrupting it. */
+    fun showChanges(track: Track) {
         val c = controller ?: return
         for (i in 0 until c.mediaItemCount) {
             val item = c.getMediaItemAt(i)

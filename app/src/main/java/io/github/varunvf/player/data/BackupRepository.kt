@@ -103,7 +103,14 @@ class BackupRepository(
     private suspend fun export(): JSONObject {
         val json = JSONObject().put("app", APP).put("format", FORMAT).put("createdAt", System.currentTimeMillis())
         database.withTransaction {
-            json.put("songs", database.trackDao().getAll().toJson(::songToJson))
+            // Songs are saved as their files describe them, which is how a restore recognises them.
+            val songs = database.trackDao().getAll()
+            json.put(
+                "songs",
+                database.asInFiles(songs).zip(songs).toJson { (inFile, song) ->
+                    songToJson(inFile).putOpt("edits", editsToJson(inFile.details, song.details))
+                },
+            )
             json.put(
                 "folders",
                 database.folderDao().getAll().toJson { JSONObject().put("path", it.path).put("included", it.included) },
@@ -179,8 +186,10 @@ class BackupRepository(
     /** Pairs each song in the backup with one in the library. Returns backup id to library id. */
     private suspend fun importSongs(json: JSONObject): Pair<Map<Long, Long>, Int> {
         val dao = database.trackDao()
-        val finder = SongFinder(dao.getAll())
+        val finder = SongFinder(database.asInFiles(dao.getAll()))
         val ids = HashMap<Long, Long>()
+        val editor = SongEditor(database)
+        val edited = database.fileDetailsDao().getAll().mapTo(HashSet()) { it.trackId }
         var missing = 0
         for (song in json.objects("songs")) {
             val saved = songFromJson(song)
@@ -204,6 +213,10 @@ class BackupRepository(
                 )
                 missing++
             }
+            val id = ids.getValue(backupId)
+            val edits = song.optJSONObject("edits")
+            // A song that has been changed here too stays as it is here.
+            if (edits != null && id !in edited) dao.get(id)?.let { editor.save(id, editsFromJson(edits, it.details)) }
         }
         return ids to missing
     }
@@ -403,6 +416,33 @@ class BackupRepository(
         year = o.longOrNull("year")?.toInt(),
         genre = o.textOrNull("genre"),
         removedAt = o.longOrNull("removedAt"),
+    )
+
+    /** Only what the user changed. Null if that's nothing. */
+    private fun editsToJson(inFile: SongDetails, mine: SongDetails): JSONObject? {
+        if (mine == inFile) return null
+        val o = JSONObject()
+        fun put(name: String, part: SongDetails.() -> Any?) {
+            if (mine.part() != inFile.part()) o.putOpt(name, mine.part())
+        }
+        put("title") { title }
+        put("artist") { artist }
+        put("album") { album }
+        put("albumArtist") { albumArtist }
+        put("trackNumber") { trackNumber }
+        put("year") { year }
+        put("genre") { genre }
+        return o
+    }
+
+    private fun editsFromJson(o: JSONObject, inFile: SongDetails) = SongDetails(
+        title = o.textOrNull("title") ?: inFile.title,
+        artist = o.textOrNull("artist") ?: inFile.artist,
+        album = o.textOrNull("album") ?: inFile.album,
+        albumArtist = o.textOrNull("albumArtist") ?: inFile.albumArtist,
+        trackNumber = o.longOrNull("trackNumber")?.toInt() ?: inFile.trackNumber,
+        year = o.longOrNull("year")?.toInt() ?: inFile.year,
+        genre = o.textOrNull("genre") ?: inFile.genre,
     )
 
     /** Finds a backed-up song in the library, even if its file has moved since. Each is found once. */
