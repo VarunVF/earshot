@@ -1,0 +1,9 @@
+Makes Settings easier to scan.
+
+- Every setting has an icon, and lines separate the sections
+- An arrow marks the settings that open another screen or a list of choices
+- Names and descriptions are shorter
+- "Scan for new music" shows how many new tracks are waiting for you to review
+- The end of the list now scrolls clear of the mini-player
+
+Updating keeps your library.
