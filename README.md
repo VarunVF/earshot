@@ -12,7 +12,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 
 [**Download**](https://github.com/VarunVF/earshot/releases/latest) · [Features](#features) · [Install](#install) · [Build](#build)
 
-<img src="docs/images/screenshots.webp" alt="Four Earshot screens: the song library, a playing song with notes marked on the seek bar, practice mode with a loop at 75% speed, and stage mode with large lyrics" width="100%">
+<img src="docs/images/screenshots.webp" alt="Four Earshot screens with sample songs: the library, a playing song with notes marked on the seek bar, practice mode looping a solo on the waveform, and playlists" width="100%">
 
 </div>
 
@@ -24,7 +24,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 - **Browse** songs, albums, artists, folders and playlists, with search, sorting and favourites.
 - **Finds new music** and offers it to you. Songs you move to another folder keep their playlists, favourites and play counts.
 - **Playlists** you reorder by dragging, with M3U import and export.
-- **Smart playlists** that fill themselves from rules you set.
+- **Smart playlists** that fill themselves. Most played, Recently added, Not heard in a while and Has notes come ready-made, and you can set rules for your own.
 - **Tag editing** for MP3, M4A, FLAC and Ogg Vorbis.
 - **Backup** and restore in a single file.
 
@@ -32,7 +32,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 
 - **Practice mode.** Loop part of a song, slow it down, change its key, and get a count-in.
 - **Sections and speed trainer.** Save parts of a song by name, and let the speed go up as you repeat.
-- **Notes** on a song or on a moment in it, marked on the seek bar.
+- **Notes** on a song or on a moment in it, marked on the seek bar. Tap one to go there.
 - **Lyrics** from the song's file or an `.lrc` file, following along if they're timed.
 - **Stage mode.** A playlist becomes a setlist in large type that works with a foot pedal.
 
@@ -87,3 +87,5 @@ If you change the database, raise its version number and add a migration, so upd
 ## Licence
 
 [GPL-3.0](LICENSE). You can use, study, change and share Earshot. Shared copies, changed or not, must stay under the same licence.
+
+The lettering is [Sora](https://github.com/sora-xor/sora-font) and [Inter](https://github.com/rsms/inter), both under the SIL Open Font License.

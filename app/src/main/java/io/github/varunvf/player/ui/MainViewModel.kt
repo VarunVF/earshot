@@ -97,6 +97,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val smartPlaylists: StateFlow<List<FilledSmartPlaylist>?> =
         earshot.smartPlaylists.all.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    val readyMadePlaylists: StateFlow<List<FilledSmartPlaylist>?> =
+        earshot.smartPlaylists.readyMade.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     /** The song that's playing, as the library has it. */
     val currentTrack: StateFlow<Track?> =
         combine(player.state.map { it.mediaId }.distinctUntilChanged(), library.allTracks) { id, tracks ->
@@ -577,4 +580,4 @@ data class SongLyrics(val lyrics: Lyrics?, val addedByUser: Boolean)
 /** A list with the order it's in, so screens can tell a new order from a change to the songs. */
 data class Sorted<S : Enum<S>, T>(val order: SortOrder<S>, val items: List<T>)
 
-fun songCount(n: Int): String = if (n == 1) "1 song" else "$n songs"
+fun songCount(n: Int): String = if (n == 1) "1 song" else "%,d songs".format(n)

@@ -46,6 +46,19 @@ class SmartRulesTest {
     }
 
     @Test
+    fun readyMadePlaylists() {
+        fun fit(playlist: ReadyMade, at: Long = now) = playlist.rules.apply(songs, tracksWithNotes = setOf(2), now = at).map { it.title }
+        assertEquals(listOf("Tide", "Lune"), fit(ReadyMade.MostPlayed))
+        assertEquals(listOf("Harbour"), fit(ReadyMade.RecentlyAdded))
+        assertEquals(listOf("Lune"), fit(ReadyMade.HasNotes))
+        // Longest ago first, without the song that was never played.
+        assertEquals(emptyList<String>(), fit(ReadyMade.NotHeardLately))
+        assertEquals(listOf("Lune", "Tide"), fit(ReadyMade.NotHeardLately, now + 100 * day))
+        assertEquals(ReadyMade.HasNotes, ReadyMade.withId(ReadyMade.HasNotes.id))
+        assertTrue(ReadyMade.entries.all { it.id < 0 })
+    }
+
+    @Test
     fun savesAndReadsBack() {
         val rules = SmartRules(
             listOf(SmartRule(SmartField.Artist, SmartOp.Contains, "a \"b\""), SmartRule(SmartField.HasNotes, SmartOp.No)),

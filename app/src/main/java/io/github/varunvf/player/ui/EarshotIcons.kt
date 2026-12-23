@@ -1,0 +1,60 @@
+package io.github.varunvf.player.ui
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
+
+/** Earshot's own icons, drawn with one round line so they look like a set. */
+object EarshotIcons {
+    val Library by lined("M4 4v16M9 4v16M14 5l5 15")
+    val Playlists by lined("M4 6h12M4 12h12M4 18h8M18 15v6M15 18h6")
+    val Heart by lined(HEART)
+    val HeartFilled by lined(HEART, filled = true)
+    val Search by lined("M5 11a6 6 0 1 0 12 0a6 6 0 1 0-12 0M20 20l-4.5-4.5")
+    val Close by lined("M6 6l12 12M18 6L6 18")
+    val Plus by lined("M12 5v14M5 12h14")
+    val Minus by lined("M5 12h14")
+    val More by lined("M12 5h.01M12 12h.01M12 19h.01", width = 3.2f)
+    val Back by lined("M15 6l-6 6 6 6")
+    val Down by lined("M6 9l6 6 6-6")
+    val Note by lined("M5 4h10l4 4v12H5zM9 12h6M9 16h4")
+    val Lyrics by lined("M4 5h16v11h-9l-4 4v-4H4zM8 9h8M8 12h5")
+    val Shuffle by lined("M4 7h3l10 10h3M4 17h3l3-3M14 10l3-3h3M18 4l2 3-2 3M18 14l2 3-2 3")
+    val Repeat by lined("M4 12a6 6 0 0 1 6-6h8l-3-3M20 12a6 6 0 0 1-6 6H6l3 3")
+    val RepeatOne by lined("M4 12a6 6 0 0 1 6-6h8l-3-3M20 12a6 6 0 0 1-6 6H6l3 3M11 10.5l1.5-1v5")
+    val Timer by lined("M5 13a7 7 0 1 0 14 0a7 7 0 1 0-14 0M12 9v4l2 2M10 3h4")
+    val Queue by lined("M4 6h16M4 12h16M4 18h10")
+    val Speed by lined("M4 16a8 8 0 1 1 16 0M12 16l4-5")
+    val Folder by lined("M3 6h6l2 2h10v11H3z")
+    val File by lined("M6 3h8l4 4v14H6zM12 11v6M9 14h6")
+    val Star by lined("M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z")
+    val Clock by lined("M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 8v4l3 2")
+    val Added by lined("M12 4v10M8 10l4 4 4-4M5 19h14")
+    val Scan by lined("M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M4 12h16")
+    val Artist by lined("M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0M5 20a7 7 0 0 1 14 0")
+    val Smart by lined("M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.5 16v4M16.5 18h4")
+    val Settings by lined("M4 7h9M17 7h3M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M4 17h3M11 17h9M7 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0")
+    val Play by lined("M8 5l11 7-11 7z", filled = true)
+    val Pause by lined("M8 5.5v13M16 5.5v13", width = 4f)
+    val Next by lined("M5 5l10 7-10 7zM19 5v14", filled = true)
+    val Previous by lined("M19 5L9 12l10 7zM5 5v14", filled = true)
+
+    private const val HEART = "M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"
+
+    private fun lined(path: String, filled: Boolean = false, width: Float = 2f): Lazy<ImageVector> = lazy {
+        ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+            .addPath(
+                addPathNodes(path),
+                fill = if (filled) SolidColor(Color.Black) else null,
+                stroke = SolidColor(Color.Black),
+                strokeLineWidth = width,
+                strokeLineCap = StrokeCap.Round,
+                strokeLineJoin = StrokeJoin.Round,
+            )
+            .build()
+    }
+}

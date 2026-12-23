@@ -2,65 +2,89 @@
 
 package io.github.varunvf.player.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemColors
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.SortOrder
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.formatDuration
+import kotlinx.coroutines.delay
 
 @Composable
 fun BackButton(onClick: () -> Unit) {
     IconButton(onClick = onClick) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+        Icon(EarshotIcons.Back, contentDescription = "Back")
     }
 }
 
@@ -84,12 +108,61 @@ fun MessageHost(vm: MainViewModel) {
     SnackbarHost(snackbar)
 }
 
+/** The top of a main screen. [query] is what's being searched for, or null when nothing is. */
+@Composable
+fun MainTopBar(
+    title: String,
+    query: String?,
+    onQuery: (String?) -> Unit,
+    searchHint: String,
+    actions: @Composable () -> Unit = {},
+) {
+    TopAppBar(
+        title = {
+            if (query == null) {
+                Text(title, style = MaterialTheme.typography.headlineMedium)
+            } else {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                TextField(
+                    value = query,
+                    onValueChange = onQuery,
+                    placeholder = { Text(searchHint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge,
+                    shape = RoundedCornerShape(18.dp),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+            }
+        },
+        actions = {
+            IconButton(onClick = { onQuery(if (query == null) "" else null) }) {
+                Icon(
+                    if (query == null) EarshotIcons.Search else EarshotIcons.Close,
+                    contentDescription = if (query == null) "Search" else "Close search",
+                )
+            }
+            actions()
+        },
+    )
+}
+
 /** A three-dot menu. [items] pairs each label with what it does. */
 @Composable
-fun OverflowMenu(items: List<Pair<String, () -> Unit>>, description: String = "More options") {
+fun OverflowMenu(
+    items: List<Pair<String, () -> Unit>>,
+    description: String = "More options",
+    icon: ImageVector = EarshotIcons.More,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Filled.MoreVert, contentDescription = description) }
+        IconButton(onClick = { open = true }) { Icon(icon, contentDescription = description) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             for ((label, action) in items) {
                 DropdownMenuItem(text = { Text(label) }, onClick = { open = false; action() })
@@ -132,7 +205,7 @@ fun TrackRow(
         leadingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 dragHandle?.invoke()
-                CoverArt(track, size = 44.dp)
+                CoverArt(track, size = 52.dp)
             }
         },
         trailingContent = {
@@ -144,6 +217,7 @@ fun TrackRow(
     ) {
         Text(
             track.title,
+            style = MaterialTheme.typography.titleMedium,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
@@ -172,7 +246,7 @@ fun listMenu(vm: MainViewModel, tracks: List<Track>, name: String): List<Pair<St
 fun FavouriteButton(track: Track, onClick: () -> Unit) {
     IconButton(onClick = onClick) {
         Icon(
-            if (track.favourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+            if (track.favourite) EarshotIcons.HeartFilled else EarshotIcons.Heart,
             contentDescription = if (track.favourite) "Remove from favourites" else "Add to favourites",
             tint = if (track.favourite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -196,13 +270,16 @@ fun <S : Enum<S>> SortBar(
     ) {
         Text(
             summary,
-            style = MaterialTheme.typography.labelLarge,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
         Box {
-            TextButton(onClick = { open = true }) {
-                Text("Sort: ${label(order.by)}")
+            TextButton(
+                onClick = { open = true },
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+            ) {
+                Text("Sort: ${label(order.by)}", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.width(4.dp))
                 DirectionIcon(order.descending)
             }
@@ -239,37 +316,179 @@ private fun DirectionIcon(descending: Boolean) {
 @Composable
 fun PlayButtons(vm: MainViewModel, tracks: List<Track>, name: String, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { vm.player.playTracks(tracks, 0, name) }, enabled = tracks.isNotEmpty()) {
-            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Play")
+        MainButton("Play", { vm.player.playTracks(tracks, 0, name) }, Modifier.weight(1f), EarshotIcons.Play, tracks.isNotEmpty())
+        QuietButton("Shuffle", { vm.player.shuffleTracks(tracks, name) }, Modifier.weight(1f), EarshotIcons.Shuffle, tracks.isNotEmpty())
+    }
+}
+
+/** The one thing a screen most wants the user to do. */
+@Composable
+fun MainButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) =
+    BlockButton(text, onClick, modifier, icon, enabled, ButtonDefaults.buttonColors())
+
+/** Another choice beside a [MainButton]. */
+@Composable
+fun QuietButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, icon: ImageVector? = null, enabled: Boolean = true) =
+    BlockButton(
+        text, onClick, modifier, icon, enabled,
+        ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+    )
+
+@Composable
+private fun BlockButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    icon: ImageVector?,
+    enabled: Boolean,
+    colours: ButtonColors,
+) {
+    Button(onClick, modifier.heightIn(min = 52.dp), enabled, RoundedCornerShape(18.dp), colours) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(10.dp))
         }
-        OutlinedButton(onClick = { vm.player.shuffleTracks(tracks, name) }, enabled = tracks.isNotEmpty()) {
-            Icon(Icons.Filled.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Shuffle")
+        Text(text, style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+/** A row of choices where one is always picked. It scrolls sideways if they don't all fit. */
+@Composable
+fun <T> ChipRow(options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier.fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        for (option in options) {
+            val on = option == selected
+            Box(
+                Modifier
+                    .minimumInteractiveComponentSize()
+                    .clip(CircleShape)
+                    .background(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer)
+                    .selectable(on, role = Role.Tab) { onPick(option) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    label(option),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
 
-/** Shows what's playing at the bottom of a screen, once something is. */
+/** A quiet heading over part of a screen. */
 @Composable
-fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit) {
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp).semantics { heading() },
+    )
+}
+
+/** An icon on a rounded square, where a list has no cover to show. */
+@Composable
+fun IconTile(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.secondary, size: Dp = 52.dp) {
+    Box(
+        Modifier.size(size).background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = tint) }
+}
+
+@Composable
+fun EarshotSwitch(checked: Boolean, onCheckedChange: ((Boolean) -> Unit)? = null) {
+    Switch(checked, onCheckedChange, colors = SwitchDefaults.colors(checkedThumbColor = Color.White))
+}
+
+/** Colours for a list row with a switch. The switch says it's on, so the row needn't light up too. */
+@Composable
+fun plainRow(): ListItemColors = ListItemDefaults.colors(
+    selectedContainerColor = Color.Transparent,
+    selectedContentColor = MaterialTheme.colorScheme.onSurface,
+    selectedLeadingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    selectedSupportingContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+)
+
+/** The screens that the bar at the bottom switches between. */
+enum class MainTab(val label: String, val icon: ImageVector) {
+    Library("Library", EarshotIcons.Library),
+    Playlists("Playlists", EarshotIcons.Playlists),
+    Favourites("Favourites", EarshotIcons.Heart),
+    Settings("Settings", EarshotIcons.Settings),
+}
+
+/** What's playing, over the bar that switches between the main screens. */
+@Composable
+fun MainBar(vm: MainViewModel, current: MainTab, onPick: (MainTab) -> Unit, onOpenPlayer: () -> Unit) {
+    Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
+        MiniPlayer(vm, onOpenPlayer, atBottom = false)
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup()) {
+            for (tab in MainTab.entries) {
+                val on = tab == current
+                val colour = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                Column(
+                    Modifier.weight(1f).selectable(on, role = Role.Tab) { onPick(tab) }.padding(top = 10.dp, bottom = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(tab.icon, contentDescription = null, tint = colour)
+                    Text(tab.label, style = MaterialTheme.typography.labelMedium, color = colour, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+/** Shows what's playing near the bottom of a screen, once something is. */
+@Composable
+fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit, atBottom: Boolean = true) {
     val state by vm.player.state.collectAsStateWithLifecycle()
     val track by vm.currentTrack.collectAsStateWithLifecycle()
     if (state.mediaId == null) return
-    Surface(tonalElevation = 3.dp, modifier = Modifier.clickable(onClick = onOpenPlayer)) {
+    val played by produceState(0f, state.mediaId, state.isPlaying, state.durationMs) {
+        while (true) {
+            value = if (state.durationMs > 0) (vm.player.position().toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
+            delay(500)
+        }
+    }
+    val line = MaterialTheme.colorScheme.primary
+    Surface(
+        onClick = onOpenPlayer,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .then(if (atBottom) Modifier.navigationBarsPadding() else Modifier)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .drawWithContent {
+                    drawContent()
+                    val thick = 3.dp.toPx()
+                    drawRect(line, Offset(0f, size.height - thick), Size(size.width * played, thick))
+                }
+                .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CoverArt(track, size = 40.dp)
+            CoverArt(track, size = 44.dp, corner = 10.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(state.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    state.title.orEmpty(),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 state.artist?.let {
                     Text(
                         it,
@@ -282,11 +501,11 @@ fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit) {
             }
             IconButton(onClick = vm.player::togglePlay) {
                 Icon(
-                    if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    if (state.isPlaying) EarshotIcons.Pause else EarshotIcons.Play,
                     contentDescription = if (state.isPlaying) "Pause" else "Play",
                 )
             }
-            IconButton(onClick = vm.player::next) { Icon(Icons.Filled.SkipNext, contentDescription = "Next song") }
+            IconButton(onClick = vm.player::next) { Icon(EarshotIcons.Next, contentDescription = "Next song") }
         }
     }
 }

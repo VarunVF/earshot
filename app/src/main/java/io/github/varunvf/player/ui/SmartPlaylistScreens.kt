@@ -46,12 +46,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.varunvf.player.data.ReadyMade
 import io.github.varunvf.player.data.SmartField
 import io.github.varunvf.player.data.SmartRule
 import io.github.varunvf.player.data.SmartRules
 import io.github.varunvf.player.data.SongSort
 import io.github.varunvf.player.data.SortOrder
-import io.github.varunvf.player.data.formatDuration
 
 @Composable
 fun SmartPlaylistScreen(
@@ -61,7 +61,8 @@ fun SmartPlaylistScreen(
     onOpenPlayer: () -> Unit,
     onEdit: () -> Unit,
 ) {
-    val playlists by vm.smartPlaylists.collectAsStateWithLifecycle()
+    val readyMade = ReadyMade.withId(playlistId)
+    val playlists by (if (readyMade == null) vm.smartPlaylists else vm.readyMadePlaylists).collectAsStateWithLifecycle()
     val normal by vm.playlists.collectAsStateWithLifecycle()
     val player by vm.player.state.collectAsStateWithLifecycle()
     val playlist = playlists?.firstOrNull { it.id == playlistId }
@@ -75,16 +76,15 @@ fun SmartPlaylistScreen(
                 navigationIcon = { BackButton(onBack) },
                 actions = {
                     if (playlist != null) {
-                        OverflowMenu(
-                            buildList {
-                                add("Edit rules" to onEdit)
-                                if (tracks.isNotEmpty()) {
-                                    addAll(queueMenu(vm, tracks, playlist.name))
-                                    add("Save as normal playlist" to { vm.savePlaylistCopy(playlist.name, tracks, normal.orEmpty()) })
-                                }
-                                add("Delete smart playlist" to { deleting = true })
-                            },
-                        )
+                        val menu = buildList {
+                            if (readyMade == null) add("Edit rules" to onEdit)
+                            if (tracks.isNotEmpty()) {
+                                addAll(queueMenu(vm, tracks, playlist.name))
+                                add("Save as normal playlist" to { vm.savePlaylistCopy(playlist.name, tracks, normal.orEmpty()) })
+                            }
+                            if (readyMade == null) add("Delete smart playlist" to { deleting = true })
+                        }
+                        if (menu.isNotEmpty()) OverflowMenu(menu)
                     }
                 },
             )
@@ -99,10 +99,10 @@ fun SmartPlaylistScreen(
                     Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Text(playlist.rules.describe(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(readyMade?.about ?: playlist.rules.describe(), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        if (tracks.isEmpty()) "No songs fit these rules yet"
-                        else "${songCount(tracks.size)} · ${formatDuration(tracks.sumOf { it.durationMs })}",
+                        if (tracks.isEmpty()) (if (readyMade == null) "No songs fit these rules yet" else "No songs yet")
+                        else "${songCount(tracks.size)} · ${formatListening(tracks.sumOf { it.durationMs })}",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (tracks.isNotEmpty()) PlayButtons(vm, tracks, playlist.name)

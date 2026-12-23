@@ -1,0 +1,11 @@
+A new look, and better practice and stage tools.
+
+- A bar at the bottom for Library, Playlists, Favourites and Settings
+- Redesigned player, practice, song info and setup screens
+- Ready-made playlists, such as Most played and Not heard in a while
+- Practice on a waveform, loop several sections, and add gaps between repeats
+- Stage options for each song
+- Playing something else no longer wipes a queue you've changed
+- A heart in the notification
+
+Updating keeps your library. Not yet tried on a phone.

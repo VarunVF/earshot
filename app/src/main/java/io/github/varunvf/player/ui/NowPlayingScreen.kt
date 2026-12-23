@@ -2,44 +2,41 @@
 
 package io.github.varunvf.player.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,8 +44,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,14 +66,16 @@ import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.formatDuration
 import io.github.varunvf.player.playback.PlayerUiState
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 
-private enum class PlayerPane(val label: String) { Cover("Cover"), Lyrics("Lyrics"), Notes("Notes"), Practice("Practice") }
+private enum class PlayerPane { Cover, Lyrics, Notes, Practice }
 
 @Composable
 fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onOpenQueue: () -> Unit) {
     val state by vm.player.state.collectAsStateWithLifecycle()
     val track by vm.currentTrack.collectAsStateWithLifecycle()
+    val queues by vm.queues.collectAsStateWithLifecycle()
     var pane by rememberSaveable { mutableStateOf(PlayerPane.Cover) }
     var position by remember { mutableLongStateOf(0L) }
 
@@ -76,18 +86,25 @@ fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onOpenQueue: () -> U
         }
     }
 
+    BackHandler(enabled = pane != PlayerPane.Cover) { pane = PlayerPane.Cover }
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Now playing") },
-                navigationIcon = { BackButton(onBack) },
-                actions = {
-                    SleepTimerButton(vm.sleepTimer)
-                    IconButton(onClick = onOpenQueue) {
-                        Icon(Icons.AutoMirrored.Filled.QueueMusic, contentDescription = "Queue")
-                    }
-                    track?.let { OverflowMenu(songMenu(vm, it)) }
+            CenterAlignedTopAppBar(
+                title = {
+                    val from = queues.firstOrNull()?.name?.takeIf { it != state.title }
+                    Text(
+                        if (from == null) "Now playing" else "Playing from $from",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 },
+                navigationIcon = {
+                    IconButton(onClick = onBack) { Icon(EarshotIcons.Down, contentDescription = "Back") }
+                },
+                actions = { track?.let { OverflowMenu(songMenu(vm, it)) } },
             )
         },
         snackbarHost = { MessageHost(vm) },
@@ -99,30 +116,29 @@ fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onOpenQueue: () -> U
             return@Scaffold
         }
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
+            val controls = @Composable { Controls(vm, state, track, position, pane, { pane = it }, onOpenQueue) }
             // Side by side when there isn't room for both on top of each other, as in landscape.
             if (maxHeight < 480.dp) {
                 Row(Modifier.fillMaxSize()) {
-                    PanePicker(vm, track, pane, { pane = it }, { position }, Modifier.weight(1f).fillMaxHeight())
+                    Pane(vm, track, pane, { pane = it }, { position }, Modifier.weight(1f).fillMaxHeight())
                     Column(
-                        Modifier.weight(1f).fillMaxHeight().padding(horizontal = 20.dp),
+                        Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                         verticalArrangement = Arrangement.Center,
-                    ) { Controls(vm, state, track, position) }
+                    ) { controls() }
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    PanePicker(vm, track, pane, { pane = it }, { position }, Modifier.weight(1f).fillMaxWidth())
-                    Column(Modifier.padding(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 20.dp)) {
-                        Controls(vm, state, track, position)
-                    }
+                    Pane(vm, track, pane, { pane = it }, { position }, Modifier.weight(1f).fillMaxWidth())
+                    Column(Modifier.padding(start = 28.dp, end = 28.dp, bottom = 16.dp)) { controls() }
                 }
             }
         }
     }
 }
 
-/** The cover, lyrics, notes or practice tools, with tabs to switch between them. */
+/** The cover, or the lyrics, notes or practice tools in its place. */
 @Composable
-private fun PanePicker(
+private fun Pane(
     vm: MainViewModel,
     track: Track?,
     pane: PlayerPane,
@@ -131,41 +147,60 @@ private fun PanePicker(
     modifier: Modifier,
 ) {
     Column(modifier) {
-        SecondaryTabRow(selectedTabIndex = pane.ordinal) {
-            for (p in PlayerPane.entries) {
-                Tab(
-                    selected = p == pane,
-                    onClick = { onPick(p) },
-                    text = { Text(p.label) },
-                    unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        when {
-            pane == PlayerPane.Cover || track == null -> BoxWithConstraints(
-                Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 16.dp),
+        if (pane == PlayerPane.Cover || track == null) {
+            BoxWithConstraints(
+                Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                CoverArt(track, size = minOf(maxWidth, maxHeight), corner = 24.dp, resolution = CoverSize.Full)
+                CoverArt(track, size = minOf(maxWidth, maxHeight), corner = 26.dp, resolution = CoverSize.Full)
             }
-            // A new song starts afresh, so the last one's lyrics don't linger while its file is read.
-            else -> key(track.id) {
-                when (pane) {
-                    PlayerPane.Lyrics -> LyricsPane(vm, track, position)
-                    PlayerPane.Practice -> PracticePane(vm, track, position)
-                    else -> NotesList(vm, track, position = position, onSeek = vm.player::seekTo)
-                }
+            return@Column
+        }
+        val edge = if (pane == PlayerPane.Practice) 16.dp else 28.dp
+        Row(Modifier.fillMaxWidth().padding(start = edge, end = edge - 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(pane.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
+            IconButton(onClick = { onPick(PlayerPane.Cover) }) {
+                Icon(EarshotIcons.Close, contentDescription = "Show the cover")
+            }
+        }
+        // A new song starts afresh, so the last one's lyrics don't linger while its file is read.
+        key(track.id) {
+            when (pane) {
+                PlayerPane.Lyrics -> LyricsPane(vm, track, position)
+                PlayerPane.Practice -> PracticePane(vm, track, position)
+                else -> NotesList(
+                    vm, track, position = position, onSeek = vm.player::seekTo, modifier = Modifier.padding(horizontal = 12.dp),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun Controls(vm: MainViewModel, state: PlayerUiState, track: Track?, position: Long) {
+private fun Controls(
+    vm: MainViewModel,
+    state: PlayerUiState,
+    track: Track?,
+    position: Long,
+    pane: PlayerPane,
+    onPick: (PlayerPane) -> Unit,
+    onOpenQueue: () -> Unit,
+) {
     val practice by vm.practice.state.collectAsStateWithLifecycle()
-    val countingIn = practice?.countingIn == true
+    val playing = state.isPlaying || practice?.countingIn == true
     val notes by remember(track?.id) { vm.notesFor(track?.id ?: 0) }.collectAsStateWithLifecycle(emptyList())
+    // Picking the pane that's open goes back to the cover.
+    val toggle = { p: PlayerPane -> onPick(if (pane == p) PlayerPane.Cover else p) }
 
+    // Practice needs the room, and has its own way to move through the song.
+    if (pane == PlayerPane.Practice) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) { MainControls(vm, playing) }
+        return
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(
@@ -182,100 +217,180 @@ private fun Controls(vm: MainViewModel, state: PlayerUiState, track: Track?, pos
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (track != null) FavouriteButton(track) { vm.toggleFavourite(track) }
+        if (track != null) {
+            // Lines the last icon up with the edge of the cover.
+            Row(Modifier.offset(x = 12.dp)) {
+                FavouriteButton(track) { vm.toggleFavourite(track) }
+                IconButton(onClick = { toggle(PlayerPane.Notes) }) {
+                    Icon(EarshotIcons.Note, contentDescription = "Notes", tint = MaterialTheme.colorScheme.secondary)
+                }
+            }
+        }
     }
     val loop = practice?.practice?.let { p ->
         if (p.loopStartMs == null && p.loopEndMs == null) null else (p.loopStartMs ?: 0)..(p.loopEndMs ?: state.durationMs)
     }
     SeekBar(state.durationMs, position, notes, onSeek = vm.player::seekTo, loop = loop)
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().padding(top = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val on = MaterialTheme.colorScheme.primary
         val off = MaterialTheme.colorScheme.onSurfaceVariant
         IconButton(onClick = vm.player::toggleShuffle) {
-            Icon(Icons.Filled.Shuffle, contentDescription = "Shuffle", tint = if (state.shuffle) on else off)
-        }
-        IconButton(onClick = vm.player::previous) {
-            Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous song", modifier = Modifier.size(32.dp))
-        }
-        FilledIconButton(onClick = vm.player::togglePlay, modifier = Modifier.size(72.dp)) {
             Icon(
-                if (state.isPlaying || countingIn) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                contentDescription = if (state.isPlaying || countingIn) "Pause" else "Play",
-                modifier = Modifier.size(36.dp),
+                EarshotIcons.Shuffle,
+                contentDescription = "Shuffle",
+                tint = if (state.shuffle) on else off,
+                modifier = Modifier.size(26.dp),
             )
         }
-        IconButton(onClick = vm.player::next) {
-            Icon(Icons.Filled.SkipNext, contentDescription = "Next song", modifier = Modifier.size(32.dp))
-        }
+        MainControls(vm, playing)
         IconButton(onClick = vm.player::cycleRepeat) {
-            val repeatOne = state.repeatMode == Player.REPEAT_MODE_ONE
             Icon(
-                if (repeatOne) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                if (state.repeatMode == Player.REPEAT_MODE_ONE) EarshotIcons.RepeatOne else EarshotIcons.Repeat,
                 contentDescription = when (state.repeatMode) {
                     Player.REPEAT_MODE_ONE -> "Repeating this song"
                     Player.REPEAT_MODE_ALL -> "Repeating all"
                     else -> "Repeat off"
                 },
                 tint = if (state.repeatMode == Player.REPEAT_MODE_OFF) off else on,
+                modifier = Modifier.size(26.dp),
             )
         }
     }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        val each = Modifier.weight(1f)
+        PlayerTool("Lyrics", EarshotIcons.Lyrics, pane == PlayerPane.Lyrics, { toggle(PlayerPane.Lyrics) }, each)
+        val speed = practice?.speed?.takeIf { it != 100 }
+        PlayerTool(
+            if (speed == null) "Practice" else "Practice $speed%",
+            EarshotIcons.Speed,
+            pane == PlayerPane.Practice || practice != null,
+            { toggle(PlayerPane.Practice) },
+            each,
+        )
+        SleepTimerTool(vm.sleepTimer, each)
+        PlayerTool("Queue", EarshotIcons.Queue, false, onOpenQueue, each)
+    }
 }
 
-/** The seek bar, with a dot for each timestamped note, a line for the part that repeats, and the note for this moment under it. */
+/** Previous, play and next. */
+@Composable
+private fun MainControls(vm: MainViewModel, playing: Boolean) {
+    IconButton(onClick = vm.player::previous) {
+        Icon(EarshotIcons.Previous, contentDescription = "Previous song", modifier = Modifier.size(30.dp))
+    }
+    FilledIconButton(onClick = vm.player::togglePlay, modifier = Modifier.size(76.dp)) {
+        Icon(
+            if (playing) EarshotIcons.Pause else EarshotIcons.Play,
+            contentDescription = if (playing) "Pause" else "Play",
+            modifier = Modifier.size(32.dp),
+        )
+    }
+    IconButton(onClick = vm.player::next) {
+        Icon(EarshotIcons.Next, contentDescription = "Next song", modifier = Modifier.size(30.dp))
+    }
+}
+
+/** One of the small labelled buttons under the player. */
+@Composable
+fun PlayerTool(label: String, icon: ImageVector, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colour = if (on) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = colour)
+        Text(label, style = MaterialTheme.typography.labelMedium, color = colour, maxLines = 1)
+    }
+}
+
+/**
+ * The seek bar, with a dot for each timestamped note and a line for the part that repeats. The note for this
+ * moment is above it. Tapping a dot goes to exactly where its note is.
+ */
 @Composable
 fun SeekBar(durationMs: Long, position: Long, notes: List<Note>, onSeek: (Long) -> Unit, loop: LongRange? = null) {
     var dragging by remember { mutableStateOf<Float?>(null) }
+    var moves by remember { mutableIntStateOf(0) }
+    var trackWidth by remember { mutableIntStateOf(1) }
     val duration = durationMs.coerceAtLeast(1L).toFloat()
     val seekBar = remember(duration) { SliderState(value = 0f, trackRange = 0f..duration) }
     LaunchedEffect(seekBar, position, dragging) {
         if (dragging == null) seekBar.value = position.toFloat().coerceIn(0f, duration)
     }
     val timed = remember(notes) { notes.filter { it.positionMs != null } }
-    val dot = MaterialTheme.colorScheme.secondary
-    val line = MaterialTheme.colorScheme.primary
+    val tapReach = with(LocalDensity.current) { 12.dp.toPx() }
+    val colours = MaterialTheme.colorScheme
 
     Text(
         noteAt(timed, dragging?.toLong() ?: position)?.text.orEmpty(),
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.secondary,
+        color = colours.secondary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
     )
     Slider(
         state = seekBar,
         onValueChange = {
+            moves++
             dragging = it
             seekBar.value = it
         },
         onValueChangeFinished = {
-            dragging?.let { onSeek(it.toLong()) }
+            dragging?.let { at ->
+                // One move means a tap, which may have been meant for a dot.
+                val near = if (moves > 1) null else timed.minByOrNull { abs(it.positionMs!! - at) }?.positionMs
+                onSeek(near?.takeIf { abs(it - at) / duration * trackWidth <= tapReach } ?: at.toLong())
+            }
             dragging = null
+            moves = 0
+        },
+        modifier = Modifier.semantics { contentDescription = "Position in the song" },
+        thumb = { Box(Modifier.size(18.dp).background(if (isLight()) colours.primary else Color.White, CircleShape)) },
+        track = { slider ->
+            Canvas(Modifier.fillMaxWidth().height(18.dp).onSizeChanged { trackWidth = it.width.coerceAtLeast(1) }) {
+                fun at(fraction: Float) = Offset(fraction.coerceIn(0f, 1f) * size.width, center.y)
+                val thick = 5.dp.toPx()
+                drawLine(colours.surfaceContainerHighest, at(0f), at(1f), thick, StrokeCap.Round)
+                if (loop != null) {
+                    drawLine(colours.secondary.copy(alpha = 0.45f), at(loop.first / duration), at(loop.last / duration), thick)
+                }
+                val now = slider.value / duration
+                if (now > 0) drawLine(colours.primary, at(0f), at(now), thick, StrokeCap.Round)
+                for (note in timed) {
+                    val spot = at(note.positionMs!! / duration)
+                    drawCircle(colours.surface, radius = 7.dp.toPx(), center = spot)
+                    drawCircle(colours.secondary, radius = 5.dp.toPx(), center = spot)
+                }
+            }
         },
     )
-    if ((timed.isNotEmpty() || loop != null) && durationMs > 0) {
-        Canvas(Modifier.fillMaxWidth().height(6.dp)) {
-            fun at(ms: Long) = Offset((ms / duration).coerceIn(0f, 1f) * size.width, size.height / 2)
-            if (loop != null) {
-                drawLine(line, at(loop.first), at(loop.last), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
-            }
-            for (note in timed) {
-                drawCircle(dot, radius = 3.dp.toPx(), center = at(note.positionMs!!))
-            }
-        }
-    } else {
-        Spacer(Modifier.height(6.dp))
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(formatPosition(dragging?.toLong() ?: position), style = MaterialTheme.typography.labelMedium)
-        Text(formatDuration(durationMs), style = MaterialTheme.typography.labelMedium)
+    Row(Modifier.fillMaxWidth()) {
+        val style = MaterialTheme.typography.labelMedium
+        Text(formatPosition(dragging?.toLong() ?: position), style = style, color = colours.onSurfaceVariant)
+        Text(
+            when (timed.size) {
+                0 -> ""
+                1 -> "1 note on this track"
+                else -> "${timed.size} notes on this track"
+            },
+            style = style,
+            color = colours.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        Text(formatDuration(durationMs), style = style, color = colours.onSurfaceVariant)
     }
 }
+
+@Composable
+private fun isLight() = MaterialTheme.colorScheme.surface.luminance() > 0.5f
 
 private const val NOTE_SHOWN_MS = 6_000L
 

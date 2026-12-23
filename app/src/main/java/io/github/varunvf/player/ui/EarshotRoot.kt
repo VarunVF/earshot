@@ -1,7 +1,19 @@
 package io.github.varunvf.player.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -17,7 +29,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.varunvf.player.data.GroupKind
 
-private enum class Screen { Library, NowPlaying, Settings, Folders, Review, Album, Artist, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage, EditTags, Equaliser, Stats }
+private enum class Screen {
+    Library, Playlists, Favourites, Settings, // The main screens. See MainTab.
+    NowPlaying, Folders, Review, Album, Artist, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage,
+    EditTags, Equaliser, Stats,
+}
 
 /** A screen and what it shows: a playlist's id, or the key of an album, artist or folder. */
 private data class Route(val screen: Screen, val arg: String = "")
@@ -44,7 +60,7 @@ private fun SetupFlow(vm: MainViewModel) {
     if (step == 0) {
         WelcomeScreen(vm, onScan = { step = 1 }, onSkip = vm::finishSetup)
     } else {
-        FolderPickerScreen(vm, onCancel = { step = 0 }, onDone = vm::finishSetup)
+        FolderPickerScreen(vm, onCancel = { step = 0 }, onDone = vm::finishSetup, onSkip = vm::finishSetup)
     }
 }
 
@@ -79,78 +95,117 @@ private fun MainFlow(vm: MainViewModel) {
     }
     BackHandler(enabled = stack.size > 1) { back() }
 
-    val route = stack.last()
-    // Keeps each screen's scroll position and tab while another screen covers it.
-    screenStates.SaveableStateProvider(route.toString()) {
-        when (route.screen) {
-            Screen.Library -> LibraryScreen(
-                vm,
-                onOpenPlayer = openPlayer,
-                onOpenSettings = { open(Route(Screen.Settings)) },
-                onScan = scan,
-                onOpenGroup = { kind, key ->
-                    val screen = when (kind) {
-                        GroupKind.Albums -> Screen.Album
-                        GroupKind.Artists -> Screen.Artist
-                        GroupKind.Folders -> Screen.Folder
-                    }
-                    open(Route(screen, key))
-                },
-                onOpenPlaylist = { open(Route(Screen.Playlist, it.toString())) },
-                onOpenSmartPlaylist = { open(Route(Screen.SmartPlaylist, it.toString())) },
-                onNewSmartPlaylist = { open(Route(Screen.EditSmartPlaylist, "0")) },
-            )
-            Screen.NowPlaying -> NowPlayingScreen(vm, onBack = back, onOpenQueue = { open(Route(Screen.Queue)) })
-            Screen.Queue -> QueueScreen(vm, onBack = back)
-            Screen.Settings -> SettingsScreen(
-                vm,
-                onBack = back,
-                onScan = scan,
-                onChooseFolders = { open(Route(Screen.Folders)) },
-                onOpenEqualiser = { open(Route(Screen.Equaliser)) },
-                onOpenStats = { open(Route(Screen.Stats)) },
-            )
-            Screen.Folders -> FolderPickerScreen(vm, onCancel = back, onDone = home)
-            Screen.Review -> ReviewScreen(
-                vm,
-                onBack = back,
-                onDone = home,
-                onChooseFolders = { open(Route(Screen.Folders)) },
-            )
-            Screen.Album -> GroupScreen(vm, GroupKind.Albums, route.arg, onBack = back, onOpenPlayer = openPlayer)
-            Screen.Artist -> GroupScreen(vm, GroupKind.Artists, route.arg, onBack = back, onOpenPlayer = openPlayer)
-            Screen.Folder -> GroupScreen(vm, GroupKind.Folders, route.arg, onBack = back, onOpenPlayer = openPlayer)
-            Screen.Playlist -> PlaylistScreen(
-                vm,
-                route.arg.toLong(),
-                onBack = back,
-                onOpenPlayer = openPlayer,
-                onAddSongs = { open(Route(Screen.AddSongs, route.arg)) },
-                onStage = { open(Route(Screen.Stage, route.arg)) },
-            )
-            Screen.AddSongs -> AddSongsScreen(vm, route.arg.toLong(), onBack = back)
-            Screen.SmartPlaylist -> SmartPlaylistScreen(
-                vm,
-                route.arg.toLong(),
-                onBack = back,
-                onOpenPlayer = openPlayer,
-                onEdit = { open(Route(Screen.EditSmartPlaylist, route.arg)) },
-            )
-            Screen.EditSmartPlaylist -> EditSmartPlaylistScreen(vm, route.arg.toLong(), onBack = back)
-            Screen.SongInfo -> SongInfoScreen(
-                vm,
-                route.arg.toLong(),
-                onBack = back,
-                onOpenPlayer = openPlayer,
-                onEditTags = { open(Route(Screen.EditTags, route.arg)) },
-            )
-            Screen.EditTags -> EditTagsScreen(vm, route.arg.toLong(), onBack = back)
-            Screen.Stage -> StageScreen(vm, route.arg.toLong(), onBack = back)
-            Screen.Equaliser -> EqualiserScreen(vm, onBack = back)
-            Screen.Stats -> StatsScreen(vm, onBack = back, onOpenPlayer = openPlayer)
+    /** Library stays underneath, so Back from another main screen goes there first. */
+    val pickTab = { tab: MainTab ->
+        home()
+        if (tab != MainTab.Library) stack = stack + Route(tab.screen)
+    }
+
+    AnimatedContent(
+        targetState = stack.last(),
+        transitionSpec = { transition(initialState.screen, targetState.screen) },
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+        label = "Screen",
+    ) { route ->
+        val tab = MainTab.entries.firstOrNull { it.screen == route.screen }
+        val bottomBar = @Composable { if (tab != null) MainBar(vm, tab, pickTab, openPlayer) }
+        // Keeps each screen's scroll position and tab while another screen covers it.
+        screenStates.SaveableStateProvider(route.toString()) {
+            when (route.screen) {
+                Screen.Library -> LibraryScreen(
+                    vm,
+                    bottomBar = bottomBar,
+                    onScan = scan,
+                    onOpenGroup = { kind, key ->
+                        val screen = when (kind) {
+                            GroupKind.Albums -> Screen.Album
+                            GroupKind.Artists -> Screen.Artist
+                            GroupKind.Folders -> Screen.Folder
+                        }
+                        open(Route(screen, key))
+                    },
+                )
+                Screen.Playlists -> PlaylistsScreen(
+                    vm,
+                    bottomBar = bottomBar,
+                    onOpen = { open(Route(Screen.Playlist, it.toString())) },
+                    onOpenFavourites = { pickTab(MainTab.Favourites) },
+                    onOpenSmart = { open(Route(Screen.SmartPlaylist, it.toString())) },
+                    onNewSmart = { open(Route(Screen.EditSmartPlaylist, "0")) },
+                )
+                Screen.Favourites -> FavouritesScreen(vm, bottomBar = bottomBar)
+                Screen.NowPlaying -> NowPlayingScreen(vm, onBack = back, onOpenQueue = { open(Route(Screen.Queue)) })
+                Screen.Queue -> QueueScreen(vm, onBack = back)
+                Screen.Settings -> SettingsScreen(
+                    vm,
+                    bottomBar = bottomBar,
+                    onScan = scan,
+                    onChooseFolders = { open(Route(Screen.Folders)) },
+                    onOpenEqualiser = { open(Route(Screen.Equaliser)) },
+                    onOpenStats = { open(Route(Screen.Stats)) },
+                )
+                Screen.Folders -> FolderPickerScreen(vm, onCancel = back, onDone = home)
+                Screen.Review -> ReviewScreen(
+                    vm,
+                    onBack = back,
+                    onDone = home,
+                    onChooseFolders = { open(Route(Screen.Folders)) },
+                )
+                Screen.Album -> GroupScreen(vm, GroupKind.Albums, route.arg, onBack = back, onOpenPlayer = openPlayer)
+                Screen.Artist -> GroupScreen(vm, GroupKind.Artists, route.arg, onBack = back, onOpenPlayer = openPlayer)
+                Screen.Folder -> GroupScreen(vm, GroupKind.Folders, route.arg, onBack = back, onOpenPlayer = openPlayer)
+                Screen.Playlist -> PlaylistScreen(
+                    vm,
+                    route.arg.toLong(),
+                    onBack = back,
+                    onOpenPlayer = openPlayer,
+                    onAddSongs = { open(Route(Screen.AddSongs, route.arg)) },
+                    onStage = { open(Route(Screen.Stage, route.arg)) },
+                )
+                Screen.AddSongs -> AddSongsScreen(vm, route.arg.toLong(), onBack = back)
+                Screen.SmartPlaylist -> SmartPlaylistScreen(
+                    vm,
+                    route.arg.toLong(),
+                    onBack = back,
+                    onOpenPlayer = openPlayer,
+                    onEdit = { open(Route(Screen.EditSmartPlaylist, route.arg)) },
+                )
+                Screen.EditSmartPlaylist -> EditSmartPlaylistScreen(vm, route.arg.toLong(), onBack = back)
+                Screen.SongInfo -> SongInfoScreen(
+                    vm,
+                    route.arg.toLong(),
+                    onBack = back,
+                    onOpenPlayer = openPlayer,
+                    onEditTags = { open(Route(Screen.EditTags, route.arg)) },
+                )
+                Screen.EditTags -> EditTagsScreen(vm, route.arg.toLong(), onBack = back)
+                Screen.Stage -> StageScreen(vm, route.arg.toLong(), onBack = back)
+                Screen.Equaliser -> EqualiserScreen(vm, onBack = back)
+                Screen.Stats -> StatsScreen(vm, onBack = back, onOpenPlayer = openPlayer)
+            }
         }
     }
 
     AddToPlaylistDialog(vm)
     ImportedPlaylistDialog(vm)
+}
+
+private val MainTab.screen: Screen
+    get() = when (this) {
+        MainTab.Library -> Screen.Library
+        MainTab.Playlists -> Screen.Playlists
+        MainTab.Favourites -> Screen.Favourites
+        MainTab.Settings -> Screen.Settings
+    }
+
+/** The player slides up over the rest and back down. Main screens swap at once, and others fade. */
+private fun transition(from: Screen, to: Screen): ContentTransform {
+    val main = MainTab.entries.map { it.screen }
+    return when {
+        from in main && to in main -> EnterTransition.None togetherWith ExitTransition.None
+        to == Screen.NowPlaying && from != Screen.Queue -> slideInVertically { it } togetherWith fadeOut(targetAlpha = 0.5f)
+        from == Screen.NowPlaying && to != Screen.Queue ->
+            (fadeIn(initialAlpha = 0.5f) togetherWith slideOutVertically { it }).apply { targetContentZIndex = -1f }
+        else -> fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+    }
 }
