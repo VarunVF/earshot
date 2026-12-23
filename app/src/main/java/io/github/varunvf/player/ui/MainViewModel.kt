@@ -131,6 +131,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var message by mutableStateOf<String?>(null)
 
+    /** Takes back what a message says was done. Only for that message, so a later one can't offer it. */
+    private var undo: Pair<String, () -> Unit>? = null
+
+    fun undoFor(message: String): (() -> Unit)? = undo?.takeIf { it.first == message }?.second
+
     /** What the last check for new music found, until the user acts on it. */
     var review by mutableStateOf<ScanReview?>(null)
         private set
@@ -254,10 +259,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun removeMissing() {
         val current = review ?: return
         viewModelScope.launch {
-            library.removeTracks(current.missing.map { it.id })
+            library.forgetTracks(current.missing.map { it.id })
             review = current.copy(missing = emptyList())
             message = "Removed ${songCount(current.missing.size)}"
         }
+    }
+
+    val removedTracks: StateFlow<List<Track>> =
+        library.removedTracks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Takes songs out of the library, but not off the phone. */
+    fun removeFromLibrary(tracks: List<Track>) {
+        val ids = tracks.map { it.id }
+        player.removeSongs(ids.toSet())
+        viewModelScope.launch {
+            library.removeTracks(ids)
+            val text = tracks.singleOrNull()?.let { "Removed “${it.title}”. Its file is still on your phone" }
+                ?: "Removed ${songCount(tracks.size)}. The files are still on your phone"
+            undo = text to { bringBack(tracks) }
+            message = text
+        }
+    }
+
+    fun bringBack(tracks: List<Track>) {
+        viewModelScope.launch { library.bringBack(tracks.map { it.id }) }
     }
 
     private fun clearReview() {

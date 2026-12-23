@@ -326,6 +326,50 @@ class LibraryFlowTest {
     }
 
     @Test
+    fun removesSongsAndBringsThemBack() {
+        waitFor("Tide")
+        compose.onNodeWithContentDescription("Options for Tide").performClick()
+        compose.onNodeWithText("Remove from library").performScrollTo().performClick()
+        waitFor("Undo")
+        compose.onNodeWithText("Tide").assertDoesNotExist()
+        tap("Undo")
+        waitFor("Tide")
+
+        compose.onNodeWithText("Tide").performTouchInput { longClick() }
+        tap("Lune")
+        compose.onNodeWithContentDescription("Options for selected songs").performClick()
+        compose.onNodeWithText("Remove from library").performScrollTo().performClick()
+        waitFor(hasText("Removed 2 songs", substring = true))
+        compose.onNodeWithText("Harbour").assertIsDisplayed()
+        compose.onNodeWithText("Lune").assertDoesNotExist()
+
+        tap("Settings")
+        waitFor("Removed songs")
+        // The message would be in the way of the tap.
+        compose.mainClock.advanceTimeBy(11_000)
+        compose.onNodeWithText("Undo").assertDoesNotExist()
+        compose.onNodeWithText("Removed songs").performScrollTo().performClick()
+        waitFor(hasContentDescription("Bring back Lune"))
+        compose.onNodeWithContentDescription("Bring back Lune").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithText("Lune").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithText("Tide").assertIsDisplayed()
+        val songs = runBlocking { app.library.allTracks.first() }
+        assertEquals(listOf("Harbour", "Lune"), songs.map { it.title })
+    }
+
+    @Test
+    fun leavesTheInfoScreenOfASongItRemoves() {
+        waitFor("Tide")
+        compose.onNodeWithContentDescription("Options for Tide").performClick()
+        tap("Song info")
+        waitFor(hasContentDescription("More options"))
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Remove from library").performScrollTo().performClick()
+        waitFor("Harbour")
+        compose.onNodeWithText("Tide").assertDoesNotExist()
+    }
+
+    @Test
     fun browsesGenres() {
         runBlocking { app.database.trackDao().setGenre(1, "Rock; Blues") }
         waitFor("Genres")

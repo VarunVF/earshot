@@ -86,7 +86,7 @@ class LibraryBrowser(private val database: AppDatabase) {
         else -> null
     }
 
-    private suspend fun library() = database.trackDao().getAll().filter { !it.isMissing }
+    private suspend fun library() = database.trackDao().getLibrary().filter { !it.isMissing }
 
     private suspend fun albums(): List<TrackGroup> =
         LibraryViews.sortGroups(LibraryViews.albums(library()), SortOrder(GroupSort.Name))

@@ -105,7 +105,12 @@ fun GroupScreen(vm: MainViewModel, kind: GroupKind, key: String, onBack: () -> U
         bottomBar = { MiniPlayer(vm, onOpenPlayer) },
         snackbarHost = { MessageHost(vm) },
     ) { pad ->
-        if (group == null) return@Scaffold
+        if (group == null) {
+            if (sorted.items.isNotEmpty()) {
+                Text("No songs here now", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(pad).padding(16.dp))
+            }
+            return@Scaffold
+        }
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item(key = "header") {
                 Column(

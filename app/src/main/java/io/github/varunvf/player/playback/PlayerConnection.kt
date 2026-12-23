@@ -229,6 +229,19 @@ class PlayerConnection(
         markEdited()
     }
 
+    /** Takes every copy of these songs out of the player. If one of them is playing, the next song that's left takes over. */
+    fun removeSongs(trackIds: Set<Long>) {
+        val c = controller ?: return
+        fun leaves(index: Int) = c.getMediaItemAt(index).mediaId.toLongOrNull() in trackIds
+        var end = c.mediaItemCount
+        while (end > 0) {
+            var start = end
+            while (start > 0 && leaves(start - 1)) start--
+            if (start < end) c.removeMediaItems(start, end)
+            end = start - 1
+        }
+    }
+
     fun skipTo(index: Int) {
         val c = controller ?: return
         c.seekTo(index, 0)

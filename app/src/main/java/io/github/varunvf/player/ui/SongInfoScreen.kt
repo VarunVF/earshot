@@ -75,8 +75,8 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
     val editing = form
     if (track != null && editing != null) {
         val inFile = changedFrom ?: track.details
-        val changed = editing.toDetails(inFile) != track.details
-        val close = { if (changed) discarding = true else form = null }
+        fun changes() = form?.toDetails(inFile)?.takeIf { it != track.details }
+        val close = { if (changes() != null) discarding = true else form = null }
         BackHandler(onBack = close)
         EditDetails(
             track,
@@ -86,7 +86,7 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
             onChange = { form = it },
             onClose = close,
             onSave = {
-                if (changed) vm.saveDetails(track.id, editing.toDetails(inFile))
+                changes()?.let { vm.saveDetails(track.id, it) }
                 form = null
             },
         )
@@ -117,7 +117,16 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
                             Icon(EarshotIcons.Edit, contentDescription = "Edit details")
                         }
                         FavouriteButton(track) { vm.toggleFavourite(track) }
-                        OverflowMenu(songMenu(vm, track).dropLast(1))
+                            OverflowMenu(
+                            songMenu(vm, track).mapNotNull { (label, action) ->
+                                when (label) {
+                                    "Song info" -> null
+                                    // Leaves the screen too, as there's no song to show any more.
+                                    "Remove from library" -> label to { action(); onBack() }
+                                    else -> label to action
+                                }
+                            },
+                        )
                     }
                 },
             )
@@ -258,7 +267,7 @@ private fun EditDetails(
     }
 }
 
-/** Shows [inFile] faintly when it's empty, since that's what an empty field goes back to. */
+/** Shows [inFile] underneath when it's empty, since that's what an empty field goes back to. */
 @Composable
 private fun Field(
     label: String,
@@ -275,7 +284,11 @@ private fun Field(
             onChange(if (digits == null) typed.replace('\n', ' ') else typed.filter { it in '0'..'9' }.take(digits))
         },
         label = { Text(label) },
-        placeholder = if (inFile.isEmpty()) null else ({ Text(inFile, maxLines = 1, overflow = TextOverflow.Ellipsis) }),
+        supportingText = if (value.isNotBlank() || inFile.isEmpty()) {
+            null
+        } else {
+            ({ Text("From the file: $inFile", maxLines = 1, overflow = TextOverflow.Ellipsis) })
+        },
         singleLine = lines == 1,
         maxLines = lines,
         keyboardOptions = KeyboardOptions(

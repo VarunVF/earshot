@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 10,
-    "identityHash": "454ba0bb628537a17be41eaae8d3522a",
+    "identityHash": "6e7ae53f052f557067082535d95a8d82",
     "entities": [
       {
         "tableName": "tracks",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `uri` TEXT NOT NULL, `source` TEXT NOT NULL, `mediaStoreId` INTEGER, `title` TEXT NOT NULL, `artist` TEXT, `album` TEXT, `durationMs` INTEGER NOT NULL, `folder` TEXT NOT NULL, `mimeType` TEXT, `sizeBytes` INTEGER NOT NULL, `dateAddedSec` INTEGER NOT NULL, `favourite` INTEGER NOT NULL, `playCount` INTEGER NOT NULL, `lastPlayedAt` INTEGER, `path` TEXT, `trackNumber` INTEGER, `albumArtist` TEXT, `year` INTEGER, `genre` TEXT)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `uri` TEXT NOT NULL, `source` TEXT NOT NULL, `mediaStoreId` INTEGER, `title` TEXT NOT NULL, `artist` TEXT, `album` TEXT, `durationMs` INTEGER NOT NULL, `folder` TEXT NOT NULL, `mimeType` TEXT, `sizeBytes` INTEGER NOT NULL, `dateAddedSec` INTEGER NOT NULL, `favourite` INTEGER NOT NULL, `playCount` INTEGER NOT NULL, `lastPlayedAt` INTEGER, `path` TEXT, `trackNumber` INTEGER, `albumArtist` TEXT, `year` INTEGER, `genre` TEXT, `removedAt` INTEGER)",
         "fields": [
           {
             "fieldPath": "id",
@@ -117,6 +117,11 @@
             "fieldPath": "genre",
             "columnName": "genre",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "removedAt",
+            "columnName": "removedAt",
+            "affinity": "INTEGER"
           }
         ],
         "primaryKey": {
@@ -894,78 +899,11 @@
             ]
           }
         ]
-      },
-      {
-        "tableName": "file_details",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`trackId` INTEGER NOT NULL, `title` TEXT NOT NULL, `artist` TEXT, `album` TEXT, `albumArtist` TEXT, `trackNumber` INTEGER, `year` INTEGER, `genre` TEXT, PRIMARY KEY(`trackId`), FOREIGN KEY(`trackId`) REFERENCES `tracks`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
-        "fields": [
-          {
-            "fieldPath": "trackId",
-            "columnName": "trackId",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "details.title",
-            "columnName": "title",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "details.artist",
-            "columnName": "artist",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "details.album",
-            "columnName": "album",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "details.albumArtist",
-            "columnName": "albumArtist",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "details.trackNumber",
-            "columnName": "trackNumber",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "details.year",
-            "columnName": "year",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "details.genre",
-            "columnName": "genre",
-            "affinity": "TEXT"
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "trackId"
-          ]
-        },
-        "foreignKeys": [
-          {
-            "table": "tracks",
-            "onDelete": "CASCADE",
-            "onUpdate": "NO ACTION",
-            "columns": [
-              "trackId"
-            ],
-            "referencedColumns": [
-              "id"
-            ]
-          }
-        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '454ba0bb628537a17be41eaae8d3522a')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '6e7ae53f052f557067082535d95a8d82')"
     ]
   }
 }

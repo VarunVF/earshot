@@ -32,7 +32,7 @@ import io.github.varunvf.player.data.GroupKind
 private enum class Screen {
     Library, Playlists, Favourites, Settings, // The main screens. See MainTab.
     NowPlaying, Folders, Review, Album, Artist, Genre, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage,
-    Equaliser, Stats, YearReview, Intro,
+    Equaliser, Stats, YearReview, Intro, RemovedSongs,
 }
 
 /** A screen and what it shows: a playlist's id, or the key of an album, artist or folder. */
@@ -146,6 +146,7 @@ private fun MainFlow(vm: MainViewModel) {
                     onOpenEqualiser = { open(Route(Screen.Equaliser)) },
                     onOpenStats = { open(Route(Screen.Stats)) },
                     onOpenIntro = { open(Route(Screen.Intro)) },
+                    onOpenRemoved = { open(Route(Screen.RemovedSongs)) },
                 )
                 Screen.Folders -> FolderPickerScreen(vm, onCancel = back, onDone = home)
                 Screen.Review -> ReviewScreen(
@@ -185,6 +186,7 @@ private fun MainFlow(vm: MainViewModel) {
                     onOpenPlayer = openPlayer,
                     onOpenYear = { open(Route(Screen.YearReview)) },
                 )
+                Screen.RemovedSongs -> RemovedSongsScreen(vm, onBack = back)
                 Screen.YearReview -> YearReviewScreen(vm, onBack = back, onOpenPlayer = openPlayer)
             }
         }
