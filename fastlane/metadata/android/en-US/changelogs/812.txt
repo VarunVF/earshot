@@ -1,0 +1,8 @@
+Loops in Practice go back to the start without a pause.
+
+- The end of a loop runs straight into its start, whether you repeat one part, several in a row or the whole song
+- Each repeat starts and ends exactly where you set it, so it stays in time
+- The speed trainer changes speed right at the start of a repeat
+- A gap or count-in that you set still plays before each repeat
+
+Updating keeps your library.
