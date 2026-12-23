@@ -22,6 +22,7 @@ import androidx.room.RoomDatabase
 // 8: where the user tapped a beat (0.8.2)
 // 9: stage notes became ordinary notes on the song (0.8.5)
 // 10: songs taken out of the library (0.8.6)
+// 11: covers the user has chosen (0.8.7)
 @Database(
     entities = [
         Track::class,
@@ -39,7 +40,7 @@ import androidx.room.RoomDatabase
         QueueEntry::class,
         Listen::class,
     ],
-    version = 10,
+    version = 11,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -49,6 +50,7 @@ import androidx.room.RoomDatabase
         AutoMigration(from = 6, to = 7, spec = AppDatabase.KeepTempos::class),
         AutoMigration(from = 7, to = 8),
         AutoMigration(from = 9, to = 10),
+        AutoMigration(from = 10, to = 11),
     ],
     exportSchema = true,
 )

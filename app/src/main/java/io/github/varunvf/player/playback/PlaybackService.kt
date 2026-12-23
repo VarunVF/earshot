@@ -13,6 +13,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -135,6 +136,7 @@ class PlaybackService : MediaLibraryService() {
         )
         session = MediaLibrarySession.Builder(this, player, Callback(app, scope, ::onStageButton))
             .setSessionActivity(openApp)
+            .setBitmapLoader(CacheBitmapLoader(CoverBitmapLoader(this, app.customCovers)))
             .build()
 
         val current = MutableStateFlow(player.currentMediaItem?.mediaId)
