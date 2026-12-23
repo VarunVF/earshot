@@ -11,6 +11,7 @@ import androidx.datastore.preferences.preferencesDataStore
 import io.github.varunvf.player.playback.EqualiserCurve
 import io.github.varunvf.player.playback.EqualiserSettings
 import io.github.varunvf.player.playback.GainMode
+import io.github.varunvf.player.playback.HeadsetButton
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import kotlinx.coroutines.flow.Flow
@@ -32,12 +33,15 @@ class SettingsStore(private val context: Context) {
     private val skipShortKey = booleanPreferencesKey("skip_short_clips")
     private val checkOnOpenKey = booleanPreferencesKey("check_for_new_on_open")
     private val dismissedUntilKey = longPreferencesKey("new_files_dismissed_until")
-    private val detailsFilledKey = booleanPreferencesKey("track_details_v2_filled")
+    private val detailsFilledKey = booleanPreferencesKey("track_details_v3_filled")
     private val gainModeKey = stringPreferencesKey("replay_gain")
     private val resumeMinutesKey = intPreferencesKey("resume_from_minutes")
     private val equaliserOnKey = booleanPreferencesKey("equaliser_on")
     private val equaliserLevelsKey = stringPreferencesKey("equaliser_levels")
     private val stageAutoKey = booleanPreferencesKey("stage_plays_on")
+    private val wallpaperColoursKey = booleanPreferencesKey("wallpaper_colours")
+    private val tuningKey = intPreferencesKey("tuning_a_hz")
+    private fun headsetKey(button: HeadsetButton) = stringPreferencesKey("headset_${button.name.lowercase()}")
     private fun pedalKey(pedal: Pedal) = stringPreferencesKey("pedal_${pedal.name.lowercase()}")
     private val songSortKey = stringPreferencesKey("sort_songs")
     private fun groupSortKey(kind: GroupKind) = stringPreferencesKey("sort_${kind.name.lowercase()}")
@@ -76,10 +80,21 @@ class SettingsStore(private val context: Context) {
         PedalAction.entries.firstOrNull { it.name == prefs[pedalKey(pedal)] } ?: pedal.usual
     }
 
+    /** What a headset button does in stage mode. */
+    fun headsetAction(button: HeadsetButton): Flow<PedalAction> = context.dataStore.data.map { prefs ->
+        PedalAction.entries.firstOrNull { it.name == prefs[headsetKey(button)] } ?: button.usual
+    }
+
+    /** Whether Earshot takes its colours from the wallpaper instead of using its own. */
+    val wallpaperColours: Flow<Boolean> = context.dataStore.data.map { it[wallpaperColoursKey] ?: false }
+
+    /** The pitch of the A in the reference tone. */
+    val tuningHz: Flow<Int> = context.dataStore.data.map { it[tuningKey] ?: 440 }
+
     /** Files added to the phone up to this time (in seconds) were offered and dismissed. */
     suspend fun newFilesDismissedUntil(): Long = context.dataStore.data.first()[dismissedUntilKey] ?: 0L
 
-    /** Whether songs imported by 0.1.0 have had their track numbers and paths filled in. */
+    /** Whether songs imported by older versions have had the details added since then filled in. */
     suspend fun trackDetailsFilled(): Boolean = context.dataStore.data.first()[detailsFilledKey] ?: false
 
     suspend fun setSetupDone(done: Boolean) {
@@ -117,6 +132,18 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[pedalKey(pedal)] = action.name }
     }
 
+    suspend fun setHeadsetAction(button: HeadsetButton, action: PedalAction) {
+        context.dataStore.edit { it[headsetKey(button)] = action.name }
+    }
+
+    suspend fun setWallpaperColours(on: Boolean) {
+        context.dataStore.edit { it[wallpaperColoursKey] = on }
+    }
+
+    suspend fun setTuningHz(hz: Int) {
+        context.dataStore.edit { it[tuningKey] = hz.coerceIn(TUNINGS) }
+    }
+
     suspend fun dismissNewFilesUntil(seconds: Long) {
         context.dataStore.edit { it[dismissedUntilKey] = seconds }
     }
@@ -152,8 +179,12 @@ class SettingsStore(private val context: Context) {
     }
 
     private val notBackedUp: Set<Preferences.Key<*>> = setOf(setupDoneKey, dismissedUntilKey, detailsFilledKey)
-    private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey)
+    private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey, wallpaperColoursKey)
     private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey + equaliserLevelsKey +
-        Pedal.entries.map(::pedalKey)
-    private val numbers = listOf(resumeMinutesKey)
+        Pedal.entries.map(::pedalKey) + HeadsetButton.entries.map(::headsetKey)
+    private val numbers = listOf(resumeMinutesKey, tuningKey)
+
+    companion object {
+        val TUNINGS = 400..480
+    }
 }

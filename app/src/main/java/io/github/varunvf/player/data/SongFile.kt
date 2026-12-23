@@ -104,6 +104,10 @@ class SongFile(private val context: Context) {
         }.mapNotNull(Lyrics::parse).maxByOrNull { it.synced }
     }
 
+    /** The tempo and key in the song's tags, which mostly DJ and practice software writes. */
+    suspend fun tempoAndKey(track: Track): TempoAndKey =
+        if (track.isMissing) TempoAndKey() else TempoAndKey.from(readMetadata(track.uri))
+
     private suspend fun readMetadata(uri: String): List<Metadata.Entry> = runCatching {
         MetadataRetriever.Builder(context, MediaItem.fromUri(uri)).build().use { retriever ->
             val groups = runInterruptible(Dispatchers.IO) { retriever.retrieveTrackGroups().get() }

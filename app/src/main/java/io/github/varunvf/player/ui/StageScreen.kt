@@ -85,7 +85,7 @@ fun StageScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit) {
 
     LaunchedEffect(songs == null, name == null) {
         if (ready || songs == null || name == null) return@LaunchedEffect
-        vm.player.prepareSetlist(songs.map { it.track }, name)
+        vm.player.prepareSetlist(songs, name)
         ready = true
     }
     DisposableEffect(playsOn) {

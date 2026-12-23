@@ -150,6 +150,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
+            earshot.queues.kept.collect { message = "Kept your queue “$it”. It's under Queue" }
+        }
+        viewModelScope.launch {
             player.failures.collect { message = "Couldn't play $it. Its file may have been moved or deleted" }
         }
     }
@@ -204,6 +207,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (checkedOnOpen || !AudioPermission.granted(earshot)) return
         checkedOnOpen = true
         viewModelScope.launch {
+            if (!settings.trackDetailsFilled()) runCatching { library.fillPickedGenres() }
             if (!library.hasChosenFolders.first()) return@launch
             val offerNew = settings.checkOnOpen.first()
             if (!offerNew && settings.trackDetailsFilled()) return@launch
@@ -333,9 +337,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { playlistStore.setStageNote(entryId, note) }
     }
 
-    /** Stage mode stops after each song, unless the user would rather it didn't. */
     fun onStage(on: Boolean) {
-        earshot.stopAfterEachSong.value = on && !stagePlaysOn.value
+        earshot.onStage.value = on
     }
 
     val stagePlaysOn: StateFlow<Boolean> = settings.stagePlaysOn.stateIn(viewModelScope, SharingStarted.Eagerly, false)

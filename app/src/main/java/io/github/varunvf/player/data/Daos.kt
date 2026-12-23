@@ -26,6 +26,7 @@ data class TrackDetails(
     val trackNumber: Int?,
     val albumArtist: String?,
     val year: Int?,
+    val genre: String?,
 )
 
 @Dao
@@ -61,7 +62,7 @@ interface TrackDao {
 
     @Query(
         "UPDATE tracks SET title = :title, artist = :artist, album = :album, albumArtist = :albumArtist, " +
-            "trackNumber = :trackNumber, year = :year, sizeBytes = :sizeBytes WHERE id = :id",
+            "trackNumber = :trackNumber, year = :year, genre = :genre, sizeBytes = :sizeBytes WHERE id = :id",
     )
     suspend fun updateTags(
         id: Long,
@@ -71,6 +72,7 @@ interface TrackDao {
         albumArtist: String?,
         trackNumber: Int?,
         year: Int?,
+        genre: String?,
         sizeBytes: Long,
     )
 
@@ -80,6 +82,16 @@ interface TrackDao {
 
     @Query("UPDATE tracks SET favourite = :favourite WHERE id = :id")
     suspend fun setFavourite(id: Long, favourite: Boolean)
+
+    @Query("UPDATE tracks SET favourite = NOT favourite WHERE id = :id")
+    suspend fun toggleFavourite(id: Long)
+
+    /** Null if the song isn't in the library. */
+    @Query("SELECT favourite FROM tracks WHERE id = :id")
+    fun observeFavourite(id: Long): Flow<Boolean?>
+
+    @Query("UPDATE tracks SET genre = :genre WHERE id = :id")
+    suspend fun setGenre(id: Long, genre: String)
 
     @Query("UPDATE tracks SET playCount = playCount + 1, lastPlayedAt = :at WHERE id = :id")
     suspend fun markPlayed(id: Long, at: Long)
@@ -121,6 +133,9 @@ data class PlaylistTrack(
     val entryId: Long,
     @Embedded val track: Track,
     val stageNote: String? = null,
+    val stageStartMs: Long = 0,
+    val stageTrimDb: Int = 0,
+    val stagePlaysOn: Boolean? = null,
 )
 
 @Dao
@@ -139,7 +154,8 @@ interface PlaylistDao {
 
     @Query(
         """
-        SELECT e.id AS entryId, e.note AS stageNote, t.*
+        SELECT e.id AS entryId, e.note AS stageNote, e.startMs AS stageStartMs, e.trimDb AS stageTrimDb,
+            e.playsOn AS stagePlaysOn, t.*
         FROM playlist_entries e JOIN tracks t ON t.id = e.trackId
         WHERE e.playlistId = :playlistId
         ORDER BY e.position, e.id
@@ -180,6 +196,9 @@ interface PlaylistDao {
     @Query("UPDATE playlist_entries SET note = :note WHERE id = :entryId")
     suspend fun setNote(entryId: Long, note: String?)
 
+    @Query("UPDATE playlist_entries SET startMs = :startMs, trimDb = :trimDb, playsOn = :playsOn WHERE id = :entryId")
+    suspend fun setStageOptions(entryId: Long, startMs: Long, trimDb: Int, playsOn: Boolean?)
+
     @Query("UPDATE playlist_entries SET position = :position WHERE id = :entryId")
     suspend fun setPosition(entryId: Long, position: Int)
 
@@ -189,11 +208,11 @@ interface PlaylistDao {
         insertEntries(trackIds.mapIndexed { i, id -> PlaylistEntry(playlistId = playlistId, trackId = id, position = start + i) })
     }
 
-    /** Makes a playlist from a backup, where each song can have a stage note. */
+    /** Makes a playlist from a backup. The entries say which songs, with their stage notes and options. */
     @Transaction
-    suspend fun createWithNotes(playlist: Playlist, songs: List<Pair<Long, String?>>) {
+    suspend fun createWithEntries(playlist: Playlist, entries: List<PlaylistEntry>) {
         val id = insert(playlist)
-        insertEntries(songs.mapIndexed { i, (track, note) -> PlaylistEntry(playlistId = id, trackId = track, position = i, note = note) })
+        insertEntries(entries.mapIndexed { i, entry -> entry.copy(id = 0, playlistId = id, position = i) })
     }
 
     @Transaction
@@ -217,6 +236,9 @@ interface NoteDao {
 
     @Query("SELECT DISTINCT trackId FROM notes")
     fun observeTracksWithNotes(): Flow<List<Long>>
+
+    @Query("SELECT * FROM notes ORDER BY trackId, positionMs IS NOT NULL, positionMs, createdAt")
+    fun observeAll(): Flow<List<Note>>
 
     @Query("SELECT * FROM notes ORDER BY id")
     suspend fun getAll(): List<Note>
@@ -319,6 +341,9 @@ interface QueueDao {
     @Query("UPDATE queues SET name = :name WHERE id = :id")
     suspend fun rename(id: Long, name: String)
 
+    @Query("UPDATE queues SET edited = :edited WHERE id = :id")
+    suspend fun setEdited(id: Long, edited: Boolean)
+
     @Query("UPDATE queues SET lastUsedAt = :at WHERE id = :id")
     suspend fun markUsed(id: Long, at: Long)
 
@@ -365,6 +390,14 @@ data class HeardTrack(
     val plays: Int,
 )
 
+/** One time a song was heard, with the song. */
+data class HeardOnce(
+    @Embedded val track: Track,
+    val startedAt: Long,
+    val heardMs: Long,
+    val counted: Boolean,
+)
+
 @Dao
 interface ListenDao {
     @Query(
@@ -382,6 +415,18 @@ interface ListenDao {
         """,
     )
     fun observeSince(since: Long): Flow<List<HeardTrack>>
+
+    @Query(
+        """
+        SELECT t.*, l.startedAt, l.heardMs, l.counted
+        FROM listens l JOIN tracks t ON t.id = l.trackId
+        WHERE l.startedAt >= :from AND l.startedAt < :until ORDER BY l.startedAt
+        """,
+    )
+    fun observeBetween(from: Long, until: Long): Flow<List<HeardOnce>>
+
+    @Query("SELECT MIN(startedAt) FROM listens")
+    fun observeFirst(): Flow<Long?>
 
     @Query("SELECT * FROM listens ORDER BY startedAt")
     suspend fun getAll(): List<Listen>

@@ -33,7 +33,7 @@ data class SortOrder<S : Enum<S>>(val by: S, val descending: Boolean = false) {
     }
 }
 
-/** An album, artist or folder, with its songs in playing order. */
+/** An album, artist, genre or folder, with its songs in playing order. */
 data class TrackGroup(
     val key: String,
     val title: String,
@@ -45,10 +45,11 @@ data class TrackGroup(
     val durationMs: Long get() = tracks.sumOf { it.durationMs }
 }
 
-/** Sorts the library and groups it into albums, artists and folders. */
+/** Sorts the library and groups it into albums, artists, genres and folders. */
 object LibraryViews {
     const val UNKNOWN_ALBUM = "Unknown album"
     const val UNKNOWN_ARTIST = "Unknown artist"
+    const val UNKNOWN_GENRE = "No genre"
     const val VARIOUS_ARTISTS = "Various artists"
 
     private val discFolder = Regex("(cd|dis[ck])[ _-]*\\d+", RegexOption.IGNORE_CASE)
@@ -78,7 +79,7 @@ object LibraryViews {
         val text = TextKeys()
         val desc = order.descending
         fun name(desc: Boolean) = compareWithMissingLast<TrackGroup, CollationKey>(desc) {
-            if (it.title == UNKNOWN_ALBUM || it.title == UNKNOWN_ARTIST) null else text[it.title]
+            if (it.title == UNKNOWN_ALBUM || it.title == UNKNOWN_ARTIST || it.title == UNKNOWN_GENRE) null else text[it.title]
         }
         val comparator = when (order.by) {
             GroupSort.Name -> name(desc)
@@ -127,6 +128,24 @@ object LibraryViews {
                 tracks = sortSongs(songs, SortOrder(SongSort.Album)),
             )
         }
+
+    /** A song tagged with several genres is in each of them. */
+    fun genres(tracks: List<Track>): List<TrackGroup> =
+        tracks.flatMap { track -> splitGenres(track.genre).ifEmpty { listOf("") }.map { it to track } }
+            .groupBy({ it.first.lowercase() }, { it })
+            .map { (key, songs) ->
+                TrackGroup(
+                    key = key,
+                    title = songs.first().first.ifEmpty { UNKNOWN_GENRE },
+                    subtitle = null,
+                    year = null,
+                    tracks = sortSongs(songs.map { it.second }, SortOrder(SongSort.Artist)),
+                )
+            }
+
+    /** Only semicolons separate genres. A slash is part of names like "Hip-Hop/Rap". */
+    fun splitGenres(genre: String?): List<String> =
+        genre.orEmpty().split(';', '\u0000').map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
 
     fun folders(tracks: List<Track>): List<TrackGroup> =
         tracks.groupBy { it.folder }.map { (folder, songs) ->

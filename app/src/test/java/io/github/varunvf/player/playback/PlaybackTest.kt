@@ -244,21 +244,128 @@ class PlaybackTest {
         assertEquals("Night", read { db.queueDao().get(first) }?.name)
     }
 
-    @Test
-    fun onStageTheNextSongWaits() {
-        load(songs[0], songs[2])
+    /** Puts [options] on the songs and opens stage mode. Returns what each song was trimmed by, in order. */
+    private fun startStage(vararg options: Pair<Track, StageOptions>, playsOn: Boolean = false, mustStop: () -> Boolean = { false }): List<Int> {
+        read { db.trackDao().insertAll(options.map { it.first }) }
         practice.attach(player)
-        player.addListener(ReadyNextSong(player) { true })
-        practice.stopAfterSong = true
+        val trims = ArrayList<Int>()
+        val stage = StageDirector(player, { if (trims.lastOrNull() != it) trims += it }, { practice.stopAfterSong = it }, mustStop)
+        player.addListener(stage)
+        player.setMediaItems(options.map { (track, option) -> track.toMediaItem(option) }, 0, options.first().second.startMs)
+        player.prepare()
+        stage.isOnStage = true
+        stage.playsOn = playsOn
+        until { player.playbackState == Player.STATE_READY }
+        return trims
+    }
+
+    @Test
+    fun onStageTheNextSongWaitsWhereItStarts() {
+        val trims = startStage(songs[0] to StageOptions(trimDb = -4), songs[2] to StageOptions(startMs = 3_000, trimDb = 2))
         player.play()
         until { player.currentMediaItemIndex == 1 }
         assertFalse(player.playWhenReady)
-        assertEquals(0L, player.currentPosition)
+        assertEquals(3_000L, player.currentPosition)
+        assertEquals(listOf(-4, 2), trims.drop(1)) // None before stage mode opens.
 
         // There's nothing after the last one.
         player.play()
         until { !player.playWhenReady }
         assertEquals(1, player.currentMediaItemIndex)
+    }
+
+    @Test
+    fun onStageASongCanGoStraightOn() {
+        startStage(songs[0] to StageOptions(playsOn = true), songs[2] to StageOptions(startMs = 3_000), songs[1] to StageOptions())
+        player.play()
+        until { player.currentMediaItemIndex == 1 }
+        assertTrue(player.playWhenReady)
+        assertTrue(player.currentPosition >= 3_000)
+        until { player.currentMediaItemIndex == 2 }
+        assertFalse(player.playWhenReady)
+
+        // Skipping back by hand starts it in the same place.
+        player.seekToPreviousMediaItem()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(3_000L, player.currentPosition)
+    }
+
+    @Test
+    fun theSleepTimerWinsOverGoingStraightOn() {
+        startStage(songs[0] to StageOptions(), songs[2] to StageOptions(startMs = 1_000), playsOn = true, mustStop = { true })
+        player.play()
+        until { player.currentMediaItemIndex == 1 }
+        assertFalse(player.playWhenReady)
+    }
+
+    @Test
+    fun playsSeveralPartsInARow() {
+        load(songs[0], songs[1])
+        startPractice()
+        practice.change { it.withParts(listOf(6000L..7000L, 1000L..2000L, 2000L..3000L)) }
+        assertEquals(1000L to 7000L, practice.state.value!!.practice.let { it.loopStartMs to it.loopEndMs })
+        practice.goToLoopStart()
+        val jumps = ArrayList<Long>()
+        player.addListener(object : Player.Listener {
+            override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+                jumps += new.positionMs
+            }
+        })
+        practice.play()
+        until { practice.state.value?.repeatsDone == 2 }
+        // The two that touch run together, so there's only the jump to the third part and the one back.
+        assertEquals(listOf(6000L, 1000L, 6000L, 1000L), jumps)
+
+        // Moving an end by hand makes it one part again.
+        practice.change { it.copy(loopEndMs = 5000) }
+        assertNull(practice.state.value!!.practice.parts)
+    }
+
+    @Test
+    fun leavesAGapAndLetsYouTryAgain() {
+        load(songs[0], songs[1])
+        startPractice()
+        practice.change { it.copy(loopStartMs = 1000, loopEndMs = 2000, gapMs = 3000, cents = 50) }
+        assertEquals(1.0293f, player.playbackParameters.pitch, 0.0001f)
+        practice.play()
+        until { practice.state.value!!.repeatsDone == 1 }
+        assertFalse(player.playWhenReady)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2900))
+        assertFalse(player.playWhenReady)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertTrue(player.playWhenReady)
+
+        player.seekTo(1500)
+        practice.again()
+        assertEquals(1000L, player.currentPosition)
+        assertEquals(1, practice.state.value!!.repeatsDone)
+        assertTrue(player.playWhenReady)
+    }
+
+    @Test
+    fun keepsAQueueTheUserPutTogether() {
+        player.addListener(keeper)
+        val built = read { queues.start("Road trip", asNew = false) }
+        load(songs[0], songs[1])
+        waitFor(2) { db.queueDao().tracks(built).size }
+        read { queues.markEdited() }
+        val album = read { queues.start("Low Pressure", asNew = false) }
+        assertTrue(album != built)
+        assertEquals("Road trip", read { db.queueDao().get(built) }?.name)
+        // The album isn't the user's own work, so the next one can take its place.
+        assertEquals(album, read { queues.start("Night Bus", asNew = false) })
+    }
+
+    @Test
+    fun shuffleLeavesLongSongsUntilLast() {
+        val last = LongSongsLast(player).apply { longFromMs = 60_000 }
+        player.addListener(last)
+        load(songs[1], songs[0], songs[2], index = 1)
+        player.shuffleModeEnabled = true
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, player.nextMediaItemIndex)
+        player.seekToNextMediaItem()
+        assertEquals(0, player.nextMediaItemIndex)
     }
 
     @Test

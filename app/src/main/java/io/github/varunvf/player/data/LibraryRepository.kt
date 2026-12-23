@@ -5,6 +5,7 @@ import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.core.net.toUri
 import androidx.room.withTransaction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -147,56 +148,85 @@ class LibraryRepository(
 
     /** Adds files the user picked with the system file picker, keeping access after reboots. */
     suspend fun addPickedFiles(uris: List<Uri>): Int = withContext(Dispatchers.IO) {
-        val resolver = context.contentResolver
         val picked = uris.mapNotNull { uri ->
-            try {
-                resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            } catch (_: SecurityException) {
-                // The provider doesn't offer lasting access; the file still plays until reboot.
-            }
+            keepAccess(uri)
             var displayName: String? = null
             var size = 0L
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
                 ?.use { c ->
                     if (c.moveToFirst()) {
                         displayName = c.getString(0)
                         size = if (c.isNull(1)) 0L else c.getLong(1)
                     }
                 }
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(context, uri)
-                Track(
-                    uri = uri.toString(),
-                    source = SOURCE_PICKED,
-                    mediaStoreId = null,
-                    title = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
-                        ?.takeIf { it.isNotBlank() }
-                        ?: displayName?.substringBeforeLast('.')
-                        ?: "Unknown",
-                    artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST),
-                    album = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM),
-                    durationMs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                        ?.toLongOrNull() ?: 0L,
-                    folder = "Picked files",
-                    mimeType = resolver.getType(uri),
-                    sizeBytes = size,
-                    dateAddedSec = System.currentTimeMillis() / 1000,
-                    path = displayName,
-                    trackNumber = retriever.trackNumber(),
-                    albumArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)
-                        ?.takeIf { it.isNotBlank() },
-                    year = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR)
-                        ?.trim()?.take(4)?.toIntOrNull()?.takeIf { it > 0 },
-                )
-            } catch (e: Exception) {
-                null // Not a playable audio file.
-            } finally {
-                retriever.release()
-            }
+            readPicked(uri, displayName, size, "Picked files")
         }
         tracks.insertAll(picked)
         picked.size
+    }
+
+    /**
+     * Adds the songs in a folder the user picked, which can be one that Android's media index
+     * leaves out. Songs that are in the library already are left alone. Returns how many were added.
+     */
+    suspend fun addPickedFolder(tree: Uri): Int = withContext(Dispatchers.IO) {
+        keepAccess(tree)
+        val library = tracks.getAll()
+        val addresses = library.mapTo(HashSet()) { it.uri }
+        val names = library.mapTo(HashSet()) { it.path?.substringAfterLast('/') to it.sizeBytes }
+        val songs = DocumentTree.files(context, tree)
+            .filter { it.mimeType.startsWith("audio/") || it.mimeType == "application/ogg" }
+            .filter { it.uri.toString() !in addresses && (it.name to it.sizeBytes) !in names }
+            .mapNotNull { readPicked(it.uri, it.name, it.sizeBytes, it.folder) }
+        tracks.insertAll(songs)
+        songs.size
+    }
+
+    private fun keepAccess(uri: Uri) {
+        try {
+            context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (_: SecurityException) {
+            // The provider doesn't offer lasting access; the file still plays until reboot.
+        }
+    }
+
+    /** Null if it isn't a playable audio file. */
+    private fun readPicked(uri: Uri, displayName: String?, size: Long, folder: String): Track? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(context, uri)
+            fun text(key: Int) = retriever.extractMetadata(key)?.takeIf { it.isNotBlank() }
+            Track(
+                uri = uri.toString(),
+                source = SOURCE_PICKED,
+                mediaStoreId = null,
+                title = text(MediaMetadataRetriever.METADATA_KEY_TITLE) ?: displayName?.substringBeforeLast('.') ?: "Unknown",
+                artist = text(MediaMetadataRetriever.METADATA_KEY_ARTIST),
+                album = text(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                durationMs = text(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L,
+                folder = folder,
+                mimeType = context.contentResolver.getType(uri),
+                sizeBytes = size,
+                dateAddedSec = System.currentTimeMillis() / 1000,
+                path = displayName,
+                trackNumber = retriever.trackNumber(),
+                albumArtist = text(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST),
+                year = text(MediaMetadataRetriever.METADATA_KEY_YEAR)?.trim()?.take(4)?.toIntOrNull()?.takeIf { it > 0 },
+                genre = text(MediaMetadataRetriever.METADATA_KEY_GENRE),
+            )
+        } catch (_: Exception) {
+            null
+        } finally {
+            retriever.release()
+        }
+    }
+
+    /** Reads the genres of songs added by hand before Earshot kept genres. A scan does the rest. */
+    suspend fun fillPickedGenres() = withContext(Dispatchers.IO) {
+        for (track in tracks.getAll()) {
+            if (track.source != SOURCE_PICKED || track.genre != null || track.isMissing) continue
+            readPicked(track.uri.toUri(), track.path, track.sizeBytes, track.folder)?.genre?.let { tracks.setGenre(track.id, it) }
+        }
     }
 
     suspend fun setFavourite(id: Long, favourite: Boolean) = tracks.setFavourite(id, favourite)
