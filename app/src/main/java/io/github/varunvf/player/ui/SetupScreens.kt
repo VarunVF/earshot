@@ -98,7 +98,7 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (onSkip == null) "Choose folders" else "Set up your library") },
+                title = { Text(if (onSkip == null) "Music folders" else "Set up your library") },
                 navigationIcon = { BackButton(onCancel) },
             )
         },

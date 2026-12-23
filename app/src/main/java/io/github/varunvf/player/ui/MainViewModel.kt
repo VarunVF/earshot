@@ -140,6 +140,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** New files to mention at the top of the library. */
     var newFileCount by mutableIntStateOf(0)
         private set
+
+    /** How many new files the last check found, even if the user hid the offer in the library. */
+    var newFilesFound by mutableIntStateOf(0)
+        private set
     private var checkedOnOpen = false
 
     /** Songs waiting for the user to pick a playlist for them. */
@@ -205,6 +209,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             runCatching { library.checkForChanges(settings.skipShortClips.first()) }
                 .onSuccess {
                     review = it
+                    newFilesFound = it.newFiles.size
                     settings.setTrackDetailsFilled()
                 }
                 .onFailure { message = "Couldn't look for new music" }
@@ -227,6 +232,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val found = runCatching { library.checkForChanges(settings.skipShortClips.first()) }.getOrNull() ?: return@launch
             settings.setTrackDetailsFilled()
             if (offerNew) {
+                newFilesFound = found.newFiles.size
                 val dismissedUntil = settings.newFilesDismissedUntil()
                 newFileCount = if (found.newFiles.any { it.dateAddedSec > dismissedUntil }) found.newFiles.size else 0
             }
@@ -263,6 +269,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private fun clearReview() {
         review = null
         newFileCount = 0
+        newFilesFound = 0
     }
 
     fun addFiles(uris: List<Uri>) {
