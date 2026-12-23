@@ -1,0 +1,10 @@
+Makes the notes panel easier to use.
+
+- In the player, "Add note at 0:26" is now a button at the top of the notes, always in reach
+- The note the song has reached is highlighted
+- Notes over four lines are shortened, with "Read more" to open them
+- Every note shows its time, or "Whole song", and its date in the same place
+- The count under the seek bar includes notes about the whole song
+- Notes fade out above the song's title instead of running into it
+
+Updating keeps your library.

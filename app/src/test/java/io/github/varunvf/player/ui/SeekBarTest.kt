@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -24,9 +25,9 @@ class SeekBarTest {
 
     private val seeks = mutableListOf<Long>()
 
-    private fun show() = compose.setContent {
+    private fun show(vararg more: Note) = compose.setContent {
         EarshotTheme {
-            SeekBar(100_000, 10_000, listOf(Note(1, 1, 50_500, "Bridge", 0)), onSeek = { seeks += it })
+            SeekBar(100_000, 10_000, listOf(Note(1, 1, 50_500, "Bridge", 0), *more), onSeek = { seeks += it })
         }
     }
 
@@ -37,6 +38,12 @@ class SeekBarTest {
         show()
         bar.performTouchInput { click(center) }
         assertEquals(listOf(50_500L), seeks)
+    }
+
+    @Test
+    fun countsNotesAboutTheWholeSongToo() {
+        show(Note(2, 1, null, "Capo on the second fret", 0))
+        compose.onNodeWithText("2 notes on this track").assertExists()
     }
 
     @Test
