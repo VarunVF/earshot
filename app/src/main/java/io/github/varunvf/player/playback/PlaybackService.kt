@@ -21,6 +21,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import io.github.varunvf.player.EarshotApp
@@ -242,14 +243,17 @@ class PlaybackService : MediaLibraryService() {
     ) : MediaLibrarySession.Callback {
         private val browser = LibraryBrowser(app.database)
 
-        override fun onConnect(session: MediaSession, controller: MediaSession.ControllerInfo): MediaSession.ConnectionResult {
-            val usual = super.onConnect(session, controller)
-            if (!session.mayBrowse(controller) && !session.isMediaNotificationController(controller)) return usual
-            val commands = usual.availableSessionCommands.buildUpon().add(TOGGLE_FAVOURITE).build()
-            return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
-                .setAvailableSessionCommands(commands)
-                .setAvailablePlayerCommands(usual.availablePlayerCommands)
-                .build()
+        // The older onConnect can't build on its default result: that one is only a marker, and allows nothing.
+        override fun onConnectAsync(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.ConnectionResult> {
+            val result = MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
+            if (session.mayBrowse(controller) || session.isMediaNotificationController(controller)) {
+                val usual = result.build().availableSessionCommands
+                result.setAvailableSessionCommands(usual.buildUpon().add(TOGGLE_FAVOURITE).build())
+            }
+            return Futures.immediateFuture(result.build())
         }
 
         override fun onCustomCommand(
