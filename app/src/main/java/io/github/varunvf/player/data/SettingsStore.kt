@@ -52,6 +52,7 @@ class SettingsStore(private val context: Context) {
     private val tunerStringsKey = booleanPreferencesKey("tuner_for_strings")
     private val tunerTuningKey = stringPreferencesKey("tuner_tuning")
     private val tunerTranspositionKey = stringPreferencesKey("tuner_transposition")
+    private val turnEarlyKey = intPreferencesKey("turn_pages_early_ms")
     private val autoBackupKey = stringPreferencesKey("automatic_backups")
     private fun headsetKey(button: HeadsetButton) = stringPreferencesKey("headset_${button.name.lowercase()}")
     private fun pedalKey(pedal: Pedal) = stringPreferencesKey("pedal_${pedal.name.lowercase()}")
@@ -105,6 +106,9 @@ class SettingsStore(private val context: Context) {
 
     /** The pitch of the A in the reference tone. */
     val tuningHz: Flow<Int> = context.dataStore.data.map { it[tuningKey] ?: 440 }
+
+    /** How long before the music gets there the pages of a PDF turn. */
+    val turnEarlyMs: Flow<Int> = context.dataStore.data.map { it[turnEarlyKey] ?: TURN_EARLY_MS[1] }
 
     /** How the tuner was left. */
     val tuner: Flow<TunerSettings> = context.dataStore.data.map { prefs ->
@@ -197,6 +201,10 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[tuningKey] = hz.coerceIn(TUNINGS) }
     }
 
+    suspend fun setTurnEarlyMs(ms: Int) {
+        context.dataStore.edit { it[turnEarlyKey] = ms }
+    }
+
     suspend fun dismissNewFilesUntil(seconds: Long) {
         context.dataStore.edit { it[dismissedUntilKey] = seconds }
     }
@@ -235,9 +243,12 @@ class SettingsStore(private val context: Context) {
     private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey, stageExplainedKey, wallpaperColoursKey, tunerStringsKey)
     private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey + equaliserLevelsKey + tunerTuningKey + tunerTranspositionKey +
         Pedal.entries.map(::pedalKey) + HeadsetButton.entries.map(::headsetKey)
-    private val numbers = listOf(resumeMinutesKey, tuningKey)
+    private val numbers = listOf(resumeMinutesKey, tuningKey, turnEarlyKey)
 
     companion object {
         val TUNINGS = 400..480
+
+        /** The choices for how early to turn a page. */
+        val TURN_EARLY_MS = listOf(0, 1000, 2000, 3000)
     }
 }

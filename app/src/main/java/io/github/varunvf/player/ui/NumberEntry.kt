@@ -101,7 +101,7 @@ fun TypedValue(label: String, shown: String, modifier: Modifier = Modifier, quie
 }
 
 @Composable
-private fun NumberDialog(label: String, value: Int, range: IntRange, unit: String, onSet: (Int) -> Unit, onDismiss: () -> Unit) {
+fun NumberDialog(label: String, value: Int, range: IntRange, unit: String, onSet: (Int) -> Unit, onDismiss: () -> Unit) {
     val start = "$value"
     var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(start, TextRange(0, start.length))) }
     val number = readWhole(text.text)

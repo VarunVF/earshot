@@ -126,7 +126,7 @@ data class SavedLyrics(
     val text: String,
 )
 
-/** A tab or score to follow while practising a song. */
+/** A tab, score or PDF to follow while practising a song. */
 @Entity(
     tableName = "scores",
     foreignKeys = [ForeignKey(Track::class, ["id"], ["trackId"], onDelete = ForeignKey.CASCADE)],
@@ -135,7 +135,10 @@ data class SavedScore(
     @PrimaryKey val trackId: Long,
     /** Earshot's copy of the file, as [io.github.varunvf.player.score.ScoreShelf] names it. */
     val file: String,
-    /** Where bars start in the song, as [io.github.varunvf.player.score.BarMark.write] puts it. */
+    /**
+     * Where bars start in the song, as [io.github.varunvf.player.score.BarMark.write] puts it. For a PDF, when its
+     * pages turn, as [io.github.varunvf.player.score.PageTurns] writes them.
+     */
     val marks: String = "",
     /** What was shown last: which instrument, and how it's written. Null until the user picks. */
     val part: Int? = null,

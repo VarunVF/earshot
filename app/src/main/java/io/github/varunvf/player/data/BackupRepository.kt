@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Base64
 import androidx.room.withTransaction
 import io.github.varunvf.player.score.ScoreShelf
+import io.github.varunvf.player.score.ScoreShelf.Companion.isPdf
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
@@ -35,8 +36,11 @@ class NotABackupException(message: String) : IOException(message)
  * itself isn't included: songs are recorded by their details and matched up with files later.
  *
  * The file is a line of JSON, then a line for each cover the user has chosen, with the songs it's
- * on and the image. Covers are handled one at a time, as together they might not fit in memory.
- * Versions of Earshot from before covers could be chosen stop after the first line.
+ * on and the image, then a line for each PDF, starting with "pdf". These are handled one at a time,
+ * as together they might not fit in memory. Versions of Earshot from before covers could be chosen
+ * stop after the first line, and ones from before PDFs skip their lines.
+ *
+ * Automatic backups keep several of these, so big PDFs are left out. Their page turns still go in.
  */
 class BackupRepository(
     private val context: Context,
@@ -45,8 +49,21 @@ class BackupRepository(
     private val covers: CustomCovers,
     private val scores: ScoreShelf,
 ) {
-    /** Everything that goes in a backup, except the images of the covers. */
-    class Contents(val json: ByteArray, val covers: Map<String, List<Long>>, val fingerprint: String)
+    /** Everything that goes in a backup, except the images of the covers and the PDFs themselves. */
+    class Contents(val json: ByteArray, val covers: Map<String, List<Long>>, val pdfs: List<String>, val fingerprint: String)
+
+    /** The PDFs that backups have room for, and the ones that they don't. */
+    private suspend fun sortPdfs(): Pair<List<String>, List<String>> {
+        val sizes = database.scoreDao().filesInUse().filter(ScoreShelf::isPdfName).mapNotNull { name -> scores.pdfBytes(name)?.let { name to it } }
+        var total = 0L
+        // The smallest first, so that as many as possible fit.
+        return sizes.sortedWith(compareBy({ it.second }, { it.first })).partition { (_, size) ->
+            (size <= MAX_PDF_BYTES && total + size <= MAX_PDFS_BYTES).also { if (it) total += size }
+        }.let { (fit, left) -> fit.map { it.first } to left.map { it.first } }
+    }
+
+    /** How many PDFs are too big for backups. */
+    suspend fun pdfsLeftOut(): Int = withContext(Dispatchers.IO) { sortPdfs().second.size }
 
     suspend fun backUp(uri: Uri) = write(contents(), uri)
 
@@ -60,7 +77,7 @@ class BackupRepository(
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(json.toString().toByteArray())
         val fingerprint = digest.digest(covers.toString().toByteArray()).joinToString("") { "%02x".format(it) }
-        Contents(json.put("createdAt", System.currentTimeMillis()).toString().toByteArray(), covers, fingerprint)
+        Contents(json.put("createdAt", System.currentTimeMillis()).toString().toByteArray(), covers, sortPdfs().first, fingerprint)
     }
 
     suspend fun write(contents: Contents, uri: Uri) = withContext(Dispatchers.IO) {
@@ -72,6 +89,11 @@ class BackupRepository(
                 val image = covers.bytes(cover) ?: continue
                 out.write("\n${songs.joinToString(",")} ".toByteArray())
                 out.write(Base64.encode(image, Base64.NO_WRAP))
+            }
+            for (name in contents.pdfs) {
+                val pdf = scores.pdf(name) ?: continue
+                out.write("\n$PDF_LINE".toByteArray())
+                out.write(Base64.encode(pdf, Base64.NO_WRAP))
             }
         }
     }
@@ -94,7 +116,7 @@ class BackupRepository(
             val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't open the file")
             GZIPInputStream(input).buffered().use { file ->
                 val json = readFirstLine(file)
-                covers.change { scores.change { import(json, readCovers(file)) } }
+                covers.change { scores.change { import(json, readFiles(file)) } }
             }
         } catch (_: java.util.zip.ZipException) {
             throw NotABackupException("That file isn't an Earshot backup")
@@ -105,7 +127,7 @@ class BackupRepository(
         }
     }
 
-    /** Everything but the covers. */
+    /** Everything but the covers and PDFs. */
     private fun readFirstLine(file: InputStream): JSONObject {
         val json = try {
             JSONObject(String(file.readLine(MAX_BACKUP_BYTES) ?: ByteArray(0)))
@@ -119,11 +141,20 @@ class BackupRepository(
         return json
     }
 
-    /** Saves the covers from the rest of the file. Returns the name of each song's, by the song's id in the backup. */
-    private fun readCovers(file: InputStream): Map<Long, String> {
+    /**
+     * Saves the covers and PDFs from the rest of the file. Returns the name of each song's cover, by the song's id in
+     * the backup. PDFs are found by what's in them.
+     */
+    private fun readFiles(file: InputStream): Map<Long, String> {
         val names = HashMap<Long, String>()
+        val pdfLine = PDF_LINE.toByteArray()
         while (true) {
-            val line = String(file.readLine(MAX_COVER_BYTES) ?: return names, Charsets.ISO_8859_1)
+            val bytes = file.readLine(MAX_LINE_BYTES) ?: return names
+            if (bytes.size > pdfLine.size && pdfLine.indices.all { bytes[it] == pdfLine[it] }) {
+                runCatching { Base64.decode(bytes, pdfLine.size, bytes.size - pdfLine.size, Base64.NO_WRAP) }.getOrNull()?.let(scores::addPdf)
+                continue
+            }
+            val line = String(bytes, Charsets.ISO_8859_1)
             val image = runCatching { Base64.decode(line.substringAfter(' ', ""), Base64.NO_WRAP) }.getOrNull() ?: continue
             val name = covers.add(image) ?: continue
             for (id in line.substringBefore(' ').split(',')) id.toLongOrNull()?.let { names[it] = name }
@@ -184,10 +215,12 @@ class BackupRepository(
             json.put("practice", database.practiceDao().getAll().toJson(::practiceToJson))
             json.put(
                 "scores",
-                database.scoreDao().getAll().mapNotNull { score -> scores.packed(score.file)?.let { score to it } }.toJson { (score, file) ->
-                    JSONObject().put("song", score.trackId).put("file", Base64.encodeToString(file, Base64.NO_WRAP))
-                        .put("marks", score.marks).putOpt("part", score.part).putOpt("notation", score.notation)
-                },
+                database.scoreDao().getAll().mapNotNull { score ->
+                    val saved = JSONObject().put("song", score.trackId).put("marks", score.marks).putOpt("part", score.part).putOpt("notation", score.notation)
+                    // A PDF comes later in the file, if it isn't too big.
+                    if (score.isPdf) saved.put("pdf", score.file)
+                    else scores.packed(score.file)?.let { saved.put("file", Base64.encodeToString(it, Base64.NO_WRAP)) }
+                }.toJson { it },
             )
             json.put(
                 "tunings",
@@ -381,6 +414,12 @@ class BackupRepository(
         for (saved in json.objects("scores")) {
             val trackId = songs[saved.getLong("song")] ?: continue
             if (trackId in present) continue
+            val pdf = saved.optString("pdf")
+            if (ScoreShelf.isPdfName(pdf)) {
+                dao.save(SavedScore(trackId, pdf, saved.optString("marks")))
+                present += trackId
+                continue
+            }
             val packed = runCatching { Base64.decode(saved.getString("file"), Base64.NO_WRAP) }.getOrNull() ?: continue
             val file = scores.unpack(packed) ?: continue
             dao.save(SavedScore(trackId, file, saved.optString("marks"), saved.longOrNull("part")?.toInt(), saved.textOrNull("notation")))
@@ -547,6 +586,11 @@ class BackupRepository(
         /** Goes up only if older versions of Earshot couldn't read the file. Extra parts are fine. */
         private const val FORMAT = 1
         private const val MAX_BACKUP_BYTES = 256 * 1024 * 1024
-        private const val MAX_COVER_BYTES = 16 * 1024 * 1024
+        private const val MAX_LINE_BYTES = 16 * 1024 * 1024
+        private const val PDF_LINE = "pdf "
+
+        /** The biggest PDF that goes in a backup, and the most that all of them can come to. */
+        const val MAX_PDF_BYTES = 10L * 1024 * 1024
+        const val MAX_PDFS_BYTES = 50L * 1024 * 1024
     }
 }
