@@ -14,7 +14,41 @@ data class Lyrics(val lines: List<LyricLine>) {
     /** The line being sung at [positionMs], or -1 before the first one. */
     fun lineAt(positionMs: Long): Int = lines.indexOfLast { it.timeMs != null && it.timeMs <= positionMs }
 
+    /**
+     * Parts of the song that nobody sings in, if they're long enough to be worth showing, such as a solo. Each goes
+     * from the empty line that it starts at to the last one before the singing goes on, or the song ends.
+     */
+    fun gaps(songMs: Long): List<IntRange> {
+        val gaps = ArrayList<IntRange>()
+        var start: Int? = null
+        var last = 0
+        fun endAt(ms: Long) {
+            start?.let { if (ms - lines[it].timeMs!! >= LEAST_GAP_MS) gaps += it..last }
+            start = null
+        }
+        lines.forEachIndexed { i, line ->
+            when {
+                line.timeMs == null -> if (line.isSung) start = null // Someone sings, but there's no saying when.
+                line.text.isNotBlank() -> endAt(line.timeMs)
+                else -> {
+                    if (start == null) start = i
+                    last = i
+                }
+            }
+        }
+        endAt(songMs)
+        return gaps
+    }
+
+    /** With an empty line for the intro, if it's long enough to be a gap and doesn't have one. */
+    fun withIntro(): Lyrics {
+        val first = lines.indexOfFirst { it.timeMs != null }
+        val hasIntro = first >= 0 && lines[first].timeMs!! >= LEAST_GAP_MS && lines.take(first).none { it.isSung }
+        return if (hasIntro) Lyrics(listOf(LyricLine(0, "")) + lines) else this
+    }
+
     companion object {
+        private const val LEAST_GAP_MS = 5_000L
         private val timeTag = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
         private val infoTag = Regex("""^\[([a-zA-Z#]+):(.*)]$""")
         private val infoNames = setOf("ar", "ti", "al", "au", "by", "re", "ve", "offset", "length", "la", "lr", "tool", "encoding", "id", "#")

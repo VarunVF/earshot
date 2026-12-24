@@ -6,11 +6,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasStateDescription
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -252,6 +254,19 @@ class LyricsScreensTest {
         until { exists("Time 1 line") }
         compose.onNodeWithText("Time 1 line").performClick()
         assertTrue(timing)
+    }
+
+    @Test
+    fun `shows long gaps, and goes to one that's tapped`() {
+        val gaps = lyrics(10_000L to "One", 20_000L to "", 40_000L to "Two", 50_000L to "", 52_000L to "Three")
+        var now = -1L
+        compose.setContent { EarshotTheme { LyricLines(gaps, song.durationMs, playing = true, { 25_000 }) { now = it } } }
+        val notes = compose.onAllNodes(hasContentDescription("Instrumental"))
+        notes.assertCountEquals(2)
+        notes[1].performClick()
+        assertEquals(20_000, now)
+        notes[0].performClick()
+        assertEquals(0, now)
     }
 
     @Test

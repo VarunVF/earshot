@@ -78,4 +78,29 @@ class LyricsTest {
         File(context.cacheDir, "tone.lrc").writeText("[00:01.00]From the file")
         assertEquals(listOf(1000L to "From the file"), lyricsIn("tone.mp3")?.asPairs())
     }
+
+    private fun lines(vararg lines: Pair<Long?, String>) = Lyrics(lines.map { (time, text) -> LyricLine(time, text) })
+
+    @Test
+    fun `finds the long gaps in the singing`() {
+        val song = lines(1_000L to "One", 5_000L to "", 9_000L to "Two", 12_000L to "", 13_000L to "", 30_000L to "Three", 40_000L to "")
+        assertEquals(listOf(3..4), song.gaps(44_000))
+        assertEquals(listOf(3..4, 6..6), song.gaps(60_000))
+    }
+
+    @Test
+    fun `an empty line without a time isn't a gap, nor is one before words that might be sung then`() {
+        assertEquals(emptyList<IntRange>(), lines(1_000L to "One", null to "", 30_000L to "Two").gaps(31_000))
+        assertEquals(emptyList<IntRange>(), lines(1_000L to "One", 5_000L to "", null to "Two", 30_000L to "Three").gaps(31_000))
+        assertEquals(listOf(1..1), lines(1_000L to "One", 5_000L to "", null to "[Chorus]", 30_000L to "Two").gaps(31_000))
+        assertEquals(emptyList<IntRange>(), lines(null to "One", null to "", null to "Two").gaps(60_000))
+    }
+
+    @Test
+    fun `a long intro is a gap too`() {
+        assertEquals(listOf(0..0), lines(null to "[Verse]", 8_000L to "One").withIntro().gaps(9_000))
+        for (none in listOf(lines(4_000L to "One"), lines(0L to "", 8_000L to "One"), lines(null to "One", 8_000L to "Two"), lines(null to "One"))) {
+            assertEquals(none, none.withIntro())
+        }
+    }
 }

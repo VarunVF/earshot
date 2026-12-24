@@ -2,10 +2,13 @@
 
 package io.github.varunvf.player.ui
 
+import android.animation.ValueAnimator
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -47,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -60,14 +64,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -95,6 +108,7 @@ import io.github.varunvf.player.data.withTime
 import io.github.varunvf.player.data.withWords
 import io.github.varunvf.player.data.without
 import io.github.varunvf.player.data.withoutTimes
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -143,7 +157,8 @@ fun LyricsPane(vm: MainViewModel, track: Track, found: SongLyrics?, position: ()
         }
         return
     }
-    LyricLines(lyrics, position, onSeek = vm.player::seekTo)
+    val state by vm.player.state.collectAsStateWithLifecycle()
+    LyricLines(lyrics, track.durationMs, state.isPlaying, position, onSeek = vm.player::seekTo)
 }
 
 @Composable
@@ -156,7 +171,9 @@ private fun pickLyrics(vm: MainViewModel, track: Track): () -> Unit {
 }
 
 @Composable
-private fun LyricLines(lyrics: Lyrics, position: () -> Long, onSeek: (Long) -> Unit) {
+internal fun LyricLines(written: Lyrics, songMs: Long, playing: Boolean, position: () -> Long, onSeek: (Long) -> Unit) {
+    val lyrics = remember(written) { written.withIntro() }
+    val gaps = remember(lyrics, songMs) { lyrics.gaps(songMs).associateBy { it.first } }
     val current by remember(lyrics) { derivedStateOf { if (lyrics.synced) lyrics.lineAt(position()) else -1 } }
     val list = rememberLazyListState()
     LaunchedEffect(lyrics, current) {
@@ -172,6 +189,14 @@ private fun LyricLines(lyrics: Lyrics, position: () -> Long, onSeek: (Long) -> U
     ) {
         itemsIndexed(lyrics.lines) { index, line ->
             val time = line.timeMs
+            val gap = gaps[index]
+            if (gap != null && time != null) {
+                val now = current in gap
+                Box(Modifier.fillMaxWidth().clickable { onSeek(time) }.padding(vertical = 8.dp)) {
+                    MusicNotes(moving = now && playing, lit = now)
+                }
+                return@itemsIndexed
+            }
             Text(
                 line.text.ifEmpty { " " },
                 // Not in the lettering of headings, which the song's title just below has.
@@ -188,6 +213,43 @@ private fun LyricLines(lyrics: Lyrics, position: () -> Long, onSeek: (Long) -> U
             )
         }
     }
+}
+
+/** Stands for music without singing. The notes bob up and down one after another, though not to the beat. */
+@Composable
+private fun MusicNotes(moving: Boolean, lit: Boolean) {
+    val animated = remember { ValueAnimator.areAnimatorsEnabled() }
+    var seconds by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(moving && animated) {
+        if (!moving || !animated) return@LaunchedEffect
+        // Goes on from where they stopped when the song was paused.
+        val before = seconds
+        val start = withInfiniteAnimationFrameNanos { it }
+        while (true) withInfiniteAnimationFrameNanos { seconds = before + (it - start) / 1e9f }
+    }
+    val colour = MaterialTheme.colorScheme.run { if (lit) primary else onSurfaceVariant }
+    // As tall as a line of words, whatever size the user's text is.
+    val height = with(LocalDensity.current) { 27.sp.toDp() }
+    Canvas(Modifier.size(height * (NOTES * NOTE_APART), height).semantics { contentDescription = "Instrumental" }) {
+        for (i in 0 until NOTES) {
+            val lift = if (lit) sin(seconds * 3.2f - i * 0.9f) * 0.1f else 0f
+            translate(left = i * NOTE_APART * size.height, top = -lift * size.height) { musicNote(size.height, colour) }
+        }
+    }
+}
+
+/** Draws a quaver in the first part of a line that's [tall]. */
+private fun DrawScope.musicNote(tall: Float, colour: Color) {
+    fun at(x: Float, y: Float) = Offset(x * tall, y * tall)
+    val head = at(0.21f, 0.76f)
+    rotate(-20f, head) { drawOval(colour, head - at(0.19f, 0.135f), Size(0.38f * tall, 0.27f * tall)) }
+    val top = at(0.37f, 0.26f)
+    drawLine(colour, at(0.37f, 0.76f), top, 0.075f * tall, StrokeCap.Round)
+    val flag = Path().apply {
+        moveTo(top.x, top.y)
+        quadraticTo(0.4f * tall, 0.4f * tall, 0.57f * tall, 0.46f * tall)
+    }
+    drawPath(flag, colour, style = Stroke(0.09f * tall, cap = StrokeCap.Round))
 }
 
 /**
@@ -696,6 +758,9 @@ private fun TapAlong(
     }
 }
 
+private const val NOTES = 3
+/** From one music note to the next, as a part of how tall they are. */
+private const val NOTE_APART = 0.85f
 /** Lines are easier to read if they don't stretch across a whole tablet. */
 private val MOST_WIDTH = 720.dp
 /** How wide a screen has to be for the longer names of buttons, for text of the usual size. */
