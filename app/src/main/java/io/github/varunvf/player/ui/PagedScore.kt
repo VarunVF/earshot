@@ -41,17 +41,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -67,17 +71,20 @@ import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.score.PageTurn
 import io.github.varunvf.player.score.PageTurns
-import io.github.varunvf.player.score.PdfPages
+import io.github.varunvf.player.score.ScorePages
 import io.github.varunvf.player.score.Spread
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 
-/** Which page of a PDF is open. It follows the song once its turns are set, and can be turned by hand as well. */
+/** Which page of a PDF, or which picture, is open. It follows the song once its turns are set, and can be turned by hand as well. */
 @Stable
-class PdfPlace(val pdf: PdfPages, looking: Int?) {
-    val count = pdf.sizes.size
+class PagePlace(val pages: ScorePages, looking: Int?) {
+    val count = pages.sizes.size
+
+    /** How many times as wide as it's high a page is. */
+    fun shape(page: Int): Float = pages.sizes[page].let { it.width.toFloat() / it.height }
 
     /** Where the song is, or null if no turns have been set. */
     var playing by mutableStateOf<PageTurns.Shown?>(null)
@@ -96,7 +103,7 @@ class PdfPlace(val pdf: PdfPages, looking: Int?) {
 }
 
 @Composable
-fun rememberPdfPlace(vm: MainViewModel, scores: ScoreViewModel, pdf: PdfPages, song: Track, settingTurns: Boolean): PdfPlace {
+fun rememberPagePlace(vm: MainViewModel, scores: ScoreViewModel, pages: ScorePages, song: Track, settingTurns: Boolean): PagePlace {
     var kept by rememberSaveable(song.id) { mutableIntStateOf(-1) }
     val practice by vm.practice.state.collectAsStateWithLifecycle()
     val early by vm.turnEarlyMs.collectAsStateWithLifecycle()
@@ -106,7 +113,7 @@ fun rememberPdfPlace(vm: MainViewModel, scores: ScoreViewModel, pdf: PdfPages, s
     // While the turns are being set, pages turn just when the user says.
     val ahead = if (settingTurns) 0L else early * speed / 100L
     fun now() = turns.shown(vm.exactPosition(), ahead, parts, song.durationMs)
-    val place = remember(pdf) { PdfPlace(pdf, kept.takeIf { it >= 0 }).apply { playing = now() } }
+    val place = remember(pages) { PagePlace(pages, kept.takeIf { it >= 0 }).apply { playing = now() } }
     LaunchedEffect(place) { snapshotFlow { place.looking }.collect { kept = it ?: -1 } }
     LaunchedEffect(place, turns, parts, ahead) {
         while (true) {
@@ -130,7 +137,7 @@ private fun Practice?.repeated(): List<LongRange> {
 
 /** Turns pages by hand. */
 @Composable
-fun PageButtons(place: PdfPlace, settingTurns: Boolean, modifier: Modifier = Modifier, onSetTurns: () -> Unit) {
+fun PageButtons(place: PagePlace, settingTurns: Boolean, modifier: Modifier = Modifier, onSetTurns: () -> Unit) {
     if (place.count < 2) return
     var typing by rememberSaveable { mutableStateOf(false) }
     Row(modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -146,49 +153,86 @@ fun PageButtons(place: PdfPlace, settingTurns: Boolean, modifier: Modifier = Mod
     if (typing) NumberDialog("Page", place.page + 1, 1..place.count, "", { place.turnTo(it - 1) }) { typing = false }
 }
 
-/** One page, or two side by side where there's room. Tap or swipe to turn, and pinch to look closer. */
+/** How far the user has zoomed in on a page, and where to. */
+@Stable
+private class Zoom(by: Float = 1f, x: Float = 0f, y: Float = 0f) {
+    var by by mutableFloatStateOf(by)
+    var x by mutableFloatStateOf(x)
+    var y by mutableFloatStateOf(y)
+    val isIn: Boolean get() = by > 1f
+
+    /** Zooms in a space of [size], where what's between the fingers stays there. */
+    fun change(centre: Offset, times: Float, move: Offset, size: Size) {
+        val before = by
+        by = (by * times).coerceIn(1f, MOST_ZOOM)
+        val fromX = centre.x - size.width / 2
+        val fromY = centre.y - size.height / 2
+        val mostX = size.width * (by - 1) / 2
+        val mostY = size.height * (by - 1) / 2
+        x = (fromX - (fromX - x) * by / before + move.x).coerceIn(-mostX, mostX)
+        y = (fromY - (fromY - y) * by / before + move.y).coerceIn(-mostY, mostY)
+    }
+
+    companion object {
+        val Saver = listSaver<Zoom, Float>({ listOf(it.by, it.x, it.y) }, { Zoom(it[0], it[1], it[2]) })
+    }
+}
+
+/** Where a page goes, and how wide it is. */
+private class Fit(val width: Float, val two: Boolean, val tall: Boolean)
+
+/**
+ * One page, or two side by side where there's room. Tap or swipe to turn, and pinch to look closer. Wide pictures are
+ * stacked instead.
+ */
 @Composable
-fun PdfView(scores: ScoreViewModel, place: PdfPlace) = BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp).clipToBounds()) {
+fun PageView(vm: MainViewModel, scores: ScoreViewModel, place: PagePlace, settingTurns: Boolean) = BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp).clipToBounds()) {
     val high = constraints.maxHeight.toFloat()
     val broad = constraints.maxWidth.toFloat()
     val density = LocalDensity.current
     val gap = with(density) { 8.dp.toPx() }
-    val shape = place.pdf.sizes[place.page].let { it.width.toFloat() / it.height }
-    val alone = minOf(broad, high * shape)
-    val paired = minOf((broad - gap) / 2, high * shape)
-    val two = place.count > 1 && paired >= with(density) { LEAST_PAIRED.toPx() } && paired >= alone * 0.75f
-    // On a phone on its side, a whole page would be too small to read. It fills the width there, and moves up as it's played.
-    val tall = !two && alone < broad * 0.6f
-    val width = if (two) paired else if (tall) broad else alone
+    fun fit(page: Int): Fit {
+        val shape = place.shape(page)
+        val alone = minOf(broad, high * shape)
+        val paired = minOf((broad - gap) / 2, high * shape)
+        val two = place.count > 1 && paired >= with(density) { LEAST_PAIRED.toPx() } && paired >= alone * 0.75f
+        // On a phone on its side, a whole page would be too small to read. It fills the width there, and moves up as it's played.
+        val tall = !two && alone < broad * 0.6f
+        return Fit(if (two) paired else if (tall) broad else alone, two, tall)
+    }
 
-    var zoom by rememberSaveable { mutableFloatStateOf(1f) }
-    var panX by rememberSaveable { mutableFloatStateOf(0f) }
-    var panY by rememberSaveable { mutableFloatStateOf(0f) }
-    fun pan(x: Float, y: Float) {
-        panX = x.coerceIn(-broad * (zoom - 1) / 2, broad * (zoom - 1) / 2)
-        panY = y.coerceIn(-high * (zoom - 1) / 2, high * (zoom - 1) / 2)
-    }
-    val pinch = rememberTransformableState { centre, by, move, _ ->
-        val before = zoom
-        zoom = (zoom * by).coerceIn(1f, MOST_ZOOM)
-        // What's between the fingers stays there.
-        val x = centre.x - broad / 2
-        val y = centre.y - high / 2
-        pan(x - (x - panX) * zoom / before + move.x, y - (y - panY) * zoom / before + move.y)
-    }
+    val zoom = rememberSaveable(saver = Zoom.Saver) { Zoom() }
+    val pinch = rememberTransformableState { centre, by, move, _ -> zoom.change(centre, by, move, Size(broad, high)) }
     // Drawn again once the fingers stop, as every size takes a moment.
     var sharpness by remember { mutableFloatStateOf(1f) }
     LaunchedEffect(Unit) {
-        snapshotFlow { zoom }.collectLatest {
+        snapshotFlow { zoom.by }.collectLatest {
             delay(SETTLE_MS)
             sharpness = SHARPNESSES.first { step -> step >= it }
         }
     }
+    val pinched = Modifier.fillMaxSize().transformable(pinch, canPan = { zoom.isIn })
+    val zoomed = Modifier.graphicsLayer { scaleX = zoom.by; scaleY = zoom.by; translationX = zoom.x; translationY = zoom.y }
 
+    // Goes by the screen, as the space for pages gets smaller while their turns are being set.
+    val screen = with(density) { LocalConfiguration.current.screenHeightDp.dp.toPx() }
+    val stacked = remember(place, broad, screen) {
+        place.pages.arePictures && place.count > 1 && List(place.count, place::shape).sorted()[place.count / 2] * screen >= broad * LEAST_STACKED
+    }
+    if (stacked) {
+        Box(pinched.then(zoomed)) {
+            PictureStack(scores, place, broad, high, sharpness, canScroll = !zoom.isIn) { if (settingTurns) place.turnTo(it) else place.goTo(it, vm, scores) }
+        }
+        return@BoxWithConstraints
+    }
+
+    val page = place.page
+    val fit = fit(page)
+    val two = fit.two
+    val tall = fit.tall
     val scroll = rememberScrollState()
     var held by remember { mutableStateOf(false) }
     LaunchedEffect(scroll) { scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) held = true } }
-    val page = place.page
     LaunchedEffect(page, tall, place.playing?.turn) {
         held = false
         if (tall) scroll.scrollTo(0)
@@ -202,38 +246,37 @@ fun PdfView(scores: ScoreViewModel, place: PdfPlace) = BoxWithConstraints(Modifi
     var spread by remember(place) { mutableStateOf(Spread(null, null)) }
     val shown = remember(spread, page, place.next, two) { if (two) spread.turn(page, place.next).filled(page) else Spread(page, null) }
     LaunchedEffect(shown) { spread = shown }
-    val px = (width * sharpness).roundToInt()
+    val px = (fit.width * sharpness).roundToInt()
     // The next page is drawn in advance, so that turning to it takes no time.
     val next = place.next
-    LaunchedEffect(place, next, px) { if (next != null) scores.drawPage(next, px) }
+    val nextPx = if (two || next == null) px else (fit(next).width * sharpness).roundToInt()
+    LaunchedEffect(place, next, nextPx) { if (next != null) scores.drawPage(next, nextPx) }
 
     val current by rememberUpdatedState(place)
-    val zoomed by rememberUpdatedState(zoom > 1f)
     Box(
-        Modifier
-            .fillMaxSize()
-            .transformable(pinch, canPan = { zoomed })
+        pinched
             .pointerInput(Unit) {
                 detectTapGestures { at -> if (at.x < size.width / 3f) current.turnTo(current.page - 1) else if (at.x > size.width * 2 / 3f) current.turnTo(current.page + 1) }
             }
-            .pointerInput(zoomed) {
-                if (zoomed) return@pointerInput
+            .pointerInput(zoom.isIn) {
+                if (zoom.isIn) return@pointerInput
                 var moved = 0f
                 detectHorizontalDragGestures(
                     onDragStart = { moved = 0f },
                     onDragEnd = { if (abs(moved) > 48.dp.toPx()) current.turnTo(current.page + if (moved < 0) 1 else -1) },
                 ) { _, by -> moved += by }
             }
-            .graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = panX; translationY = panY }
+            .then(zoomed)
             .then(if (tall) Modifier.verticalScroll(scroll) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (two) {
-                Side(scores, place, shown.left, width, px, marked = shown.onLeft)
-                Side(scores, place, shown.right, width, px, marked = !shown.onLeft)
+                val mark = MaterialTheme.colorScheme.primary
+                Side(scores, place, shown.left, fit.width, px, mark.takeIf { shown.onLeft }, shown.onLeft)
+                Side(scores, place, shown.right, fit.width, px, mark.takeIf { !shown.onLeft }, !shown.onLeft)
             } else {
-                Side(scores, place, page, width, px, marked = false)
+                Side(scores, place, page, fit.width, px)
             }
         }
     }
@@ -246,11 +289,11 @@ private fun Spread.filled(page: Int): Spread = when {
     else -> this
 }
 
+/** A page [width] pixels wide, drawn at [px], with a line around it if there's a [mark]. */
 @Composable
-private fun Side(scores: ScoreViewModel, place: PdfPlace, page: Int?, width: Float, px: Int, marked: Boolean) {
+fun Side(scores: ScoreViewModel, place: PagePlace, page: Int?, width: Float, px: Int, mark: Color? = null, playing: Boolean = false, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
-    val shape = place.pdf.sizes[page ?: place.page].let { it.height.toFloat() / it.width }
-    val size = with(density) { Modifier.size(width.toDp(), (width * shape).toDp()) }
+    val size = with(density) { modifier.size(width.toDp(), (width / place.shape(page ?: place.page)).toDp()) }
     if (page == null) {
         Spacer(size)
         return
@@ -260,10 +303,10 @@ private fun Side(scores: ScoreViewModel, place: PdfPlace, page: Int?, width: Flo
         Box(
             size
                 .background(Color.White)
-                .then(if (marked) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier)
-                .semantics { contentDescription = "Page ${page + 1} of the score" + if (marked) ", playing" else "" },
+                .then(if (mark != null) Modifier.border(2.dp, mark) else Modifier)
+                .semantics { contentDescription = "Page ${page + 1} of the score" + if (playing) ", playing" else "" },
         ) {
-            picture?.let { Image(it.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize().padding(if (marked) 2.dp else 0.dp), contentScale = ContentScale.FillBounds) }
+            picture?.let { Image(it.asImageBitmap(), contentDescription = null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
         }
     }
 }
@@ -287,7 +330,7 @@ fun LoopedPage(vm: MainViewModel, turns: PageTurns, song: Track, practice: Pract
 
 /** For saying when each page comes up: by tapping along with the song, or by typing the times. */
 @Composable
-fun SetTurns(vm: MainViewModel, scores: ScoreViewModel, place: PdfPlace, wide: Boolean, onDone: () -> Unit) {
+fun SetTurns(vm: MainViewModel, scores: ScoreViewModel, place: PagePlace, wide: Boolean, onDone: () -> Unit) {
     val turns = scores.turns
     var picked by rememberSaveable { mutableStateOf<Int?>(null) }
     // The next page, or back to the first one for a repeat.
@@ -334,7 +377,7 @@ fun SetTurns(vm: MainViewModel, scores: ScoreViewModel, place: PdfPlace, wide: B
 
 /** Every page turn and its time, to type or put right. */
 @Composable
-private fun TurnTimes(vm: MainViewModel, scores: ScoreViewModel, place: PdfPlace, onDone: () -> Unit) {
+private fun TurnTimes(vm: MainViewModel, scores: ScoreViewModel, place: PagePlace, onDone: () -> Unit) {
     val turns = scores.turns
     val early by vm.turnEarlyMs.collectAsStateWithLifecycle()
     val song by vm.currentTrack.collectAsStateWithLifecycle()
@@ -393,6 +436,9 @@ private fun TurnTimes(vm: MainViewModel, scores: ScoreViewModel, place: PdfPlace
 }
 
 private val LEAST_PAIRED = 360.dp
+
+/** Pictures are stacked if this many of them would fit on the height of the screen. */
+private const val LEAST_STACKED = 3f
 private const val MOST_ZOOM = 4f
 private val SHARPNESSES = listOf(1f, 1.5f, 2f, 3f, MOST_ZOOM)
 private const val SETTLE_MS = 200L

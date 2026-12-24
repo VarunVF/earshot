@@ -6,12 +6,15 @@ import io.github.varunvf.player.data.SavedScore
 import io.github.varunvf.player.data.ScoreDao
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.decodeText
+import io.github.varunvf.player.data.isPicture
 import io.github.varunvf.player.data.readUpTo
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.io.SequenceInputStream
+import java.security.DigestOutputStream
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -21,6 +24,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** Several files were picked, and some aren't pictures. */
+class NotAllPicturesException : IOException("Only pictures can go together")
+
 /** A song's tab or score, opened. */
 sealed interface OpenScore {
     val saved: SavedScore
@@ -29,8 +35,8 @@ sealed interface OpenScore {
 /** One that Earshot reads and draws itself. [text] is what it was read from if it's a text tab, for changing it. */
 class OpenSheet(val sheet: Sheet, override val saved: SavedScore, val text: String?) : OpenScore
 
-/** A PDF. [pages] is null if Earshot only has its page turns, as after restoring a backup that it was too big for. */
-class OpenPdf(override val saved: SavedScore, val pages: PdfPages?) : OpenScore
+/** A PDF or pictures. [pages] is null if Earshot only has its page turns, as after restoring a backup that it was too big for. */
+class OpenPages(override val saved: SavedScore, val pages: ScorePages?) : OpenScore
 
 /**
  * Keeps the tabs and scores that go with songs. Earshot has its own copy of each file, named after what's in it, and the
@@ -47,24 +53,51 @@ class ScoreShelf(
     /** Null if the song has none, or its file can't be read. */
     suspend fun open(track: Track): OpenScore? = withContext(Dispatchers.Default) {
         val saved = scores.get(track.id) ?: return@withContext null
-        if (saved.isPdf) return@withContext OpenPdf(saved, runCatching { PdfPages.open(File(folder, saved.file)) }.getOrNull())
+        if (saved.isPaged) return@withContext OpenPages(saved, pagesOf(saved))
         runCatching { read(File(folder, saved.file).readBytes(), saved, track) }.getOrNull()
     }
 
-    /** Copies a picked file in. Throws if it isn't a tab or score. */
-    suspend fun add(track: Track, uri: Uri): OpenScore = change {
-        (context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't open the file")).use { file ->
-            val start = file.readStart(PdfPages.START_BYTES)
-            val whole = SequenceInputStream(start.inputStream(), file)
-            if (PdfPages.isPdf(start)) addPdf(track, whole) else addSheet(track, whole.readUpTo(BIGGEST))
+    private fun pagesOf(saved: SavedScore): ScorePages? =
+        runCatching { File(folder, saved.file).let { if (saved.arePictures) PicturePages(it) else ScorePages.openPdf(it) } }.getOrNull()
+
+    /** Copies in a picked file, or several pictures. Throws if it isn't a tab or score. */
+    suspend fun add(track: Track, uris: List<Uri>): OpenScore = change {
+        val pictures = uris.count { isPicture(context, it) }
+        if (uris.size > 1 && pictures < uris.size) throw NotAllPicturesException()
+        if (pictures > 0) addPictures(track, uris.asSequence().map { PicturePages.read(context, it) }, ::turnsFor) else addFile(track, uris.single())
+    }
+
+    /**
+     * Changes which pictures a song has. [order] is the ones to keep, by where they are now, and [adding] go after them.
+     * Page turns stay with their pictures. Null if there are none left.
+     */
+    suspend fun changePictures(track: Track, order: List<Int>, adding: List<Uri>): OpenPages? {
+        if (order.isEmpty() && adding.isEmpty()) {
+            remove(track.id)
+            return null
+        }
+        return change {
+            if (adding.any { !isPicture(context, it) }) throw NotAllPicturesException()
+            val saved = scores.get(track.id)?.takeIf { it.arePictures } ?: throw IOException("The pictures have gone")
+            PicturePages(File(folder, saved.file)).use { now ->
+                val pictures = order.asSequence().map(now::bytes) + adding.asSequence().map { PicturePages.read(context, it) }
+                addPictures(track, pictures) { _, _ -> PageTurns.read(saved.marks).reordered(order) }
+            }
         }
     }
+
+    private suspend fun addFile(track: Track, uri: Uri): OpenScore =
+        (context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't open the file")).use { file ->
+            val start = file.readStart(ScorePages.START_BYTES)
+            val whole = SequenceInputStream(start.inputStream(), file)
+            if (ScorePages.isPdf(start)) addPdf(track, whole) else addSheet(track, whole.readUpTo(BIGGEST))
+        }
 
     /** Keeps a tab that was typed or pasted. Throws if there isn't one in it. */
     suspend fun add(track: Track, text: String): OpenScore = change { addSheet(track, text.toByteArray()) }
 
     private suspend fun addSheet(track: Track, file: ByteArray): OpenSheet {
-        val before = scores.get(track.id)?.takeIf { !it.isPdf }?.let { open(track) } as? OpenSheet
+        val before = scores.get(track.id)?.takeIf { !it.isPaged }?.let { open(track) } as? OpenSheet
         val fresh = read(file, SavedScore(track.id, nameOf(file)), track)
         // Correcting a text tab doesn't move its bars.
         val same = before?.text != null && fresh.text != null && before.sheet.bars.size == fresh.sheet.bars.size
@@ -76,38 +109,53 @@ class ScoreShelf(
     }
 
     /** PDFs can be big, so they're never held in memory whole. */
-    private suspend fun addPdf(track: Track, input: InputStream): OpenPdf {
+    private suspend fun addPdf(track: Track, input: InputStream): OpenPages = addPages(track, PDF, ScorePages.openPdf, ::turnsFor) { out ->
+        val buffer = ByteArray(64 * 1024)
+        var size = 0L
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            size += n
+            if (size > BIGGEST_PDF) throw IOException("The file is too big")
+            out.write(buffer, 0, n)
+        }
+    }
+
+    private suspend fun addPictures(track: Track, pictures: Sequence<ByteArray>, turns: (SavedScore?, Int) -> PageTurns): OpenPages =
+        addPages(track, PICTURES, ::PicturePages, turns) { PicturePages.write(pictures, it) }
+
+    /** [turns] is given the score that the song had, and how many pages the new one has. */
+    private suspend fun addPages(
+        track: Track,
+        ending: String,
+        open: (File) -> ScorePages,
+        turns: (SavedScore?, Int) -> PageTurns,
+        write: (OutputStream) -> Unit,
+    ): OpenPages {
         folder.mkdirs()
         val part = File(folder, "adding.part")
         val digest = MessageDigest.getInstance("SHA-256")
-        part.outputStream().use { out ->
-            val buffer = ByteArray(64 * 1024)
-            var size = 0L
-            while (true) {
-                val n = input.read(buffer)
-                if (n < 0) break
-                size += n
-                if (size > BIGGEST_PDF) throw IOException("The file is too big")
-                digest.update(buffer, 0, n)
-                out.write(buffer, 0, n)
-            }
-        }
-        val pages = PdfPages.open(part)
+        DigestOutputStream(part.outputStream().buffered(), digest).use(write)
+        val pages = open(part)
         try {
-            val before = scores.get(track.id)?.takeIf { it.isPdf }
-            val pagesBefore = before?.let { runCatching { PdfPages.open(File(folder, it.file)).use { old -> old.sizes.size } }.getOrNull() }
-            // It's most likely the same music, scanned or printed again. If the old one isn't here, this is it coming back.
-            val same = before != null && (pagesBefore == null || pagesBefore == pages.sizes.size)
-            val turns = if (same) PageTurns.read(before.marks).upTo(pages.sizes.size) else PageTurns()
-            val saved = SavedScore(track.id, hex(digest) + PDF, marks = turns.toString())
+            val saved = SavedScore(track.id, hex(digest) + ending, marks = turns(scores.get(track.id), pages.sizes.size).toString())
             if (!part.renameTo(File(folder, saved.file))) throw IOException("Couldn't save the score")
             scores.save(saved)
             sounds(track.id).forEach { it.delete() }
-            return OpenPdf(saved, pages)
+            return OpenPages(saved, pages)
         } catch (e: Throwable) {
             pages.close()
             throw e
         }
+    }
+
+    /** The turns to begin with when a score of [count] pages takes the place of [before]. */
+    private fun turnsFor(before: SavedScore?, count: Int): PageTurns {
+        if (before?.isPaged != true) return PageTurns()
+        val countBefore = pagesOf(before)?.use { it.sizes.size }
+        // It's most likely the same music, scanned or printed again. If the old one isn't here, this is it coming back.
+        val same = countBefore == null || countBefore == count
+        return if (same) PageTurns.read(before.marks).upTo(count) else PageTurns()
     }
 
     suspend fun remove(trackId: Long) = change {
@@ -144,15 +192,20 @@ class ScoreShelf(
     fun unpack(packed: ByteArray): String? =
         runCatching { GZIPInputStream(packed.inputStream()).use { it.readUpTo(BIGGEST) } }.getOrNull()?.let(::save)
 
-    /** How big a PDF is, or null if it isn't there. */
-    fun pdfBytes(file: String): Long? = File(folder, file).takeIf { it.isFile }?.length()
+    /** How big a PDF or a song's pictures are, or null if they aren't there. */
+    fun pagedBytes(file: String): Long? = File(folder, file).takeIf { it.isFile }?.length()
 
-    /** A PDF for a backup. It's already about as small as it gets. */
-    fun pdf(file: String): ByteArray? = runCatching { File(folder, file).readBytes() }.getOrNull()
+    /** A PDF or a song's pictures for a backup. They're already about as small as they get. */
+    fun paged(file: String): ByteArray? = runCatching { File(folder, file).readBytes() }.getOrNull()
 
     /** Keeps a PDF from a backup, if it is one. Call it within [change]. */
     fun addPdf(bytes: ByteArray) {
-        if (PdfPages.isPdf(bytes.copyOf(minOf(bytes.size, PdfPages.START_BYTES)))) save(bytes, PDF)
+        if (ScorePages.isPdf(bytes.copyOf(minOf(bytes.size, ScorePages.START_BYTES)))) save(bytes, PDF)
+    }
+
+    /** Keeps a song's pictures from a backup. If they're damaged, they show as missing. Call it within [change]. */
+    fun addPictures(bytes: ByteArray) {
+        save(bytes, PICTURES)
     }
 
     private fun nameOf(bytes: ByteArray) = hex(MessageDigest.getInstance("SHA-256").apply { update(bytes) })
@@ -221,14 +274,19 @@ class ScoreShelf(
         /** Enough for a scanned songbook. */
         private const val BIGGEST_PDF = 200_000_000L
 
-        /** How the names of PDFs end, which is how Earshot tells them from other scores. */
+        /** How the names of PDFs and pictures end, which is how Earshot tells them from other scores. */
         private const val PDF = ".pdf"
-        private val pdfName = Regex("[0-9a-f]{64}\\.pdf")
+        private const val PICTURES = ".pictures"
+        private val pagedName = Regex("[0-9a-f]{64}\\.(pdf|pictures)")
 
-        val SavedScore.isPdf: Boolean get() = isPdfName(file)
+        /** Whether it's a PDF or pictures, whose pages turn, and not a score that Earshot reads. */
+        val SavedScore.isPaged: Boolean get() = isPagedName(file)
+        val SavedScore.arePictures: Boolean get() = arePictures(file)
 
         /** Backups can come from anywhere, so this makes sure that a name is only a name. */
-        fun isPdfName(name: String): Boolean = pdfName.matches(name)
+        fun isPagedName(name: String): Boolean = pagedName.matches(name)
+
+        fun arePictures(name: String): Boolean = isPagedName(name) && name.endsWith(PICTURES)
 
         /** Text tabs don't say. Lining the tab up with the song sorts it out. */
         private const val TEXT_TAB_BPM = 120

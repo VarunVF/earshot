@@ -79,7 +79,7 @@ class ScoreScreenTest {
         file.writeBytes(checkNotNull(javaClass.getResourceAsStream("/scores/Harbour Steps.gp")).use { it.readBytes() })
         runBlocking {
             app.database.trackDao().insertAll(listOf(song))
-            app.scores.add(song, Uri.fromFile(file))
+            app.scores.add(song, listOf(Uri.fromFile(file)))
             app.scores.saveMarks(song.id, listOf(BarMark(0, 3000.0)))
         }
         player = ExoPlayer.Builder(app).build()

@@ -5,7 +5,8 @@ import android.net.Uri
 import android.util.Base64
 import androidx.room.withTransaction
 import io.github.varunvf.player.score.ScoreShelf
-import io.github.varunvf.player.score.ScoreShelf.Companion.isPdf
+import io.github.varunvf.player.score.ScoreShelf.Companion.arePictures
+import io.github.varunvf.player.score.ScoreShelf.Companion.isPaged
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
@@ -36,11 +37,12 @@ class NotABackupException(message: String) : IOException(message)
  * itself isn't included: songs are recorded by their details and matched up with files later.
  *
  * The file is a line of JSON, then a line for each cover the user has chosen, with the songs it's
- * on and the image, then a line for each PDF, starting with "pdf". These are handled one at a time,
+ * on and the image, then a line for each PDF, starting with "pdf", or for the pictures that are a
+ * song's score, starting with "pictures". These are handled one at a time,
  * as together they might not fit in memory. Versions of Earshot from before covers could be chosen
- * stop after the first line, and ones from before PDFs skip their lines.
+ * stop after the first line, and ones from before PDFs or pictures skip their lines.
  *
- * Automatic backups keep several of these, so big PDFs are left out. Their page turns still go in.
+ * Automatic backups keep several of these, so big PDFs and pictures are left out. Their page turns still go in.
  */
 class BackupRepository(
     private val context: Context,
@@ -49,21 +51,21 @@ class BackupRepository(
     private val covers: CustomCovers,
     private val scores: ScoreShelf,
 ) {
-    /** Everything that goes in a backup, except the images of the covers and the PDFs themselves. */
-    class Contents(val json: ByteArray, val covers: Map<String, List<Long>>, val pdfs: List<String>, val fingerprint: String)
+    /** Everything that goes in a backup, except the images of the covers and the PDFs and pictures themselves. */
+    class Contents(val json: ByteArray, val covers: Map<String, List<Long>>, val paged: List<String>, val fingerprint: String)
 
-    /** The PDFs that backups have room for, and the ones that they don't. */
-    private suspend fun sortPdfs(): Pair<List<String>, List<String>> {
-        val sizes = database.scoreDao().filesInUse().filter(ScoreShelf::isPdfName).mapNotNull { name -> scores.pdfBytes(name)?.let { name to it } }
+    /** The PDFs and pictures that backups have room for, and the ones that they don't. */
+    private suspend fun sortPaged(): Pair<List<String>, List<String>> {
+        val sizes = database.scoreDao().filesInUse().filter(ScoreShelf::isPagedName).mapNotNull { name -> scores.pagedBytes(name)?.let { name to it } }
         var total = 0L
         // The smallest first, so that as many as possible fit.
         return sizes.sortedWith(compareBy({ it.second }, { it.first })).partition { (_, size) ->
-            (size <= MAX_PDF_BYTES && total + size <= MAX_PDFS_BYTES).also { if (it) total += size }
+            (size <= MAX_PAGED_BYTES && total + size <= MAX_ALL_PAGED_BYTES).also { if (it) total += size }
         }.let { (fit, left) -> fit.map { it.first } to left.map { it.first } }
     }
 
-    /** How many PDFs are too big for backups. */
-    suspend fun pdfsLeftOut(): Int = withContext(Dispatchers.IO) { sortPdfs().second.size }
+    /** How many PDF and picture scores are too big for backups. */
+    suspend fun scoresLeftOut(): Int = withContext(Dispatchers.IO) { sortPaged().second.size }
 
     suspend fun backUp(uri: Uri) = write(contents(), uri)
 
@@ -77,7 +79,7 @@ class BackupRepository(
         val digest = MessageDigest.getInstance("SHA-256")
         digest.update(json.toString().toByteArray())
         val fingerprint = digest.digest(covers.toString().toByteArray()).joinToString("") { "%02x".format(it) }
-        Contents(json.put("createdAt", System.currentTimeMillis()).toString().toByteArray(), covers, sortPdfs().first, fingerprint)
+        Contents(json.put("createdAt", System.currentTimeMillis()).toString().toByteArray(), covers, sortPaged().first, fingerprint)
     }
 
     suspend fun write(contents: Contents, uri: Uri) = withContext(Dispatchers.IO) {
@@ -90,10 +92,10 @@ class BackupRepository(
                 out.write("\n${songs.joinToString(",")} ".toByteArray())
                 out.write(Base64.encode(image, Base64.NO_WRAP))
             }
-            for (name in contents.pdfs) {
-                val pdf = scores.pdf(name) ?: continue
-                out.write("\n$PDF_LINE".toByteArray())
-                out.write(Base64.encode(pdf, Base64.NO_WRAP))
+            for (name in contents.paged) {
+                val pages = scores.paged(name) ?: continue
+                out.write("\n${if (ScoreShelf.arePictures(name)) PICTURES_LINE else PDF_LINE}".toByteArray())
+                out.write(Base64.encode(pages, Base64.NO_WRAP))
             }
         }
     }
@@ -127,7 +129,7 @@ class BackupRepository(
         }
     }
 
-    /** Everything but the covers and PDFs. */
+    /** Everything but the covers, PDFs and pictures. */
     private fun readFirstLine(file: InputStream): JSONObject {
         val json = try {
             JSONObject(String(file.readLine(MAX_BACKUP_BYTES) ?: ByteArray(0)))
@@ -142,16 +144,18 @@ class BackupRepository(
     }
 
     /**
-     * Saves the covers and PDFs from the rest of the file. Returns the name of each song's cover, by the song's id in
-     * the backup. PDFs are found by what's in them.
+     * Saves the covers, PDFs and pictures from the rest of the file. Returns the name of each song's cover, by the song's id in
+     * the backup. PDFs and pictures are found by what's in them.
      */
     private fun readFiles(file: InputStream): Map<Long, String> {
         val names = HashMap<Long, String>()
-        val pdfLine = PDF_LINE.toByteArray()
+        val kinds = listOf(PDF_LINE.toByteArray() to scores::addPdf, PICTURES_LINE.toByteArray() to scores::addPictures)
         while (true) {
             val bytes = file.readLine(MAX_LINE_BYTES) ?: return names
-            if (bytes.size > pdfLine.size && pdfLine.indices.all { bytes[it] == pdfLine[it] }) {
-                runCatching { Base64.decode(bytes, pdfLine.size, bytes.size - pdfLine.size, Base64.NO_WRAP) }.getOrNull()?.let(scores::addPdf)
+            val kind = kinds.find { (start, _) -> bytes.size > start.size && start.indices.all { bytes[it] == start[it] } }
+            if (kind != null) {
+                val (start, add) = kind
+                runCatching { Base64.decode(bytes, start.size, bytes.size - start.size, Base64.NO_WRAP) }.getOrNull()?.let(add)
                 continue
             }
             val line = String(bytes, Charsets.ISO_8859_1)
@@ -219,8 +223,8 @@ class BackupRepository(
                 "scores",
                 database.scoreDao().getAll().mapNotNull { score ->
                     val saved = JSONObject().put("song", score.trackId).put("marks", score.marks).putOpt("part", score.part).putOpt("notation", score.notation)
-                    // A PDF comes later in the file, if it isn't too big.
-                    if (score.isPdf) saved.put("pdf", score.file)
+                    // PDFs and pictures come later in the file, if they aren't too big.
+                    if (score.isPaged) saved.put(if (score.arePictures) "pictures" else "pdf", score.file)
                     else scores.packed(score.file)?.let { saved.put("file", Base64.encodeToString(it, Base64.NO_WRAP)) }
                 }.toJson { it },
             )
@@ -416,9 +420,9 @@ class BackupRepository(
         for (saved in json.objects("scores")) {
             val trackId = songs[saved.getLong("song")] ?: continue
             if (trackId in present) continue
-            val pdf = saved.optString("pdf")
-            if (ScoreShelf.isPdfName(pdf)) {
-                dao.save(SavedScore(trackId, pdf, saved.optString("marks")))
+            val paged = saved.optString("pdf").ifEmpty { saved.optString("pictures") }
+            if (ScoreShelf.isPagedName(paged)) {
+                dao.save(SavedScore(trackId, paged, saved.optString("marks")))
                 present += trackId
                 continue
             }
@@ -590,9 +594,10 @@ class BackupRepository(
         private const val MAX_BACKUP_BYTES = 256 * 1024 * 1024
         private const val MAX_LINE_BYTES = 16 * 1024 * 1024
         private const val PDF_LINE = "pdf "
+        private const val PICTURES_LINE = "pictures "
 
-        /** The biggest PDF that goes in a backup, and the most that all of them can come to. */
-        const val MAX_PDF_BYTES = 10L * 1024 * 1024
-        const val MAX_PDFS_BYTES = 50L * 1024 * 1024
+        /** The biggest PDF, or pictures for one song, that goes in a backup, and the most that all of them can come to. */
+        const val MAX_PAGED_BYTES = 10L * 1024 * 1024
+        const val MAX_ALL_PAGED_BYTES = 50L * 1024 * 1024
     }
 }

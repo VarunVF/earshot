@@ -63,7 +63,7 @@ class PdfScoreTest {
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         runBlocking {
             app.database.trackDao().insertAll(listOf(song))
-            app.scores.add(song, Uri.fromFile(FakePdf.file(app, "Harbour Steps", pages = 4)))
+            app.scores.add(song, listOf(Uri.fromFile(FakePdf.file(app, "Harbour Steps", pages = 4))))
         }
         player = ExoPlayer.Builder(app).build()
         player.setMediaItem(song.toMediaItem())
@@ -85,7 +85,7 @@ class PdfScoreTest {
         compose.setContent { EarshotTheme { if (ready) ScoreScreen(vm, song.id, {}, scores) } }
         until { app.practice.state.value != null }
         ready = true
-        until { scores.pdf != null }
+        until { scores.pages != null }
     }
 
     @After

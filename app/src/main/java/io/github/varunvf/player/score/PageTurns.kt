@@ -4,13 +4,13 @@ import kotlin.math.abs
 
 /** A moment in the song where the music reaches a page. */
 data class PageTurn(
-    /** Which page of the PDF, from 0. */
+    /** Which page of the score, from 0. */
     val page: Int,
     val songMs: Long,
 )
 
 /**
- * When each page of a PDF comes up in the song. A page can come up more than once, for repeats. Unless it's empty,
+ * When each page of a PDF, or each picture, comes up in the song. A page can come up more than once, for repeats. Unless it's empty,
  * the first turn is at the very start, for the page that the song opens on.
  */
 class PageTurns(turns: List<PageTurn> = emptyList()) {
@@ -24,6 +24,9 @@ class PageTurns(turns: List<PageTurn> = emptyList()) {
     /** Which of the turns is on at [songMs]. */
     fun at(songMs: Long): Int = turns.indexOfLast { it.songMs <= songMs }.coerceAtLeast(0)
 
+    /** When [page] comes up: the time nearest to [songMs], if there are several. Null if it never does. */
+    fun nearest(page: Int, songMs: Long): PageTurn? = turns.filter { it.page == page }.minByOrNull { abs(it.songMs - songMs) }
+
     /** Says that a page comes up at [songMs]. It takes the place of any other turn just before or after. */
     fun with(page: Int, songMs: Long) =
         PageTurns(turns.filter { it.songMs == 0L || abs(it.songMs - songMs) > SAME_MS } + PageTurn(page, songMs))
@@ -32,8 +35,11 @@ class PageTurns(turns: List<PageTurn> = emptyList()) {
 
     fun changed(index: Int, turn: PageTurn) = PageTurns(turns.filterIndexed { i, _ -> i != index } + turn)
 
-    /** Leaves out pages that a PDF of [count] pages doesn't have. */
+    /** Leaves out pages that a score of [count] pages doesn't have. */
     fun upTo(count: Int) = PageTurns(turns.filter { it.page < count })
+
+    /** For pages in a new order. [order] is where each was before, and turns to any that aren't in it are left out. */
+    fun reordered(order: List<Int>) = PageTurns(turns.mapNotNull { turn -> order.indexOf(turn.page).takeIf { it >= 0 }?.let { turn.copy(page = it) } })
 
     /** What to show for a moment in the song. */
     data class Shown(

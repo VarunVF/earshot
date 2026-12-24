@@ -92,12 +92,14 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.varunvf.player.data.Practice
+import io.github.varunvf.player.data.SavedScore
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.playback.SongClock
 import io.github.varunvf.player.score.CursorAt
 import io.github.varunvf.player.score.Notation
 import io.github.varunvf.player.score.Part
+import io.github.varunvf.player.score.ScoreShelf.Companion.arePictures
 import io.github.varunvf.player.score.ScoreTiming
 import io.github.varunvf.player.score.SheetColours
 import io.github.varunvf.player.score.SheetLayout
@@ -116,8 +118,9 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
     LaunchedEffect(song.id) { scores.open(song) }
 
     // File managers don't know these types, so allow any and check the contents.
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) scores.add(uri) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris -> if (uris.isNotEmpty()) scores.add(uris, inOrder = false) }
     val choose = { pick.launch(arrayOf("*/*")) }
+    val picker = rememberPicturePicker { scores.add(it, inOrder = true) }
     var typing by rememberSaveable { mutableStateOf(false) }
     if (typing) {
         TabDialog(
@@ -130,6 +133,7 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
         )
     }
     var liningUp by rememberSaveable { mutableStateOf(false) }
+    var arranging by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(scores.message) {
         scores.message?.let { snackbar.showSnackbar(it) }
@@ -139,8 +143,9 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
     DisposableEffect(scores) { onDispose { scores.forgetDrawnPages() } }
 
     val sheet = scores.sheet
-    val pdf = scores.pdf
-    val pages = if (pdf == null) null else rememberPdfPlace(vm, scores, pdf, song, settingTurns = liningUp)
+    val opened = scores.pages
+    val pages = if (opened == null) null else rememberPagePlace(vm, scores, opened, song, settingTurns = liningUp)
+    if (arranging && opened?.arePictures == true) PicturesDialog(scores, pages!!) { arranging = false }
     val wide = LocalConfiguration.current.screenWidthDp >= WIDE_DP
     Scaffold(
         topBar = {
@@ -149,11 +154,12 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
                 navigationIcon = { IconButton(onClick = back) { Icon(EarshotIcons.Back, contentDescription = "Back") } },
                 actions = {
                     if (pages != null && wide) PageButtons(pages, settingTurns = liningUp) { liningUp = true }
-                    if (sheet != null || pdf != null) {
+                    if (sheet != null || pages != null) {
                         OverflowMenu(
                             listOfNotNull(
                                 if (sheet != null) "Line up with the song" to { liningUp = true } else null,
                                 if (pages != null && pages.count > 1) "Page turns" to { liningUp = true } else null,
+                                if (opened?.arePictures == true) "Pictures" to { arranging = true } else "Use pictures" to { picker.pick() },
                                 (if (scores.text == null) "Paste a tab" else "Edit this tab") to { typing = true },
                                 "Use another file" to choose,
                                 "Remove this score" to { liningUp = false; scores.remove() },
@@ -175,12 +181,12 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             when {
-                !scores.opened -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                !scores.opened || scores.adding -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 pages != null -> {
                     if (!wide) PageButtons(pages, settingTurns = liningUp, Modifier.fillMaxWidth()) { liningUp = true }
-                    PdfView(scores, pages)
+                    PageView(vm, scores, pages, settingTurns = liningUp)
                 }
-                sheet == null -> NoScore(scores.pdfMissing, choose) { typing = true }
+                sheet == null -> NoScore(scores.missing, choose, { picker.pick() }) { typing = true }
                 else -> {
                     Choices(scores)
                     val made = scores.making
@@ -193,24 +199,32 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
 }
 
 @Composable
-private fun NoScore(pdfMissing: Boolean, onChoose: () -> Unit, onPaste: () -> Unit) {
+private fun NoScore(missing: SavedScore?, onChoose: () -> Unit, onPictures: () -> Unit, onPaste: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            if (pdfMissing) "This song's PDF isn't on this phone" else "Follow a tab or score as the song plays",
+            when {
+                missing == null -> "Follow a tab or score as the song plays"
+                missing.arePictures -> "This song's pictures aren't on this phone"
+                else -> "This song's PDF isn't on this phone"
+            },
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
         )
         Text(
-            if (pdfMissing) "Backups leave out big PDFs. Choose it again, and its pages will turn as you set them."
-            else "Use a PDF, a Guitar Pro or MusicXML file, or a guitar or bass tab written as text. You say when the pages of a PDF turn.",
+            when {
+                missing == null -> "Use a Guitar Pro or MusicXML file, a guitar or bass tab written as text, a PDF, or pictures such as screenshots of a tab. For PDFs and pictures, you say when each page starts."
+                missing.arePictures -> "Backups leave out big ones. Choose them again, and they'll turn as you set them."
+                else -> "Backups leave out big PDFs. Choose it again, and its pages will turn as you set them."
+            },
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         MainButton("Choose a file", onChoose)
+        QuietButton("Choose pictures", onPictures)
         QuietButton("Paste a tab", onPaste)
     }
 }

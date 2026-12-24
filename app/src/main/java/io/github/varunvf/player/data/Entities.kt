@@ -131,7 +131,7 @@ data class SavedLyrics(
     fun read(): Lyrics? = if (typed) TypedLyrics.read(text) else Lyrics.parse(text)
 }
 
-/** A tab, score or PDF to follow while practising a song. */
+/** A tab, score, PDF or pictures to follow while practising a song. */
 @Entity(
     tableName = "scores",
     foreignKeys = [ForeignKey(Track::class, ["id"], ["trackId"], onDelete = ForeignKey.CASCADE)],
@@ -141,8 +141,8 @@ data class SavedScore(
     /** Earshot's copy of the file, as [io.github.varunvf.player.score.ScoreShelf] names it. */
     val file: String,
     /**
-     * Where bars start in the song, as [io.github.varunvf.player.score.BarMark.write] puts it. For a PDF, when its
-     * pages turn, as [io.github.varunvf.player.score.PageTurns] writes them.
+     * Where bars start in the song, as [io.github.varunvf.player.score.BarMark.write] puts it. For a PDF or
+     * pictures, when the pages turn, as [io.github.varunvf.player.score.PageTurns] writes them.
      */
     val marks: String = "",
     /** What was shown last: which instrument, and how it's written. Null until the user picks. */
