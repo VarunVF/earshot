@@ -192,4 +192,24 @@ class MigrationTest {
         )
         db.close()
     }
+
+    @Test
+    fun updatingFrom0100MakesRoomForTunings() = runBlocking {
+        createOldDatabase(14).use { old ->
+            old.execSQL(
+                "INSERT INTO tracks (id, uri, source, title, durationMs, folder, sizeBytes, dateAddedSec, favourite, playCount) " +
+                    "VALUES (7, 'content://media/7', 'mediastore', 'Tide', 185000, 'Music', 4000000, 1700000000, 1, 12)",
+            )
+            old.execSQL("INSERT INTO notes VALUES (1, 7, NULL, 'Drop D', 5)")
+        }
+
+        val db = AppDatabase.build(context)
+        assertEquals("Drop D", db.noteDao().getAll().single().text)
+        db.tuningDao().save(SongTuning(7, "38 45 50 55 59 64", capo = 2))
+        db.tuningDao().save(SongTuning(99, capo = 1)) // Not in the library.
+        assertEquals(listOf("Drop D, capo 2"), db.tuningDao().getAll().map { it.toString() })
+        db.tuningDao().save(SongTuning(7))
+        assertTrue(db.tuningDao().getAll().isEmpty())
+        db.close()
+    }
 }

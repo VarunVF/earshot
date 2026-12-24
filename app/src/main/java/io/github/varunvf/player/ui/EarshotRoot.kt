@@ -28,11 +28,12 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.varunvf.player.data.GroupKind
+import io.github.varunvf.player.data.Track
 
 private enum class Screen {
     Library, Playlists, Favourites, Settings, // The main screens. See MainTab.
     NowPlaying, Folders, Review, Album, Artist, Genre, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage,
-    Equaliser, Stats, YearReview, Intro, RemovedSongs, Score,
+    Equaliser, Stats, YearReview, Intro, RemovedSongs, Score, Tuner,
 }
 
 /** Opens the player with its practice tools. */
@@ -86,6 +87,7 @@ private fun MainFlow(vm: MainViewModel) {
         stack = stack.take(1)
     }
     val openPlayer = { open(Route(Screen.NowPlaying)) }
+    val openTuner = { song: Track -> open(Route(Screen.Tuner, song.id.toString())) }
     val scan = { open(Route(if (hasChosenFolders) Screen.Review else Screen.Folders)) }
 
     LaunchedEffect(Unit) { vm.checkOnOpen() }
@@ -127,6 +129,7 @@ private fun MainFlow(vm: MainViewModel) {
                 Screen.Library -> LibraryScreen(
                     vm,
                     bottomBar = bottomBar,
+                    onOpenTuner = { open(Route(Screen.Tuner)) },
                     onScan = scan,
                     onOpenGroup = { kind, key ->
                         val screen = when (kind) {
@@ -152,6 +155,7 @@ private fun MainFlow(vm: MainViewModel) {
                     onBack = back,
                     onOpenQueue = { open(Route(Screen.Queue)) },
                     onOpenScore = { open(Route(Screen.Score, it.id.toString())) },
+                    onOpenTuner = openTuner,
                     practising = route.arg == PRACTICE,
                 )
                 Screen.Queue -> QueueScreen(vm, onBack = back)
@@ -194,8 +198,9 @@ private fun MainFlow(vm: MainViewModel) {
                     onEdit = { open(Route(Screen.EditSmartPlaylist, route.arg)) },
                 )
                 Screen.EditSmartPlaylist -> EditSmartPlaylistScreen(vm, route.arg.toLong(), onBack = back)
-                Screen.SongInfo -> SongInfoScreen(vm, route.arg.toLong(), onBack = back, onOpenPlayer = openPlayer)
-                Screen.Stage -> StageScreen(vm, route.arg.toLong(), onBack = back)
+                Screen.SongInfo -> SongInfoScreen(vm, route.arg.toLong(), onBack = back, onOpenPlayer = openPlayer, onOpenTuner = openTuner)
+                Screen.Stage -> StageScreen(vm, route.arg.toLong(), onOpenTuner = openTuner, onBack = back)
+                Screen.Tuner -> TunerScreen(vm, route.arg.toLongOrNull(), onBack = back)
                 Screen.Intro -> IntroScreen(onBack = back)
                 Screen.Equaliser -> EqualiserScreen(vm, onBack = back)
                 Screen.Stats -> StatsScreen(
@@ -228,8 +233,8 @@ private fun transition(from: Screen, to: Screen): ContentTransform {
     val main = MainTab.entries.map { it.screen }
     return when {
         from in main && to in main -> EnterTransition.None togetherWith ExitTransition.None
-        to == Screen.NowPlaying && from != Screen.Queue && from != Screen.Score -> slideInVertically { it } togetherWith fadeOut(targetAlpha = 0.5f)
-        from == Screen.NowPlaying && to != Screen.Queue && to != Screen.Score ->
+        to == Screen.NowPlaying && from != Screen.Queue && from != Screen.Score && from != Screen.Tuner -> slideInVertically { it } togetherWith fadeOut(targetAlpha = 0.5f)
+        from == Screen.NowPlaying && to != Screen.Queue && to != Screen.Score && to != Screen.Tuner ->
             (fadeIn(initialAlpha = 0.5f) togetherWith slideOutVertically { it }).apply { targetContentZIndex = -1f }
         else -> fadeIn(tween(180)) togetherWith fadeOut(tween(120))
     }

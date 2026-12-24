@@ -71,6 +71,7 @@ private const val SNIPPET_LEAD = 30
 fun LibraryScreen(
     vm: MainViewModel,
     bottomBar: @Composable () -> Unit,
+    onOpenTuner: () -> Unit,
     onScan: () -> Unit,
     onOpenGroup: (GroupKind, String) -> Unit,
 ) {
@@ -87,6 +88,7 @@ fun LibraryScreen(
     Scaffold(
         topBar = {
             MainTopBar("Library", query, { query = it }, tab.searchHint) {
+                IconButton(onClick = onOpenTuner) { Icon(EarshotIcons.Tuner, contentDescription = "Tuner") }
                 OverflowMenu(listOf("Add files" to addFiles, "Add a folder" to addFolder, "Scan for music" to onScan))
             }
         },

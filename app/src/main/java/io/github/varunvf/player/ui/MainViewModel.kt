@@ -35,6 +35,7 @@ import io.github.varunvf.player.data.SmartRules
 import io.github.varunvf.player.data.SongDetails
 import io.github.varunvf.player.data.SongShape
 import io.github.varunvf.player.data.SongSort
+import io.github.varunvf.player.data.SongTuning
 import io.github.varunvf.player.data.SortOrder
 import io.github.varunvf.player.data.TempoAndKey
 import io.github.varunvf.player.data.Track
@@ -48,6 +49,7 @@ import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.playback.PlayerConnection
 import io.github.varunvf.player.playback.StageOptions
+import io.github.varunvf.player.tuner.TunerSettings
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
@@ -618,6 +620,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val allowed = hz.coerceIn(SettingsStore.TUNINGS)
         if (referenceTone.playing.value) referenceTone.start(allowed)
         viewModelScope.launch { settings.setTuningHz(allowed) }
+    }
+
+    val tuner: StateFlow<TunerSettings?> = settings.tuner.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun setTuner(new: TunerSettings) {
+        viewModelScope.launch { settings.setTuner(new) }
+    }
+
+    /** Null if the user hasn't given the song a tuning or a capo. */
+    fun tuningFor(trackId: Long): Flow<SongTuning?> = earshot.database.tuningDao().observe(trackId)
+
+    fun setSongTuning(tuning: SongTuning) {
+        viewModelScope.launch { earshot.database.tuningDao().save(tuning) }
     }
 
     val wallpaperColours: StateFlow<Boolean> = settings.wallpaperColours.stateIn(viewModelScope, SharingStarted.Eagerly, false)

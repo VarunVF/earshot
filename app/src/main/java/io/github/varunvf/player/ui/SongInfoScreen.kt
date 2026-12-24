@@ -81,7 +81,7 @@ import java.util.Locale
 
 /** Everything Earshot knows about a song, and the notes on it. The pencil makes the details editable in place. */
 @Composable
-fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenPlayer: () -> Unit) {
+fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenPlayer: () -> Unit, onOpenTuner: (Track) -> Unit = {}) {
     val tracks by vm.tracks.collectAsStateWithLifecycle()
     val player by vm.player.state.collectAsStateWithLifecycle()
     val track = tracks.firstOrNull { it.id == trackId }
@@ -90,6 +90,8 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
     val format by produceState<AudioFormat?>(null, track?.uri, track?.sizeBytes) { value = track?.let { vm.audioFormat(it) } }
     // What's in the fields, or null when nothing is being edited.
     var form by rememberSaveable(stateSaver = formSaver) { mutableStateOf(null) }
+    val tuning by remember(trackId) { vm.tuningFor(trackId) }.collectAsStateWithLifecycle(null)
+    var settingTuning by rememberSaveable { mutableStateOf(false) }
     var discarding by rememberSaveable { mutableStateOf(false) }
 
     val editing = form
@@ -198,6 +200,15 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
                     }
                 }
             }
+            if (edit == null) {
+                item(key = "tuning") {
+                    SectionLabel("Tuning and capo")
+                    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SongTuningButton(tuning, Modifier.weight(1f)) { settingTuning = true }
+                        TextButton(onClick = { onOpenTuner(track) }) { Text("Tune") }
+                    }
+                }
+            }
             item(key = "notes") { SectionLabel("Your notes") }
             items(notes, key = { it.id }) { note ->
                 NoteCard(vm, note, onSeek = { at ->
@@ -208,6 +219,7 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
         }
     }
 
+    if (settingTuning && track != null) SongTuningDialog(vm, track, tuning) { settingTuning = false }
     if (discarding) {
         AlertDialog(
             onDismissRequest = { discarding = false },

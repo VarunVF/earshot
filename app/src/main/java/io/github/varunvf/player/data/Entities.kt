@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import io.github.varunvf.player.tuner.Tuning
 
 const val SOURCE_MEDIASTORE = "mediastore"
 const val SOURCE_PICKED = "picked"
@@ -140,6 +141,34 @@ data class SavedScore(
     val part: Int? = null,
     val notation: String? = null,
 )
+
+/** How an instrument is set up for a song. */
+@Entity(
+    tableName = "song_tunings",
+    foreignKeys = [ForeignKey(Track::class, ["id"], ["trackId"], onDelete = ForeignKey.CASCADE)],
+)
+data class SongTuning(
+    @PrimaryKey val trackId: Long,
+    /** The notes of the strings, as [Tuning] writes them. Null if the user only gave a capo. */
+    val strings: String? = null,
+    /** The fret that the capo is on. 0 for none. */
+    val capo: Int = 0,
+) {
+    val tuning: Tuning? get() = Tuning.read(strings)
+
+    val isEmpty: Boolean get() = tuning == null && capo == 0
+
+    /** Such as "Drop D, capo 2". */
+    override fun toString(): String {
+        val name = tuning?.let { if (it == Tuning.Standard) "Standard tuning" else it.name }
+        val fret = "capo $capo".takeIf { capo > 0 }
+        return if (name == null) fret.orEmpty().replaceFirstChar(Char::uppercase) else listOfNotNull(name, fret).joinToString(", ")
+    }
+
+    companion object {
+        val CAPOS = 0..12
+    }
+}
 
 /** A playlist that fills itself. [rules] is what [SmartRules.toJson] writes. */
 @Entity(tableName = "smart_playlists")

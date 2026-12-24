@@ -80,7 +80,7 @@ import kotlin.math.roundToInt
 
 /** Speed, key and a repeating part, for working on a song. */
 @Composable
-fun PracticePane(vm: MainViewModel, track: Track, onOpenScore: () -> Unit = {}, position: () -> Long) {
+fun PracticePane(vm: MainViewModel, track: Track, onOpenScore: () -> Unit = {}, onOpenTuner: () -> Unit = {}, position: () -> Long) {
     val state by vm.practice.state.collectAsStateWithLifecycle()
     val active = state
     val sections by remember(track.id) { vm.sectionsFor(track.id) }.collectAsStateWithLifecycle(emptyList())
@@ -89,6 +89,7 @@ fun PracticePane(vm: MainViewModel, track: Track, onOpenScore: () -> Unit = {}, 
         val pinned = maxHeight >= ROOM_TO_PIN * LocalDensity.current.fontScale
         LazyColumn(Modifier.fillMaxSize()) {
             item { SongRow(vm, track, active != null) }
+            item { SongTuningRow(vm, track, onOpenTuner) }
             if (active == null) {
                 item { StartPractising(vm, track, sections) }
             } else {
@@ -103,6 +104,18 @@ fun PracticePane(vm: MainViewModel, track: Track, onOpenScore: () -> Unit = {}, 
             }
         }
     }
+}
+
+/** The song's tuning and capo, to get ready before playing it. */
+@Composable
+private fun SongTuningRow(vm: MainViewModel, track: Track, onTune: () -> Unit) {
+    val tuning by remember(track.id) { vm.tuningFor(track.id) }.collectAsStateWithLifecycle(null)
+    var editing by rememberSaveable { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        SongTuningButton(tuning, Modifier.weight(1f)) { editing = true }
+        Tap("Tune", onTune)
+    }
+    if (editing) SongTuningDialog(vm, track, tuning) { editing = false }
 }
 
 @Composable

@@ -34,6 +34,8 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 
 ### For playing along
 
+- **Tuner.** It names any note and shows how sharp or flat it is, from a bass to a piccolo, and can show notes as B♭, E♭, F and A instruments read them. Guitar mode goes string by string in Drop D, DADGAD and other tunings, or your own. Set A to any pitch from 400 to 480 Hz.
+- **A tuning and capo for each song**, such as “Drop D, capo 2”, shown in Practice and Stage mode. The tuner opens with that song's strings.
 - **Practice mode.** Loop part of a song on its waveform, slow it down, change its key, and get a gap or a count-in before each repeat. Tap any number to type it, and pick up where you left off next time.
 - **Sections and speed trainer.** Mark parts of a song as it plays, loop several in a row, and let the speed go up as you repeat.
 - **Tabs and scores that follow the song.** Tap Score in the player and add a Guitar Pro or MusicXML file, or paste a tab, and a line moves along it as the recording plays. Your sections are named on it, and you can loop it by the bar.
@@ -56,6 +58,8 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 ## Offline, and you can check
 
 Earshot has **no internet permission**, so Android itself stops it from going online. Every build checks this twice, on the merged manifest and on the finished APK, and fails if a network permission turns up. On your phone, look under Settings › Apps › Earshot › Permissions.
+
+The tuner uses the microphone. Earshot asks for it only when you open the tuner, listens only while the tuner is on the screen, and doesn't record or keep anything.
 
 ## Install
 

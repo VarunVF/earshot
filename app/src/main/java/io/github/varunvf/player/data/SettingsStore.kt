@@ -15,6 +15,9 @@ import io.github.varunvf.player.playback.GainMode
 import io.github.varunvf.player.playback.HeadsetButton
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
+import io.github.varunvf.player.tuner.TunerSettings
+import io.github.varunvf.player.tuner.Transposition
+import io.github.varunvf.player.tuner.Tuning
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -46,6 +49,9 @@ class SettingsStore(private val context: Context) {
     private val wallpaperColoursKey = booleanPreferencesKey("wallpaper_colours")
     private val closedPracticeGroupsKey = stringSetPreferencesKey("practice_groups_closed")
     private val tuningKey = intPreferencesKey("tuning_a_hz")
+    private val tunerStringsKey = booleanPreferencesKey("tuner_for_strings")
+    private val tunerTuningKey = stringPreferencesKey("tuner_tuning")
+    private val tunerTranspositionKey = stringPreferencesKey("tuner_transposition")
     private val autoBackupKey = stringPreferencesKey("automatic_backups")
     private fun headsetKey(button: HeadsetButton) = stringPreferencesKey("headset_${button.name.lowercase()}")
     private fun pedalKey(pedal: Pedal) = stringPreferencesKey("pedal_${pedal.name.lowercase()}")
@@ -99,6 +105,23 @@ class SettingsStore(private val context: Context) {
 
     /** The pitch of the A in the reference tone. */
     val tuningHz: Flow<Int> = context.dataStore.data.map { it[tuningKey] ?: 440 }
+
+    /** How the tuner was left. */
+    val tuner: Flow<TunerSettings> = context.dataStore.data.map { prefs ->
+        TunerSettings(
+            guitar = prefs[tunerStringsKey] ?: false,
+            tuning = Tuning.read(prefs[tunerTuningKey]) ?: Tuning.Standard,
+            transposition = Transposition.entries.firstOrNull { it.name == prefs[tunerTranspositionKey] } ?: Transposition.Concert,
+        )
+    }
+
+    suspend fun setTuner(settings: TunerSettings) {
+        context.dataStore.edit {
+            it[tunerStringsKey] = settings.guitar
+            it[tunerTuningKey] = settings.tuning.toString()
+            it[tunerTranspositionKey] = settings.transposition.name
+        }
+    }
 
     val closedPracticeGroups: Flow<Set<String>> = context.dataStore.data.map { it[closedPracticeGroupsKey] ?: emptySet() }
 
@@ -209,8 +232,8 @@ class SettingsStore(private val context: Context) {
     }
 
     private val notBackedUp: Set<Preferences.Key<*>> = setOf(setupDoneKey, dismissedUntilKey, detailsFilledKey, autoBackupKey)
-    private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey, stageExplainedKey, wallpaperColoursKey)
-    private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey + equaliserLevelsKey +
+    private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey, stageExplainedKey, wallpaperColoursKey, tunerStringsKey)
+    private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey + equaliserLevelsKey + tunerTuningKey + tunerTranspositionKey +
         Pedal.entries.map(::pedalKey) + HeadsetButton.entries.map(::headsetKey)
     private val numbers = listOf(resumeMinutesKey, tuningKey)
 
