@@ -61,7 +61,8 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
-        player = ExoPlayer.Builder(this, PreciseRenderers(this) { app.practice.state.value != null })
+        val renderers = PreciseRenderers(this) { app.practice.state.value != null }
+        player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -101,7 +102,7 @@ class PlaybackService : MediaLibraryService() {
         player.addListener(SleepAtEndOfSong()) // Before practice mode, which would start the song again.
         val longSongsLast = LongSongsLast(player)
         player.addListener(longSongsLast)
-        app.practice.attach(player)
+        app.practice.attach(player, renderers.loopSink?.let { SmoothLoops(player, it, scope, HeadRecorder(this)::record) })
         player.addListener(EqualiserAttacher())
         if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) app.equaliser.attach(player.audioSessionId)
         app.livePlayer = player
