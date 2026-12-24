@@ -352,7 +352,8 @@ class PracticeController(
         for ((part, next) in parts.zipWithNext()) tellMeAt(player, part.last) { jumpTo(next.first) }
         val end = parts.lastOrNull()?.last ?: practice.loopEndMs ?: return
         if (player.duration != C.TIME_UNSET && end >= player.duration) return
-        tellMeAt(player, end) { repeat() }
+        // Someone may have paused the music at the very moment that it got there.
+        tellMeAt(player, end) { if (player.playWhenReady) repeat() else goToLoopStart() }
     }
 
     private fun jumpTo(positionMs: Long) {

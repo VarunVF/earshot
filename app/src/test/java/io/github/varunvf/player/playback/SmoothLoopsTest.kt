@@ -183,8 +183,13 @@ class SmoothLoopsTest {
         player.pause()
         until { !player.isPlaying }
         player.createMessage { _, _ -> }.send() // By now the player's own thread has heard of it.
+        settle()
+    }
+
+    /** Lets the player and the app hear of everything that has happened so far. */
+    private fun settle() = repeat(10) {
+        Thread.sleep(20)
         shadowOf(Looper.getMainLooper()).idle()
-        Thread.sleep(200)
     }
 
     /** Loads a song, sets it up with [edit] and waits until the sound at each of [heads] is ready. */
@@ -527,6 +532,24 @@ class SmoothLoopsTest {
         until { practice.state.value!!.repeatsDone == before + 2 }
         val heard = speaker.heard.dropWhile { it == SILENCE }.dropLast(1)
         assertTrue("${heard.count { it == SILENCE }} silent at ${heard.indexOf(SILENCE)} of ${heard.size}, after ${heard.getOrNull(heard.indexOf(SILENCE) - 1)}", SILENCE !in heard)
+    }
+
+    @Test
+    fun aPauseJustAsTheLoopEndsIsKept() {
+        load(1000) {
+            // Comes before the message that says the loop has ended.
+            player.createMessage { _, _ -> player.pause() }.setLooper(Looper.getMainLooper()).setPosition(2000).send()
+            it.copy(loopStartMs = 1000, loopEndMs = 2000)
+        }
+        practice.play()
+        until { !player.playWhenReady }
+        settle()
+        assertFalse(player.playWhenReady)
+        assertEquals(1000, player.currentPosition)
+        speaker.heard.clear()
+        player.play()
+        until { practice.state.value!!.repeatsDone == 2 }
+        assertHeard(1, ms(1000..2000))
     }
 
     /** The end of the loop is already in the buffer that waits for room when the loop goes away. */
