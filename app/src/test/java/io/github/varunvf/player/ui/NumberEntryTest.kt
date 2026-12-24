@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -31,6 +32,8 @@ class NumberEntryTest {
         var speed by mutableIntStateOf(100)
         compose.setContent { Stepper("Speed", speed, 25..200, { speed += it }, { speed = it }, "$speed%", "%") }
         compose.onNodeWithContentDescription("Speed, 100%").performClick()
+        // Ready to type, without tapping the box first.
+        compose.onNode(hasSetTextAction()).assertIsFocused()
         type("500")
         compose.onNodeWithText("It has to be from 25 to 200").assertExists()
         compose.onNodeWithText("Set").assertIsNotEnabled()
@@ -61,6 +64,7 @@ class NumberEntryTest {
         var time: Long? by mutableStateOf(null)
         compose.setContent { TimeDialog("Start", 70_050, 0L..79_540L, { time = it }, {}) }
         compose.onNodeWithText("From 0:00.0 to 1:19.5").assertExists()
+        compose.onNodeWithText("Minutes").assertIsFocused()
         fun seconds(text: String) = compose.onNodeWithText("Seconds").performTextReplacement(text)
         seconds("19.6")
         compose.onNodeWithText("It has to be from 0:00.0 to 1:19.5").assertExists()
