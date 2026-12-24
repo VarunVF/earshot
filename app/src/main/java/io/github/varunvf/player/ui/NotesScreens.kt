@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -49,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -129,6 +131,40 @@ fun AddNote(vm: MainViewModel, track: Track, position: (() -> Long)?) {
 fun AddNoteButton(vm: MainViewModel, track: Track, position: () -> Long) {
     NoteAdder(vm, track, position) { now, add ->
         PaneButton("Add note at ${formatPosition(now ?: 0)}", EarshotIcons.Plus, onClick = add)
+    }
+}
+
+/**
+ * Beside the song's title in the player. A song with no notes offers to add one at this moment, and after that it's
+ * how many there are, and opens them. [count] is null until they're read.
+ */
+@Composable
+fun NotesButton(vm: MainViewModel, track: Track, count: Int?, position: () -> Long, onOpen: () -> Unit) {
+    NoteAdder(vm, track, position) { _, add ->
+        FilledTonalButton(
+            onClick = if (count == 0) add else onOpen,
+            modifier = Modifier.height(36.dp),
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.secondary,
+            ),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+        ) {
+            Icon(
+                if (count == 0) EarshotIcons.NoteAdd else EarshotIcons.Note,
+                contentDescription = if (count == null) "Notes" else null,
+                modifier = Modifier.size(20.dp),
+            )
+            if (count != null) {
+                Text(
+                    if (count == 0) "Add note" else "$count",
+                    maxLines = 1,
+                    modifier = Modifier
+                        .padding(start = 6.dp)
+                        .semantics { if (count > 0) contentDescription = if (count == 1) "1 note" else "$count notes" },
+                )
+            }
+        }
     }
 }
 

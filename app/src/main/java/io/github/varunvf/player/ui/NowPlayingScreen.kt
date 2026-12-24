@@ -58,7 +58,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -236,7 +235,7 @@ private fun Controls(
 ) {
     val practice by vm.practice.state.collectAsStateWithLifecycle()
     val playing = state.isPlaying || practice?.countingIn == true
-    val notes by remember(track?.id) { vm.notesFor(track?.id ?: 0) }.collectAsStateWithLifecycle(emptyList())
+    val notes by remember(track?.id) { vm.notesFor(track?.id ?: 0) }.collectAsStateWithLifecycle(null)
     // Picking the pane that's open goes back to the cover.
     val toggle = { p: PlayerPane -> onPick(if (pane == p) PlayerPane.Cover else p) }
 
@@ -262,19 +261,14 @@ private fun Controls(
             )
         }
         if (track != null) {
-            // Lines the last icon up with the edge of the cover.
-            Row(Modifier.offset(x = 12.dp)) {
-                FavouriteButton(track) { vm.toggleFavourite(track) }
-                IconButton(onClick = { toggle(PlayerPane.Notes) }) {
-                    Icon(EarshotIcons.Note, contentDescription = "Notes", tint = MaterialTheme.colorScheme.secondary)
-                }
-            }
+            FavouriteButton(track) { vm.toggleFavourite(track) }
+            NotesButton(vm, track, notes?.size, position = { vm.player.position() }, onOpen = { toggle(PlayerPane.Notes) })
         }
     }
     val loop = practice?.practice?.let { p ->
         if (p.loopStartMs == null && p.loopEndMs == null) null else (p.loopStartMs ?: 0)..(p.loopEndMs ?: state.durationMs)
     }
-    SeekBar(state.durationMs, position, notes, onSeek = vm.player::seekTo, loop = loop)
+    SeekBar(state.durationMs, position, notes.orEmpty(), onSeek = vm.player::seekTo, loop = loop)
     Row(
         Modifier.fillMaxWidth().padding(top = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -310,7 +304,7 @@ private fun Controls(
         val speed = practice?.speed?.takeIf { it != 100 }
         PlayerTool(
             if (speed == null) "Practice" else "Practice $speed%",
-            EarshotIcons.Speed,
+            EarshotIcons.Metronome,
             pane == PlayerPane.Practice || practice != null,
             { toggle(PlayerPane.Practice) },
             each,
@@ -414,21 +408,9 @@ fun SeekBar(durationMs: Long, position: Long, notes: List<Note>, onSeek: (Long) 
             }
         },
     )
-    Row(Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         val style = MaterialTheme.typography.labelMedium
         Text(formatPosition(dragging?.toLong() ?: position), style = style, color = colours.onSurfaceVariant)
-        Text(
-            when (notes.size) {
-                0 -> ""
-                1 -> "1 note on this track"
-                else -> "${notes.size} notes on this track"
-            },
-            style = style,
-            color = colours.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
         Text(formatDuration(durationMs), style = style, color = colours.onSurfaceVariant)
     }
 }

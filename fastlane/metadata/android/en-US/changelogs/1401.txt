@@ -1,0 +1,7 @@
+Notes are easier to find in the player.
+
+- A song with no notes has an Add note button beside its title. It goes straight to writing one at that moment
+- After that, the button shows how many notes the song has. Tap it to open them
+- Clearer icons for Playlists and Practice
+
+Updating keeps your library.
