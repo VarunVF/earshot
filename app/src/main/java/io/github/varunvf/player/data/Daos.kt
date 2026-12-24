@@ -291,8 +291,11 @@ interface NoteDao {
 
 @Dao
 interface LyricsDao {
-    @Query("SELECT text FROM lyrics WHERE trackId = :trackId")
-    fun observe(trackId: Long): Flow<String?>
+    @Query("SELECT * FROM lyrics WHERE trackId = :trackId")
+    fun observe(trackId: Long): Flow<SavedLyrics?>
+
+    @Query("SELECT * FROM lyrics WHERE trackId = :trackId")
+    suspend fun get(trackId: Long): SavedLyrics?
 
     @Query("SELECT * FROM lyrics")
     suspend fun getAll(): List<SavedLyrics>

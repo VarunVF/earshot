@@ -2,7 +2,6 @@ package io.github.varunvf.player.ui
 
 import android.graphics.Bitmap
 import android.os.SystemClock
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -76,7 +75,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
@@ -108,35 +106,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: ScoreViewModel = viewModel()) {
-    val track by vm.currentTrack.collectAsStateWithLifecycle()
-    val practice by vm.practice.state.collectAsStateWithLifecycle()
-    val song = track?.takeIf { it.id == trackId }
-    // Practice mode ends when the next song starts, and this is for the song that was practised.
-    val over = song == null || practice == null
-    val shown = remember { mutableStateOf(false) }
-    // Leaving goes back to playing normally, unless the song was being practised before.
-    var started by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (vm.practice.state.value?.practice?.trackId != trackId) {
-            started = true
-            vm.startPractising(trackId)
-        }
-    }
-    val back = {
-        scores.hear(null)
-        if (started) vm.practice.stop()
-        onBack()
-    }
-    BackHandler { back() }
-    LaunchedEffect(over) { if (over && shown.value) back() else if (!over) shown.value = true }
+    val practised = rememberPractisedSong(vm, trackId, onBack, onLeave = { scores.hear(null) })
+    val back = practised.leave
+    val song = practised.song
     if (song == null) return
     LaunchedEffect(song.id) { scores.open(song) }
 
-    val view = LocalView.current
-    DisposableEffect(view) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
     // File managers don't know these types, so allow any and check the contents.
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) scores.add(uri) }
     val choose = { pick.launch(arrayOf("*/*")) }
@@ -189,9 +164,9 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
         bottomBar = {
             val timing = scores.timing
             if (sheet != null && timing != null) {
-                ScoreControls(vm, { if (liningUp) LiningUp(vm, scores, timing) { liningUp = false } }) { LoopedBars(vm, timing, it) }
+                PractiseControls(vm, { if (liningUp) LiningUp(vm, scores, timing) { liningUp = false } }) { LoopedBars(vm, timing, it) }
             } else if (pages != null) {
-                ScoreControls(vm, { if (liningUp) SetTurns(vm, scores, pages, wide) { liningUp = false } }) { LoopedPage(vm, scores.turns, song, it) }
+                PractiseControls(vm, { if (liningUp) SetTurns(vm, scores, pages, wide) { liningUp = false } }) { LoopedPage(vm, scores.turns, song, it) }
             }
         },
     ) { pad ->
@@ -503,7 +478,7 @@ private fun TurnPages(list: LazyListState, layout: SheetLayout, cursor: State<Cu
 
 /** Playing, the speed and the loop, with [above] over them while something is being set up. */
 @Composable
-private fun ScoreControls(vm: MainViewModel, above: @Composable () -> Unit, loop: @Composable (Practice) -> Unit) {
+fun PractiseControls(vm: MainViewModel, above: @Composable () -> Unit, loop: @Composable (Practice) -> Unit) {
     val player by vm.player.state.collectAsStateWithLifecycle()
     val state by vm.practice.state.collectAsStateWithLifecycle()
     val practice = state?.practice ?: return
@@ -576,7 +551,7 @@ D|-----2-------2---|
 A|-----------------|
 E|-0---------------|"""
 /** From here there's room beside the song's name for more buttons. */
-private const val WIDE_DP = 600
+const val WIDE_DP = 600
 private const val SPEED_STEP = 5
 private const val LOOSE_MS = 20.0
 private const val PAUSED_MS = 100L

@@ -26,7 +26,7 @@ private class Feature(val icon: ImageVector, val name: String, val about: String
 private val features = listOf(
     Feature(EarshotIcons.Speed, "Practise a song", "Loop a part, slow it down or change its key. Tap Practice while a song is open."),
     Feature(EarshotIcons.Tuner, "Tuner", "Tune any instrument, or a guitar string by string. Tap the tuning fork in the library."),
-    Feature(EarshotIcons.Note, "Notes and lyrics", "Write a note on a song, or on a moment in it. Lyrics follow along if they're timed."),
+    Feature(EarshotIcons.Note, "Notes and lyrics", "Write a note on a song, or on a moment in it. Type or paste lyrics, and tap along once to make them follow the song."),
     Feature(EarshotIcons.Stage, "Stage mode", "Turn a playlist you made into a setlist in large type, worked by a foot pedal if you have one."),
     Feature(EarshotIcons.Smart, "Playlists that fill themselves", "Most played, not heard lately, or rules you set."),
     Feature(EarshotIcons.Queue, "Several queues", "Set a queue aside to play something else, and come back to it later."),

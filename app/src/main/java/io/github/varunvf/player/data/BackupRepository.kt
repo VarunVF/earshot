@@ -204,7 +204,9 @@ class BackupRepository(
             )
             json.put(
                 "lyrics",
-                database.lyricsDao().getAll().toJson { JSONObject().put("song", it.trackId).put("text", it.text) },
+                database.lyricsDao().getAll().toJson {
+                    JSONObject().put("song", it.trackId).put("text", it.text).apply { if (it.typed) put("typed", true) }
+                },
             )
             json.put(
                 "sections",
@@ -388,7 +390,7 @@ class BackupRepository(
         val present = dao.getAll().mapTo(HashSet()) { it.trackId }
         dao.saveAll(
             json.objects("lyrics").mapNotNull { saved ->
-                songs[saved.getLong("song")]?.takeIf(present::add)?.let { SavedLyrics(it, saved.getString("text")) }
+                songs[saved.getLong("song")]?.takeIf(present::add)?.let { SavedLyrics(it, saved.getString("text"), saved.optBoolean("typed")) }
             },
         )
     }

@@ -1,15 +1,12 @@
 package io.github.varunvf.player.ui
 
 import android.text.format.DateUtils
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,8 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,7 +24,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -52,6 +46,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -59,9 +54,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.varunvf.player.data.Lyrics
 import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.Track
 import kotlinx.coroutines.delay
@@ -135,22 +128,24 @@ fun AddNote(vm: MainViewModel, track: Track, position: (() -> Long)?) {
 @Composable
 fun AddNoteButton(vm: MainViewModel, track: Track, position: () -> Long) {
     NoteAdder(vm, track, position) { now, add ->
-        Button(
-            onClick = add,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.secondary,
-                contentColor = MaterialTheme.colorScheme.onSecondary,
-            ),
-            contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
-        ) {
-            Icon(EarshotIcons.Plus, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(
-                "Add note at ${formatPosition(now ?: 0)}",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 6.dp),
-            )
-        }
+        PaneButton("Add note at ${formatPosition(now ?: 0)}", EarshotIcons.Plus, onClick = add)
+    }
+}
+
+/** The one thing to do at the top of a pane in the player. */
+@Composable
+fun PaneButton(text: String, icon: ImageVector, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = modifier,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.secondary,
+            contentColor = MaterialTheme.colorScheme.onSecondary,
+        ),
+        contentPadding = PaddingValues(start = 12.dp, end = 16.dp),
+    ) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+        Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
@@ -304,71 +299,4 @@ private fun NoteDialog(note: Note, onSave: (Note) -> Unit, onDismiss: () -> Unit
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
-}
-
-/** Lyrics that follow the song if they have times. Tapping a line goes there. */
-@Composable
-fun LyricsPane(vm: MainViewModel, track: Track, position: () -> Long) {
-    val found by remember(track.id) { vm.lyricsFor(track) }.collectAsStateWithLifecycle(null)
-    // File managers disagree on the type of an .lrc file, so allow any and check the contents.
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) vm.addLyrics(track, uri)
-    }
-    val result = found ?: return // Still reading the file.
-    val lyrics = result.lyrics
-    if (lyrics == null) {
-        Column(
-            Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text("No lyrics in this song's file", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(onClick = { pick.launch(arrayOf("*/*")) }) { Text("Add an .lrc or text file") }
-        }
-        return
-    }
-    LyricLines(lyrics, position, onSeek = vm.player::seekTo) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = { pick.launch(arrayOf("*/*")) }) { Text("Use another file") }
-            if (result.addedByUser) {
-                TextButton(onClick = { vm.removeLyrics(track) }) { Text("Remove these lyrics") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun LyricLines(lyrics: Lyrics, position: () -> Long, onSeek: (Long) -> Unit, footer: @Composable () -> Unit) {
-    val current by remember(lyrics) { derivedStateOf { if (lyrics.synced) lyrics.lineAt(position()) else -1 } }
-    val list = rememberLazyListState()
-    LaunchedEffect(lyrics, current) {
-        // Leaves the list alone while the user is scrolling through it.
-        if (current >= 0 && !list.isScrollInProgress) {
-            list.animateScrollToItem(current, scrollOffset = -list.layoutInfo.viewportSize.height / 3)
-        }
-    }
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        state = list,
-        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 16.dp),
-    ) {
-        itemsIndexed(lyrics.lines) { index, line ->
-            val time = line.timeMs
-            Text(
-                line.text.ifEmpty { " " },
-                // Not in the lettering of headings, which the song's title just below has.
-                style = MaterialTheme.typography.run { if (lyrics.synced) titleMedium.copy(fontSize = 19.sp, lineHeight = 27.sp) else bodyLarge },
-                color = when {
-                    !lyrics.synced -> MaterialTheme.colorScheme.onSurface
-                    index == current -> MaterialTheme.colorScheme.primary
-                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (time != null) Modifier.clickable { onSeek(time) } else Modifier)
-                    .padding(vertical = if (lyrics.synced) 8.dp else 2.dp),
-            )
-        }
-        item(key = "footer") { footer() }
-    }
 }

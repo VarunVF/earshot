@@ -33,7 +33,7 @@ import io.github.varunvf.player.data.Track
 private enum class Screen {
     Library, Playlists, Favourites, Settings, // The main screens. See MainTab.
     NowPlaying, Folders, Review, Album, Artist, Genre, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage,
-    Equaliser, Stats, YearReview, Intro, RemovedSongs, Score, Tuner,
+    Equaliser, Stats, YearReview, Intro, RemovedSongs, Score, Tuner, EditLyrics, SyncLyrics,
 }
 
 /** Opens the player with its practice tools. */
@@ -156,10 +156,16 @@ private fun MainFlow(vm: MainViewModel) {
                     onOpenQueue = { open(Route(Screen.Queue)) },
                     onOpenScore = { open(Route(Screen.Score, it.id.toString())) },
                     onOpenTuner = openTuner,
+                    lyricsActions = LyricsActions(
+                        onEdit = { open(Route(Screen.EditLyrics, it.id.toString())) },
+                        onSync = { open(Route(Screen.SyncLyrics, it.id.toString())) },
+                    ),
                     practising = route.arg == PRACTICE,
                 )
                 Screen.Queue -> QueueScreen(vm, onBack = back)
                 Screen.Score -> ScoreScreen(vm, route.arg.toLong(), onBack = back)
+                Screen.EditLyrics -> EditLyricsScreen(vm, route.arg.toLong(), onBack = back)
+                Screen.SyncLyrics -> SyncLyricsScreen(vm, route.arg.toLong(), onBack = back)
                 Screen.Settings -> SettingsScreen(
                     vm,
                     bottomBar = bottomBar,
@@ -228,13 +234,16 @@ private val MainTab.screen: Screen
         MainTab.Settings -> Screen.Settings
     }
 
+/** Screens that the player opens, and that go back to it. */
+private val fromPlayer = setOf(Screen.Queue, Screen.Score, Screen.Tuner, Screen.EditLyrics, Screen.SyncLyrics)
+
 /** The player slides up over the rest and back down. Main screens swap at once, and others fade. */
 private fun transition(from: Screen, to: Screen): ContentTransform {
     val main = MainTab.entries.map { it.screen }
     return when {
         from in main && to in main -> EnterTransition.None togetherWith ExitTransition.None
-        to == Screen.NowPlaying && from != Screen.Queue && from != Screen.Score && from != Screen.Tuner -> slideInVertically { it } togetherWith fadeOut(targetAlpha = 0.5f)
-        from == Screen.NowPlaying && to != Screen.Queue && to != Screen.Score && to != Screen.Tuner ->
+        to == Screen.NowPlaying && from !in fromPlayer -> slideInVertically { it } togetherWith fadeOut(targetAlpha = 0.5f)
+        from == Screen.NowPlaying && to !in fromPlayer ->
             (fadeIn(initialAlpha = 0.5f) togetherWith slideOutVertically { it }).apply { targetContentZIndex = -1f }
         else -> fadeIn(tween(180)) togetherWith fadeOut(tween(120))
     }

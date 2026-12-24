@@ -69,7 +69,7 @@ class BackupTest {
         oldPhone.playlistDao().create(Playlist(name = "Evening", createdAt = 1), listOf(12, 11, 12))
         oldPhone.noteDao().save(Note(trackId = 11, positionMs = 61_000, text = "Bridge", createdAt = 2))
         oldPhone.noteDao().save(Note(trackId = 12, positionMs = null, text = "Capo 2", createdAt = 3))
-        oldPhone.lyricsDao().saveAll(listOf(SavedLyrics(12, "la la")))
+        oldPhone.lyricsDao().saveAll(listOf(SavedLyrics(12, "la la"), SavedLyrics(11, "[00:01.250]One\nTwo", typed = true)))
         SmartPlaylistRepository(oldPhone).save(0, "Loved", SmartRules(listOf(SmartRule(SmartField.Favourite, SmartOp.Yes))))
         oldPhone.practiceDao().saveSection(Section(trackId = 11, name = "Bridge", startMs = 60_000, endMs = 80_000))
         oldPhone.practiceDao().save(Practice(11, speed = 70, loopStartMs = 10_000, loopEndMs = 80_000, trainer = true, cents = -8, gapMs = 2000, parts = "10000-20000,60000-80000", bpmChosen = true, repeatsDone = 3, beatAtMs = 12_340))
@@ -126,6 +126,8 @@ class BackupTest {
         assertEquals(listOf(Triple(0L, 0, null), Triple(5_000L, -3, false), Triple(0L, 0, null)), options)
         assertEquals(30, settings.resumeFromMinutes.first())
         assertEquals(listOf("Bridge"), newPhone.noteDao().observe(tide.id).first().map { it.text })
+        assertEquals(SavedLyrics(tide.id, "[00:01.250]One\nTwo", typed = true), newPhone.lyricsDao().get(tide.id))
+        assertEquals(listOf(false, true), newPhone.lyricsDao().getAll().map { it.typed }.sorted())
     }
 
     @Test
