@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -93,6 +95,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.SavedScore
+import io.github.varunvf.player.data.SongTuning
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.playback.SongClock
@@ -103,6 +106,7 @@ import io.github.varunvf.player.score.ScoreShelf.Companion.arePictures
 import io.github.varunvf.player.score.ScoreTiming
 import io.github.varunvf.player.score.SheetColours
 import io.github.varunvf.player.score.SheetLayout
+import io.github.varunvf.player.score.TabTuning
 import io.github.varunvf.player.score.TextTab
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -161,6 +165,7 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
                                 if (pages != null && pages.count > 1) "Page turns" to { liningUp = true } else null,
                                 if (opened?.arePictures == true) "Pictures" to { arranging = true } else "Use pictures" to { picker.pick() },
                                 (if (scores.text == null) "Paste a tab" else "Edit this tab") to { typing = true },
+                                scores.tuning?.takeIf { it.differs && it.prefersSong }?.written?.let { "Use the tab's ${it.name}" to { scores.preferSongTuning(false) } },
                                 "Use another file" to choose,
                                 "Remove this score" to { liningUp = false; scores.remove() },
                             ),
@@ -189,6 +194,7 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
                 sheet == null -> NoScore(scores.missing, choose, { picker.pick() }) { typing = true }
                 else -> {
                     if (scores.skipped.isNotEmpty()) SkippedRow(scores.skipped, onFix = { typing = true }) { scores.skipped = emptyList() }
+                    scores.tuning?.let { TuningRow(vm, scores, song, it) }
                     Choices(scores)
                     val made = scores.making
                     if (made != null) LinearProgressIndicator({ made }, Modifier.fillMaxWidth()) else if (scores.listening) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -237,6 +243,28 @@ private fun SkippedRow(skipped: List<TextTab.Skipped>, onFix: () -> Unit, onHide
         SkippedLines(skipped, Modifier.weight(1f))
         TextButton(onClick = onFix) { Text("Fix") }
         IconButton(onClick = onHide) { Icon(EarshotIcons.Close, contentDescription = "Hide") }
+    }
+}
+
+/** Says when a text tab is written for a different tuning from the song's, as the tuner does. */
+@Composable
+private fun TuningRow(vm: MainViewModel, scores: ScoreViewModel, song: Track, tuning: TabTuning) {
+    val songs = tuning.songs
+    val written = tuning.written
+    if (!tuning.differs || tuning.prefersSong || songs == null || written == null) return
+    val colours = MaterialTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .background(colours.surfaceContainer, RoundedCornerShape(16.dp))
+            .padding(start = 16.dp, end = 16.dp, top = 10.dp),
+    ) {
+        Text("Song uses ${songs.name}. This tab is in ${written.name}.", style = MaterialTheme.typography.bodyMedium, color = colours.secondary)
+        FlowRow {
+            TextButton(onClick = { scores.preferSongTuning(true) }, contentPadding = PaddingValues(end = 16.dp)) { Text("Use ${songs.name}") }
+            TextButton(onClick = { vm.setSongTuning(SongTuning(song.id, written.toString(), tuning.capo)) }, contentPadding = PaddingValues(end = 16.dp)) { Text("Save ${written.name}") }
+        }
     }
 }
 

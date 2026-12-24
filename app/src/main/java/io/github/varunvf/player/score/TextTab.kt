@@ -1,5 +1,8 @@
 package io.github.varunvf.player.score
 
+import io.github.varunvf.player.data.SongTuning
+import io.github.varunvf.player.tuner.Instrument
+import io.github.varunvf.player.tuner.Tuning
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -10,8 +13,8 @@ import kotlin.math.roundToInt
 object TextTab {
     fun isTab(text: String): Boolean = toAlphaTex(text, "", 120) != null
 
-    /** The tab in alphaTab's own language, or null if there isn't one in [text]. */
-    fun toAlphaTex(text: String, title: String, bpm: Int): String? {
+    /** The tab in alphaTab's own language, or null if there isn't one in [text]. [tuning] is as [tuning] gives it. */
+    fun toAlphaTex(text: String, title: String, bpm: Int, tuning: TabTuning? = tuning(text, null, false)): String? {
         val lines = text.lines()
         val systems = systems(lines)
         val count = systems.firstOrNull()?.size ?: return null
@@ -20,11 +23,17 @@ object TextTab {
         val slots = SLOTS_IN_WHOLE * beats / unit
         val bars = alike.flatMap { system -> bars(system.map { it.notes }) }
         if (bars.isEmpty()) return null
-        val instrument = if (count == 4) "electricbassfinger" else "acousticguitarsteel"
+        val instrument = tuning?.instrument ?: return null
+        val sound = when (instrument) {
+            Instrument.Bass -> "electricbassfinger"
+            Instrument.Guitar -> "acousticguitarsteel"
+            Instrument.Ukulele -> "acousticguitarnylon"
+        }
+        val strings = tuning.used ?: if (count == 4) BASS else Tuning.Standard
         val name = title.replace("\\", "").replace("\"", "'")
         return buildString {
-            append("\\title \"$name\"\n\\tempo $bpm\n\\track \"${if (count == 4) "Bass" else "Guitar"}\" { instrument $instrument }\n")
-            append("\\staff { tabs }\n\\tuning (${tuning(alike.first()).joinToString(" ")})\n\\ts ($beats $unit)\n")
+            append("\\title \"$name\"\n\\tempo $bpm\n\\track \"$instrument\" { instrument $sound }\n")
+            append("\\staff { tabs }\n\\tuning (${strings.strings.asReversed().joinToString(" ", transform = ::noteName)})\n${if (tuning.capo > 0) "\\capo ${tuning.capo}\n" else ""}\\ts ($beats $unit)\n")
             append(bars.joinToString(" |\n") { beats(it, slots) })
         }
     }
@@ -112,16 +121,23 @@ object TextTab {
         lines.filter { !isString(it) }.firstNotNullOfOrNull(TIME::find)
             ?.let { it.groupValues[1].toInt() to it.groupValues[2].toInt() } ?: (4 to 4)
 
-    /** Each string's note. The names beside the strings say if they're tuned differently, as in drop D. */
-    private fun tuning(system: List<TabLine>): List<String> {
-        val usual = if (system.size == 4) BASS else GUITAR
-        // Some tabs leave the names out, or only name some.
-        if (system.any { it.name.isEmpty() }) return usual.map(::noteName)
-        return system.zip(usual) { line, note ->
-            val named = NOTES.getValue(line.name[0].uppercaseChar()) + when (line.name.drop(1)) { "#" -> 1; "b" -> -1; else -> 0 }
-            noteName((note - 6..note + 5).minBy { abs(it - note) + if ((it - named).mod(12) == 0) 0 else 100 })
-        }
+    /** What the letters beside the strings say, as in drop D. Null if some are missing, as they are in some tabs. */
+    private fun written(system: List<TabLine>, song: SongTuning?): Tuning? {
+        if (system.any { it.name.isEmpty() }) return null
+        val songs = song?.tuning?.takeIf { it.instrument == Instrument.Ukulele && it.strings.size == system.size }
+        val usual = songs ?: if (system.size == 4) BASS else Tuning.Standard
+        // Tabs have the highest string at the top.
+        return Tuning(
+            system.asReversed().zip(usual.strings) { line, note ->
+                val named = NOTES.getValue(line.name[0].uppercaseChar()) + when (line.name.drop(1)) { "#" -> 1; "b" -> -1; else -> 0 }
+                (note - 6..note + 5).minBy { abs(it - note) + if ((it - named).mod(12) == 0) 0 else 100 }
+            },
+        )
     }
+
+    /** How the tab in [text] is tuned, for a song that's set to [song]. Null if there isn't a tab in it. */
+    fun tuning(text: String, song: SongTuning?, prefersSong: Boolean): TabTuning? =
+        systems(text.lines()).firstOrNull()?.let { TabTuning(it.size, written(it, song), song, prefersSong) }
 
     private fun noteName(note: Int) = "${NAMES[note % 12]}${note / 12 - 1}"
 
@@ -217,8 +233,7 @@ object TextTab {
     private const val WIDEST_BEND = 5
     private val HARMONICS = setOf(3, 4, 5, 7, 9, 12, 16, 17, 19, 24)
 
-    private val GUITAR = listOf(64, 59, 55, 50, 45, 40)
-    private val BASS = listOf(43, 38, 33, 28)
+    private val BASS = Instrument.Bass.presets.first().tuning
     private val NOTES = mapOf('C' to 0, 'D' to 2, 'E' to 4, 'F' to 5, 'G' to 7, 'A' to 9, 'B' to 11)
     private val NAMES = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 

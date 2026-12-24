@@ -28,6 +28,7 @@ import androidx.room.RoomDatabase
 // 14: tabs and scores (0.9.0)
 // 15: a tuning and capo for each song (0.11.0)
 // 16: lyrics the user has typed or timed (0.13.0)
+// 17: tabs that are played in their song's tuning (0.17.0)
 @Database(
     entities = [
         Track::class,
@@ -48,7 +49,7 @@ import androidx.room.RoomDatabase
         SavedScore::class,
         SongTuning::class,
     ],
-    version = 16,
+    version = 17,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -64,6 +65,7 @@ import androidx.room.RoomDatabase
         AutoMigration(from = 13, to = 14),
         AutoMigration(from = 14, to = 15),
         AutoMigration(from = 15, to = 16),
+        AutoMigration(from = 16, to = 17),
     ],
     exportSchema = true,
 )

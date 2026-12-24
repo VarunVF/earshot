@@ -5,6 +5,7 @@ import android.net.Uri
 import io.github.varunvf.player.data.SavedScore
 import io.github.varunvf.player.data.ScoreDao
 import io.github.varunvf.player.data.Track
+import io.github.varunvf.player.data.TuningDao
 import io.github.varunvf.player.data.decodeText
 import io.github.varunvf.player.data.isPicture
 import io.github.varunvf.player.data.readUpTo
@@ -35,8 +36,8 @@ sealed interface OpenScore {
     val saved: SavedScore
 }
 
-/** One that Earshot reads and draws itself. [text] is what it was read from if it's a text tab, for changing it. */
-class OpenSheet(val sheet: Sheet, override val saved: SavedScore, val text: String?) : OpenScore
+/** One that Earshot reads and draws itself. [text] is what it was read from if it's a text tab, for changing it, and [tuning] is how it's tuned. */
+class OpenSheet(val sheet: Sheet, override val saved: SavedScore, val text: String?, val tuning: TabTuning?) : OpenScore
 
 /** A PDF or pictures. [pages] is null if Earshot only has its page turns, as after restoring a backup that it was too big for. */
 class OpenPages(override val saved: SavedScore, val pages: ScorePages?) : OpenScore
@@ -48,6 +49,7 @@ class OpenPages(override val saved: SavedScore, val pages: ScorePages?) : OpenSc
 class ScoreShelf(
     private val context: Context,
     private val scores: ScoreDao,
+    private val tunings: TuningDao,
     private val folder: File = File(context.filesDir, "scores"),
 ) {
     /** Held while a file may be saved but not with a song yet, so that it isn't cleared away as unused. */
@@ -101,14 +103,16 @@ class ScoreShelf(
 
     private suspend fun addSheet(track: Track, file: ByteArray): OpenSheet {
         val before = scores.get(track.id)?.takeIf { !it.isPaged }?.let { open(track) } as? OpenSheet
-        val fresh = read(file, SavedScore(track.id, nameOf(file)), track)
+        var fresh = read(file, SavedScore(track.id, nameOf(file)), track)
+        // The choice of tuning stands for as long as the letters do.
+        if (before?.saved?.prefersSongTuning == true && before.tuning?.written == fresh.tuning?.written) fresh = read(file, fresh.saved.copy(prefersSongTuning = true), track)
         // Correcting a text tab doesn't move its bars.
         val same = before?.text != null && fresh.text != null && before.sheet.bars.size == fresh.sheet.bars.size
         val saved = if (same) fresh.saved.copy(marks = before.saved.marks, notation = before.saved.notation) else fresh.saved
         save(file)
         scores.save(saved)
         sounds(track.id).forEach { it.delete() }
-        return OpenSheet(fresh.sheet, saved, fresh.text)
+        return OpenSheet(fresh.sheet, saved, fresh.text, fresh.tuning)
     }
 
     /** PDFs can be big, so they're never held in memory whole. */
@@ -171,6 +175,9 @@ class ScoreShelf(
     suspend fun saveTurns(trackId: Long, turns: PageTurns) = scores.setMarks(trackId, turns.toString())
 
     suspend fun saveShown(trackId: Long, part: Int, notation: Notation) = scores.setShown(trackId, part, notation.name)
+
+    /** For a text tab. Open it again to have it in the other tuning. */
+    suspend fun savePrefersSongTuning(trackId: Long, prefers: Boolean) = scores.setPrefersSongTuning(trackId, prefers)
 
     /** Runs [block], which can save files and say which songs they're for, then deletes any that no song uses. */
     suspend fun <T> change(block: suspend () -> T): T = withContext(Dispatchers.IO) {
@@ -239,19 +246,24 @@ class ScoreShelf(
         return name
     }
 
-    private fun read(bytes: ByteArray, saved: SavedScore, track: Track): OpenSheet {
+    private suspend fun read(bytes: ByteArray, saved: SavedScore, track: Track): OpenSheet {
         var text: String? = null
+        var tuning: TabTuning? = null
+        val song = tunings.get(track.id)
         val sheet = Sheet.read(bytes) {
             text = decodeText(bytes)
-            TextTab.toAlphaTex(text, track.title, TEXT_TAB_BPM) ?: TextTab.skipped(text).firstOrNull()?.let { throw BrokenTabException(it) }
+            tuning = TextTab.tuning(text, song, saved.prefersSongTuning)
+            TextTab.toAlphaTex(text, track.title, TEXT_TAB_BPM, tuning) ?: TextTab.skipped(text).firstOrNull()?.let { throw BrokenTabException(it) }
         }
-        return OpenSheet(sheet, saved, text)
+        return OpenSheet(sheet, saved, text, tuning)
     }
 
     /** Some of the parts as sound that can take the recording's place. Made once and kept in the cache. */
     suspend fun sound(trackId: Long, sheet: Sheet, parts: Set<Int>, timing: ScoreTiming, onProgress: (Float) -> Unit): File =
         withContext(Dispatchers.Default) {
-            val name = "$trackId-${parts.sorted().joinToString("+")}-${Integer.toHexString(timing.bars.map { timing.songMs(it.startMs).toInt() }.hashCode())}.wav"
+            val times = timing.bars.map { timing.songMs(it.startMs).toInt() }
+            // A text tab's notes change with its tuning.
+            val name = "$trackId-${parts.sorted().joinToString("+")}-${Integer.toHexString(31 * times.hashCode() + sheet.notes.map { it.key }.hashCode())}.wav"
             val file = File(cache, name)
             if (!file.exists()) {
                 // Earlier ones were for other parts, or lined up differently, and they're big.

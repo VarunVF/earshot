@@ -1,0 +1,8 @@
+Text tabs use your song's tuning and capo.
+
+- If the letters beside the strings don't match your song's tuning, Earshot says so above the tab. It plays what the tab says, and you can use the song's tuning instead or save the tab's
+- A tab without letters is played in your song's tuning
+- Your song's capo makes the notes sound higher, as it does on a guitar
+- Ukulele tabs work, if the song is set to a ukulele tuning
+
+This is for tabs written as text. Guitar Pro and MusicXML files have their own tuning. Updating keeps your library.

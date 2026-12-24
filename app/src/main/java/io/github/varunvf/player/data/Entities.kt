@@ -148,6 +148,8 @@ data class SavedScore(
     /** What was shown last: which instrument, and how it's written. Null until the user picks. */
     val part: Int? = null,
     val notation: String? = null,
+    /** For a text tab: whether to use the song's tuning, even though the letters beside the strings say another. */
+    @ColumnInfo(defaultValue = "0") val prefersSongTuning: Boolean = false,
 )
 
 /** How an instrument is set up for a song. */
