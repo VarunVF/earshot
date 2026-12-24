@@ -1,0 +1,8 @@
+A tuner that hears softer playing, and smoother menus and number boxes.
+
+- The tuner picks up softer playing and noisier rooms
+- A song's own tuning has its own row in the tuner, which says when you've switched to another
+- Going into a number or a time selects all of it, so typing replaces it
+- The tuning menus open beside what you tapped
+
+Updating keeps your library.

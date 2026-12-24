@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -123,7 +124,7 @@ class TunerScreenTest {
     fun tunesTheStringsOfASongsTuning() {
         runBlocking { app.database.tuningDao().save(SongTuning(1, "38 45 50 55 59 64", capo = 2)) }
         open(songId = 1)
-        waitFor(hasText("Tide · Drop D, capo 2"))
+        waitFor(hasText("Drop D · Capo 2", substring = true))
         play(39)
         waitFor(hasContentDescription("1 semitone sharp, tune down"))
         play(38)
@@ -174,7 +175,10 @@ class TunerScreenTest {
         waitFor(hasText("Bass"))
         compose.onNodeWithText("Bass").performClick()
         waitFor(hasText("2 on each side"))
-        compose.onNodeWithText("2 on each side").performScrollTo().performClick()
+        val picked = compose.onNodeWithText("2 on each side", useUnmergedTree = true).performScrollTo().fetchSemanticsNode().boundsInWindow
+        compose.onNodeWithText("2 on each side").performClick()
+        val option = compose.onNodeWithText("4 on one side", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("The menu opens at ${option.positionOnScreen}, away from $picked", option.positionOnScreen.x > picked.left - 80)
         compose.onNodeWithText("4 on one side").performClick()
         waitFor(hasText("4 on one side"))
         compose.onNodeWithText("Guitar").performClick()
@@ -183,6 +187,33 @@ class TunerScreenTest {
         compose.onNodeWithText("Ukulele").performClick()
         waitFor(hasContentDescription("String 4, G"))
         compose.onNodeWithText("Tuning pegs").assertDoesNotExist()
+    }
+
+    @Test
+    fun saysWhenTheTuningIsntTheSongs() {
+        open(songId = 1)
+        waitFor(hasText("No tuning set"))
+        compose.onNodeWithText("Set tuning").assertExists()
+        fun saved() = runBlocking { app.database.tuningDao().observe(1).first() }
+        runBlocking { app.database.tuningDao().save(SongTuning(1, Tuning.Standard.toString(), capo = 3)) }
+        waitFor(hasText("Standard · Capo 3"))
+        fun pickDropD() {
+            compose.onNode(hasText("Tuning") and hasText("Standard")).performScrollTo().performClick()
+            compose.onNodeWithText("Drop D").performClick()
+            waitFor(hasText("Song uses Standard. You're in Drop D."))
+        }
+
+        pickDropD()
+        waitFor(hasContentDescription("String 6, D"))
+        assertEquals("Standard tuning, capo 3", saved().toString())
+        compose.onNodeWithText("Back to Standard").performScrollTo().performClick()
+        waitFor(hasContentDescription("String 6, E"))
+        compose.onNodeWithText("Standard · Capo 3").assertExists()
+
+        pickDropD()
+        compose.onNodeWithText("Save Drop D").performScrollTo().performClick()
+        waitFor(hasText("Drop D · Capo 3"))
+        assertEquals("Drop D, capo 3", saved().toString())
     }
 
     @Test

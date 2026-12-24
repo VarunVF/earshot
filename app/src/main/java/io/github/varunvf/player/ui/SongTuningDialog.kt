@@ -128,39 +128,43 @@ fun TuningPicker(tuning: Tuning?, onPick: (Tuning?) -> Unit, none: String? = nul
 fun Choice(label: String, picked: String, options: List<Triple<String, String?, () -> Unit>>) {
     var open by remember { mutableStateOf(false) }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-    Box {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable(onClickLabel = "Change", role = Role.DropdownList) { open = true }
-                .heightIn(min = 48.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(label)
-            Text(
-                picked,
-                Modifier.weight(1f),
-                style = MaterialTheme.typography.titleSmall,
-                textAlign = TextAlign.End,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(EarshotIcons.Down, contentDescription = null, tint = quiet)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            options.forEachIndexed { i, (name, about, pick) ->
-                if (i > 0 && name == "Custom") HorizontalDivider()
-                DropdownMenuItem(
-                    text = {
-                        Column {
-                            Text(name)
-                            if (about != null) Text(about, style = MaterialTheme.typography.bodySmall, color = quiet)
-                        }
-                    },
-                    onClick = { open = false; pick() },
-                )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClickLabel = "Change", role = Role.DropdownList) { open = true }
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(label)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            // Only as wide as what's picked, because the menu opens beside it.
+            Box {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        picked,
+                        Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(EarshotIcons.Down, contentDescription = null, tint = quiet)
+                }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    options.forEachIndexed { i, (name, about, pick) ->
+                        if (i > 0 && name == "Custom") HorizontalDivider()
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(name)
+                                    if (about != null) Text(about, style = MaterialTheme.typography.bodySmall, color = quiet)
+                                }
+                            },
+                            onClick = { open = false; pick() },
+                        )
+                    }
+                }
             }
         }
     }

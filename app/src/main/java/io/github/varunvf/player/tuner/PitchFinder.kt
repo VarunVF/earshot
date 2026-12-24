@@ -4,8 +4,16 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
+
+/** A pitch that was found in a sound. */
+data class Found(
+    val hz: Double,
+    /** How alike its waves are, up to 1. Noise around a note makes them less so. */
+    val clarity: Double,
+)
 
 /**
  * Finds the pitch of one note at a time, from any instrument. It looks for how far the sound has to be moved along to
@@ -18,22 +26,27 @@ class PitchFinder(private val sampleRate: Int) {
     private val likeness = FloatArray(longest + 2)
     private val sound = FloatArray(WINDOW)
 
-    /** The pitch of the [WINDOW] samples in [heard], from -1 to 1. Null if it's too quiet, or isn't a clear note. */
-    fun find(heard: FloatArray): Double? {
+    /** How loud the last sound was, up to 1. */
+    var level = 0.0
+        private set
+
+    /** The pitch of the [WINDOW] samples in [heard], from -1 to 1. Null if they're nothing like a note. */
+    fun find(heard: FloatArray): Found? {
         require(heard.size == WINDOW)
         val middle = heard.average().toFloat()
         for (i in heard.indices) sound[i] = heard[i] - middle
         val energy = sound.sumOf { (it * it).toDouble() }
-        if (sqrt(energy / WINDOW) < QUIETEST) return null
+        level = sqrt(energy / WINDOW)
+        if (level < SILENCE) return null
         compare(energy)
 
         // The peaks of likeness are at one wave, two waves and so on. The first of the high ones is one wave.
         val peaks = peaks()
         val best = peaks.maxOfOrNull { it.height } ?: return null
-        if (best < CLEAREST) return null
+        if (best < FAINTEST) return null
         val first = peaks.first { it.height >= best * NEARLY_BEST }
         if (first.at < shortest) return null
-        return sampleRate / sharpen(first.at)
+        return Found(sampleRate / sharpen(first.at), best)
     }
 
     /** Fills [likeness]: 1 where the sound moved along by that many samples is the same again, and -1 where it's upside down. */
@@ -103,11 +116,12 @@ class PitchFinder(private val sampleRate: Int) {
         const val LOWEST_HZ = 27.0
         const val HIGHEST_HZ = 4_800.0
 
-        /** Microphones made for measuring are very quiet, so this is only just above silence. */
-        private const val QUIETEST = 0.0003
+        /** The smallest steps that a recording is made of are half of this. */
+        private const val SILENCE = 0.00006
 
-        /** How alike the waves have to be. Talking and knocks fall short of it for most of the time. */
-        private const val CLEAREST = 0.8
+        /** How alike the waves have to be to find a note in noise, and to be sure of it from one look. */
+        private const val FAINTEST = 0.6
+        const val CLEAREST = 0.8
 
         /**
          * Chosen by trying it on recordings of 19 instruments. Any higher and a guitar string can be taken for one an octave
@@ -118,11 +132,68 @@ class PitchFinder(private val sampleRate: Int) {
 }
 
 /**
+ * Follows the notes in a sound as it comes in. Give it all of the sound, in order.
+ *
+ * A clear note counts at once. A fainter one has to hold its pitch for a moment and stand out from the sound of the room,
+ * so that soft playing is heard but talking, hiss and the hum of a fan aren't.
+ */
+class NoteFollower(sampleRate: Int, strings: Tuning? = null, a: Int = 440) {
+    private val finder = PitchFinder(sampleRate)
+
+    // Knowing which notes to expect leaves out much of the room's noise. Four times a string's pitch is enough to tell it by.
+    private val filter = if (strings == null) NoteFilter(sampleRate) else NoteFilter(
+        sampleRate,
+        rumbleHz = Notes.toHz(strings.strings.min(), a) * 0.75,
+        hissHz = (Notes.toHz(strings.strings.max(), a) * 4).coerceAtMost(NoteFilter.HISS_HZ),
+    )
+    private val window = FloatArray(PitchFinder.WINDOW)
+    private var samples = 0L
+    private val recent = ArrayDeque<Double>()
+
+    /** How loud the room is by itself: the quietest it's been, creeping up in case it has become louder. */
+    private var room = 1.0
+
+    /** The pitch in Hz once [new] has been added, or null if there's no note. */
+    fun next(new: FloatArray): Double? {
+        window.copyInto(window, 0, new.size)
+        for (i in new.indices) window[window.size - new.size + i] = filter.next(new[i])
+        // Until it's full, it sounds quieter than the room is.
+        samples += new.size
+        if (samples < window.size) return null
+        val found = finder.find(window)
+        room = min(room * ROOM_CREEP, finder.level)
+        if (found == null) {
+            recent.clear()
+            return null
+        }
+        recent.addLast(Notes.fromHz(found.hz, 440))
+        if (recent.size > STEADY) recent.removeFirst()
+        val clear = found.clarity >= PitchFinder.CLEAREST && finder.level >= QUIET
+        val steady = recent.size == STEADY && recent.max() - recent.min() < SAME_NOTE
+        return found.hz.takeIf { clear || steady && finder.level > room * ABOVE_ROOM }
+    }
+
+    private companion object {
+        /** Anything softer than this has to be steady as well as clear. Microphones made for measuring are very quiet. */
+        const val QUIET = 0.0003
+
+        /** About a fifth of a second, at 20 readings a second. */
+        const val STEADY = 4
+        const val SAME_NOTE = 0.4
+
+        const val ABOVE_ROOM = 1.25
+
+        /** Doubles in about 12 seconds, at 20 readings a second. */
+        const val ROOM_CREEP = 1.003
+    }
+}
+
+/**
  * Takes out what's below any note, such as rumble from the phone being handled, and hiss from above them. Give it all
  * the sound, in order.
  */
-class NoteFilter(sampleRate: Int) {
-    private val keep = exp(-2 * PI * RUMBLE_HZ / sampleRate).toFloat()
+class NoteFilter(sampleRate: Int, rumbleHz: Double = RUMBLE_HZ, hissHz: Double = HISS_HZ) {
+    private val keep = exp(-2 * PI * rumbleHz / sampleRate).toFloat()
     private var before = 0f
     private var above = 0f
 
@@ -136,7 +207,7 @@ class NoteFilter(sampleRate: Int) {
     private var out2 = 0f
 
     init {
-        val w = 2 * PI * HISS_HZ / sampleRate
+        val w = 2 * PI * hissHz / sampleRate
         val alpha = sin(w) / sqrt(2.0)
         b0 = ((1 - cos(w)) / 2 / (1 + alpha)).toFloat()
         a1 = (-2 * cos(w) / (1 + alpha)).toFloat()
@@ -154,7 +225,7 @@ class NoteFilter(sampleRate: Int) {
         return out
     }
 
-    private companion object {
+    companion object {
         const val RUMBLE_HZ = 20.0
         const val HISS_HZ = 4_000.0
     }
