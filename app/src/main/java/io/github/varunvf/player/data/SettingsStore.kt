@@ -16,6 +16,7 @@ import io.github.varunvf.player.playback.HeadsetButton
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
@@ -45,6 +46,7 @@ class SettingsStore(private val context: Context) {
     private val wallpaperColoursKey = booleanPreferencesKey("wallpaper_colours")
     private val closedPracticeGroupsKey = stringSetPreferencesKey("practice_groups_closed")
     private val tuningKey = intPreferencesKey("tuning_a_hz")
+    private val autoBackupKey = stringPreferencesKey("automatic_backups")
     private fun headsetKey(button: HeadsetButton) = stringPreferencesKey("headset_${button.name.lowercase()}")
     private fun pedalKey(pedal: Pedal) = stringPreferencesKey("pedal_${pedal.name.lowercase()}")
     private val songSortKey = stringPreferencesKey("sort_songs")
@@ -105,6 +107,14 @@ class SettingsStore(private val context: Context) {
             val before = it[closedPracticeGroupsKey] ?: emptySet()
             it[closedPracticeGroupsKey] = if (closed) before + group else before - group
         }
+    }
+
+    /** Null while automatic backups are off. */
+    val autoBackup: Flow<AutoBackupState?> =
+        context.dataStore.data.map { prefs -> prefs[autoBackupKey]?.let(AutoBackupState::parse) }.distinctUntilChanged()
+
+    suspend fun setAutoBackup(state: AutoBackupState?) {
+        context.dataStore.edit { if (state == null) it.remove(autoBackupKey) else it[autoBackupKey] = state.toJson() }
     }
 
     /** Files added to the phone up to this time (in seconds) were offered and dismissed. */
@@ -198,7 +208,7 @@ class SettingsStore(private val context: Context) {
         }
     }
 
-    private val notBackedUp: Set<Preferences.Key<*>> = setOf(setupDoneKey, dismissedUntilKey, detailsFilledKey)
+    private val notBackedUp: Set<Preferences.Key<*>> = setOf(setupDoneKey, dismissedUntilKey, detailsFilledKey, autoBackupKey)
     private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey, stageExplainedKey, wallpaperColoursKey)
     private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey + equaliserLevelsKey +
         Pedal.entries.map(::pedalKey) + HeadsetButton.entries.map(::headsetKey)

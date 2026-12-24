@@ -7,10 +7,12 @@ import androidx.room.withTransaction
 import io.github.varunvf.player.score.ScoreShelf
 import java.io.IOException
 import java.io.InputStream
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
@@ -43,17 +45,43 @@ class BackupRepository(
     private val covers: CustomCovers,
     private val scores: ScoreShelf,
 ) {
-    suspend fun backUp(uri: Uri) = withContext(Dispatchers.IO) {
-        val json = export().toString().toByteArray()
+    /** Everything that goes in a backup, except the images of the covers. */
+    class Contents(val json: ByteArray, val covers: Map<String, List<Long>>, val fingerprint: String)
+
+    suspend fun backUp(uri: Uri) = write(contents(), uri)
+
+    /** Gathers what the user has made. The fingerprint only changes when that does. */
+    suspend fun contents(): Contents = withContext(Dispatchers.IO) {
+        val json = export()
+        val covers = LinkedHashMap<String, List<Long>>()
+        for ((cover, songs) in database.trackDao().getAll().groupBy { it.cover }) {
+            if (cover != null) covers[cover] = songs.map { it.id }
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(json.toString().toByteArray())
+        val fingerprint = digest.digest(covers.toString().toByteArray()).joinToString("") { "%02x".format(it) }
+        Contents(json.put("createdAt", System.currentTimeMillis()).toString().toByteArray(), covers, fingerprint)
+    }
+
+    suspend fun write(contents: Contents, uri: Uri) = withContext(Dispatchers.IO) {
         // "wt" empties the file first, in case the user chose to replace a longer one.
         val file = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Couldn't open the file")
         GZIPOutputStream(file).buffered().use { out ->
-            out.write(json)
-            for ((cover, songs) in database.trackDao().getAll().groupBy { it.cover }) {
-                val image = cover?.let(covers::bytes) ?: continue
-                out.write("\n${songs.joinToString(",") { it.id.toString() }} ".toByteArray())
+            out.write(contents.json)
+            for ((cover, songs) in contents.covers) {
+                val image = covers.bytes(cover) ?: continue
+                out.write("\n${songs.joinToString(",")} ".toByteArray())
                 out.write(Base64.encode(image, Base64.NO_WRAP))
             }
+        }
+    }
+
+    /** Reads a backup through to the end, and throws if any of it is damaged or missing. */
+    suspend fun check(uri: Uri) = withContext(Dispatchers.IO) {
+        val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't open the file")
+        GZIPInputStream(input).use { file ->
+            val buffer = ByteArray(64 * 1024)
+            while (file.read(buffer) >= 0) ensureActive()
         }
     }
 
@@ -103,7 +131,7 @@ class BackupRepository(
     }
 
     private suspend fun export(): JSONObject {
-        val json = JSONObject().put("app", APP).put("format", FORMAT).put("createdAt", System.currentTimeMillis())
+        val json = JSONObject().put("app", APP).put("format", FORMAT)
         database.withTransaction {
             // Songs are saved as their files describe them, which is how a restore recognises them.
             val songs = database.trackDao().getAll()
@@ -495,6 +523,9 @@ class BackupRepository(
     private fun JSONObject.longOrNull(name: String) = if (isNull(name)) null else getLong(name)
 
     companion object {
+        /** A plain type, so the system's file picker doesn't add an ending of its own. */
+        const val MIME_TYPE = "application/octet-stream"
+
         private const val APP = "earshot"
 
         /** Goes up only if older versions of Earshot couldn't read the file. Extra parts are fine. */

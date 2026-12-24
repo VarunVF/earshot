@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
@@ -77,6 +79,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -468,6 +471,7 @@ enum class MainTab(val label: String, val icon: ImageVector) {
 fun MainBar(vm: MainViewModel, current: MainTab, onPick: (MainTab) -> Unit, onOpenPlayer: () -> Unit) {
     Column(Modifier.background(MaterialTheme.colorScheme.surface)) {
         MiniPlayer(vm, onOpenPlayer, atBottom = false)
+        val backups by vm.autoBackup.collectAsStateWithLifecycle()
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(Modifier.fillMaxWidth().navigationBarsPadding().selectableGroup()) {
             for (tab in MainTab.entries) {
@@ -478,7 +482,11 @@ fun MainBar(vm: MainViewModel, current: MainTab, onPick: (MainTab) -> Unit, onOp
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    Icon(tab.icon, contentDescription = null, tint = colour)
+                    // Backups run out of sight, so a dot leads to what's wrong with them.
+                    val problem = tab == MainTab.Settings && backups?.problem != null
+                    BadgedBox({ if (problem) Badge(Modifier.semantics { contentDescription = "Backup failed" }) }) {
+                        Icon(tab.icon, contentDescription = null, tint = colour)
+                    }
                     Text(tab.label, style = MaterialTheme.typography.labelMedium, color = colour, maxLines = 1)
                 }
             }

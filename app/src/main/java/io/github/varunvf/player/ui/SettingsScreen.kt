@@ -3,11 +3,13 @@
 package io.github.varunvf.player.ui
 
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -26,6 +28,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -36,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,12 +50,16 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.BuildConfig
+import io.github.varunvf.player.data.AutoBackup
+import io.github.varunvf.player.data.BackupProblem
+import io.github.varunvf.player.data.BackupRepository
 import io.github.varunvf.player.playback.GainMode
 import io.github.varunvf.player.playback.HeadsetButton
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import java.time.LocalDate
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -82,8 +90,7 @@ fun SettingsScreen(
         if (tree != null) vm.addLyricsFolder(tree)
     }
     val saveBackup = rememberLauncherForActivityResult(
-        // A plain type, so the system picker doesn't add an ending of its own.
-        ActivityResultContracts.CreateDocument("application/octet-stream"),
+        ActivityResultContracts.CreateDocument(BackupRepository.MIME_TYPE),
     ) { uri -> if (uri != null) vm.backUp(uri) }
     val restore = rememberRestore(vm)
 
@@ -245,12 +252,14 @@ fun SettingsScreen(
             )
 
             SettingSection("Backup")
+            AutoBackupSettings(vm)
             SettingRow(
                 EarshotIcons.Save,
                 "Back up",
                 "Save playlists, notes, lyrics, favourites, stats and settings to one file. Music isn't included",
                 { saveBackup.launch("earshot-${LocalDate.now()}.backup") },
             )
+            ShareBackup(vm)
             SettingRow(EarshotIcons.Restore, "Restore", "Adds what's in a backup. Nothing is removed", restore)
 
             SettingSection("Background playback")
@@ -280,6 +289,78 @@ fun SettingsScreen(
     }
 }
 
+/** Backups that save themselves to a folder: where, when the last one was, and what's wrong if one failed. */
+@Composable
+private fun AutoBackupSettings(vm: MainViewModel) {
+    val state by vm.autoBackup.collectAsStateWithLifecycle()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folder ->
+        if (folder != null) vm.setAutoBackupFolder(folder)
+    }
+    val pickFolder = { pick.launch(state?.folder?.let(Uri::parse) ?: AutoBackup.SUGGESTED_FOLDER) }
+    val on = state
+    SettingSwitch(
+        EarshotIcons.Refresh,
+        "Automatic backups",
+        if (on == null) "Pick a folder, and Earshot saves a backup there about once a day" else "About once a day, if something has changed",
+        on != null,
+        { if (it) pickFolder() else vm.setAutoBackupFolder(null) },
+    )
+    if (on == null) return
+    SettingRow(EarshotIcons.Folder, "Backup folder", "${on.folderName}. Keeps the last ${AutoBackup.KEEP}", pickFolder)
+    fun ago(ms: Long): CharSequence {
+        val now = System.currentTimeMillis()
+        return if (now - ms < DateUtils.MINUTE_IN_MILLIS) "just now" else DateUtils.getRelativeTimeSpanString(ms, now, DateUtils.MINUTE_IN_MILLIS)
+    }
+    val last = on.savedAt?.let { "Last backup: ${ago(it)}" } ?: "No backup yet"
+    val problem = on.problem
+    when {
+        vm.savingAutoBackup -> SettingRow(EarshotIcons.Clock, "Backing up…", last, {})
+        problem != null -> SettingRow(
+            EarshotIcons.Warning,
+            "The last backup failed",
+            when (problem) {
+                BackupProblem.FolderGone -> "Earshot can't reach the folder. Tap to pick it again, or put the SD card back in"
+                BackupProblem.StorageFull -> "There's no room left. Free up some space, then tap to try again"
+                BackupProblem.Other -> "Tap to try again, or pick another folder"
+            } + ". $last",
+            if (problem == BackupProblem.FolderGone) pickFolder else vm::backUpNow,
+            warning = true,
+        )
+        else -> SettingRow(
+            EarshotIcons.Clock,
+            last,
+            if (on.savedAt != on.checkedAt && on.checkedAt != null) {
+                "Nothing new to save when Earshot checked ${ago(on.checkedAt)}. Tap to back up now"
+            } else {
+                "Tap to back up now"
+            },
+            vm::backUpNow,
+        )
+    }
+}
+
+/** Sends a new backup to another app, as Earshot can't go online itself. */
+@Composable
+private fun ShareBackup(vm: MainViewModel) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var making by remember { mutableStateOf(false) }
+    SettingRow(EarshotIcons.Share, "Share a backup", "Send a copy off this phone, such as by email or to your cloud storage", {
+        if (!making) {
+            making = true
+            scope.launch {
+                vm.backupToShare()?.let { file ->
+                    val send = Intent(Intent.ACTION_SEND).setType(BackupRepository.MIME_TYPE).putExtra(Intent.EXTRA_STREAM, file)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    send.clipData = ClipData.newRawUri(null, file)
+                    context.startActivity(Intent.createChooser(send, null))
+                }
+                making = false
+            }
+        }
+    })
+}
+
 /** Starts another group of settings, with a faint line above it. */
 @Composable
 private fun SettingSection(label: String) {
@@ -289,7 +370,8 @@ private fun SettingSection(label: String) {
 
 /**
  * A setting to tap. [opens] adds an arrow, for one that leads to another screen or a list of
- * choices rather than doing something. [badge] is how many things are waiting there.
+ * choices rather than doing something. [badge] is how many things are waiting there. [warning] is
+ * for something that has gone wrong.
  */
 @Composable
 private fun SettingRow(
@@ -299,10 +381,12 @@ private fun SettingRow(
     onClick: () -> Unit,
     opens: Boolean = false,
     badge: Int = 0,
+    warning: Boolean = false,
 ) {
+    val error = MaterialTheme.colorScheme.error
     ListItem(
         onClick = onClick,
-        leadingContent = { Icon(icon, contentDescription = null) },
+        leadingContent = { Icon(icon, contentDescription = null, tint = if (warning) error else LocalContentColor.current) },
         supportingContent = { Text(about) },
         trailingContent = if (!opens) null else ({
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -310,7 +394,7 @@ private fun SettingRow(
                 Icon(EarshotIcons.Forward, contentDescription = null, modifier = Modifier.size(20.dp))
             }
         }),
-    ) { Text(title) }
+    ) { Text(title, color = if (warning) error else Color.Unspecified) }
 }
 
 /** A number in a pill. The row's own words say what it counts, so screen readers skip it. */

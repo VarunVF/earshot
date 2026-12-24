@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.varunvf.player.EarshotApp
@@ -19,6 +20,7 @@ import io.github.varunvf.player.data.HeardTrack
 import io.github.varunvf.player.data.ImportedPlaylist
 import io.github.varunvf.player.data.LibraryViews
 import io.github.varunvf.player.data.Lyrics
+import io.github.varunvf.player.data.AutoBackupState
 import io.github.varunvf.player.data.NotABackupException
 import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.PlaylistRepository
@@ -46,7 +48,9 @@ import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.playback.PlayerConnection
 import io.github.varunvf.player.playback.StageOptions
+import java.io.File
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -61,6 +65,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -176,6 +181,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch { earshot.customCovers.deleteUnused() }
         viewModelScope.launch { earshot.scores.deleteUnused() }
+        earshot.scope.launch { earshot.autoBackup.catchUp() }
         viewModelScope.launch {
             earshot.playRequest.filterNotNull().collect { query ->
                 player.awaitConnection()
@@ -543,6 +549,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             message = runCatching { earshot.backup.backUp(uri) }.fold({ "Backup saved" }, { "Couldn't save the backup there" })
         }
     }
+
+    /** Null while automatic backups are off. */
+    val autoBackup: StateFlow<AutoBackupState?> = earshot.autoBackup.state.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    var savingAutoBackup by mutableStateOf(false)
+        private set
+
+    /** Saves to [folder] from now on. Null turns automatic backups off. */
+    fun setAutoBackupFolder(folder: Uri?) = autoBackupWork {
+        if (folder == null) {
+            earshot.autoBackup.turnOff()
+        } else {
+            runCatching { earshot.autoBackup.turnOn(folder) }
+                .onSuccess { if (it == null) message = "Backup saved" }
+                .onFailure { message = "Earshot can't save to that folder. Try another one" }
+        }
+    }
+
+    fun backUpNow() = autoBackupWork {
+        message = if (earshot.autoBackup.run(always = true) == null) "Backup saved" else "Couldn't save the backup"
+    }
+
+    /** Carries on if the user leaves the app, as a backup shouldn't be cut short. */
+    private fun autoBackupWork(work: suspend () -> Unit) {
+        if (savingAutoBackup) return
+        savingAutoBackup = true
+        earshot.scope.launch {
+            try {
+                work()
+            } finally {
+                savingAutoBackup = false
+            }
+        }
+    }
+
+    /** A new backup for sending to another app, or null if it couldn't be made. */
+    suspend fun backupToShare(): Uri? = runCatching {
+        val folder = File(earshot.cacheDir, "shared")
+        val file = File(folder, "earshot-${LocalDate.now()}.backup")
+        withContext(Dispatchers.IO) {
+            folder.mkdirs()
+            folder.listFiles().orEmpty().forEach { it.delete() }
+        }
+        earshot.backup.backUp(Uri.fromFile(file))
+        FileProvider.getUriForFile(earshot, "${earshot.packageName}.shared", file)
+    }.onFailure { message = "Couldn't make a backup to share" }.getOrNull()
 
     fun restore(uri: Uri) {
         viewModelScope.launch {

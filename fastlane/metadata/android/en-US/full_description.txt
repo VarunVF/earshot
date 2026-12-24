@@ -5,7 +5,7 @@ Earshot plays the music files on your phone. It has no internet permission, so A
 - Remove songs from Earshot without deleting the files, and bring them back later with their notes
 - Songs, albums, artists, folders and playlists, with sorting and search
 - Playlists that fill themselves from rules you set
-- M3U import and export, and backup to a single file
+- M3U import and export, and automatic backups to a folder you pick
 - Edit a song's title, artist and other details in Earshot, without changing the file
 - Your own cover images, and a different pattern for each song without one
 

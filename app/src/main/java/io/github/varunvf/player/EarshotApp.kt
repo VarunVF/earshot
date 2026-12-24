@@ -3,6 +3,7 @@ package io.github.varunvf.player
 import android.app.Application
 import androidx.media3.common.Player
 import io.github.varunvf.player.data.AppDatabase
+import io.github.varunvf.player.data.AutoBackup
 import io.github.varunvf.player.data.BackupRepository
 import io.github.varunvf.player.data.CoverLoader
 import io.github.varunvf.player.data.CustomCovers
@@ -35,6 +36,7 @@ class EarshotApp : Application() {
     val smartPlaylists: SmartPlaylistRepository by lazy { SmartPlaylistRepository(database) }
     val notes: NotesRepository by lazy { NotesRepository(this, database) }
     val backup: BackupRepository by lazy { BackupRepository(this, database, settings, customCovers, scores) }
+    val autoBackup: AutoBackup by lazy { AutoBackup(this, backup, settings) }
     val queues: QueueRepository by lazy { QueueRepository(database.queueDao()) }
     val practice: PracticeController by lazy {
         PracticeController(
