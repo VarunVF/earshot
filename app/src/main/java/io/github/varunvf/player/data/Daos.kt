@@ -352,6 +352,39 @@ interface PracticeDao {
     suspend fun trackExists(id: Long): Boolean
 }
 
+@Dao
+interface ScoreDao {
+    @Query("SELECT * FROM scores WHERE trackId = :trackId")
+    suspend fun get(trackId: Long): SavedScore?
+
+    @Query("SELECT * FROM scores")
+    suspend fun getAll(): List<SavedScore>
+
+    @Query("SELECT DISTINCT file FROM scores")
+    suspend fun filesInUse(): List<String>
+
+    /** Does nothing if the song has just left the library. */
+    @Transaction
+    suspend fun save(score: SavedScore) {
+        if (trackExists(score.trackId)) upsert(score)
+    }
+
+    @Upsert
+    suspend fun upsert(score: SavedScore)
+
+    @Query("UPDATE scores SET marks = :marks WHERE trackId = :trackId")
+    suspend fun setMarks(trackId: Long, marks: String)
+
+    @Query("UPDATE scores SET part = :part, notation = :notation WHERE trackId = :trackId")
+    suspend fun setShown(trackId: Long, part: Int, notation: String)
+
+    @Query("DELETE FROM scores WHERE trackId = :trackId")
+    suspend fun delete(trackId: Long)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM tracks WHERE id = :id)")
+    suspend fun trackExists(id: Long): Boolean
+}
+
 data class QueueSummary(val id: Long, val name: String, val songCount: Int, val lastUsedAt: Long)
 
 @Dao

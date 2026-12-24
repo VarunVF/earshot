@@ -28,7 +28,7 @@ class WaveformLoaderTest {
         val finish = CountDownLatch(1)
         var decoded = 0
 
-        override fun decode(track: Track, onProgress: (ByteArray) -> Unit, checkActive: () -> Unit): Map<String, ByteArray>? {
+        override fun decode(track: Track, withPitches: Boolean, onProgress: (ByteArray) -> Unit, checkActive: () -> Unit): Map<String, ByteArray>? {
             decoded++
             started.complete(Unit)
             onProgress(whole.copyOf(200))

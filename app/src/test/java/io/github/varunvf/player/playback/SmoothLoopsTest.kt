@@ -166,15 +166,15 @@ class SmoothLoopsTest {
         }
     }
 
-    /** A song in which every frame says its own number. */
-    private fun song(seconds: Int): Uri {
+    /** A song in which every frame says its own number, counting from [first]. */
+    private fun song(seconds: Int, name: String = "numbers", first: Int = 0): Uri {
         val frames = seconds * RATE
         val bytes = ByteBuffer.allocate(44 + frames * 4).order(ByteOrder.LITTLE_ENDIAN)
             .put("RIFF".toByteArray()).putInt(36 + frames * 4).put("WAVEfmt ".toByteArray()).putInt(16)
             .putShort(1).putShort(2).putInt(RATE).putInt(RATE * 4).putShort(4).putShort(16)
             .put("data".toByteArray()).putInt(frames * 4)
-        for (frame in 0 until frames) bytes.putShort((frame and 0x3fff).toShort()).putShort((frame shr 14).toShort())
-        return Uri.fromFile(File(context.cacheDir, "numbers.wav").apply { writeBytes(bytes.array()) })
+        for (frame in first until first + frames) bytes.putShort((frame and 0x3fff).toShort()).putShort((frame shr 14).toShort())
+        return Uri.fromFile(File(context.cacheDir, "$name.wav").apply { writeBytes(bytes.array()) })
     }
 
     private fun until(condition: () -> Boolean) = runMainLooperUntil { player.playerError?.let { throw it }; condition() }
@@ -183,8 +183,13 @@ class SmoothLoopsTest {
         player.pause()
         until { !player.isPlaying }
         player.createMessage { _, _ -> }.send() // By now the player's own thread has heard of it.
+        settle()
+    }
+
+    /** Lets the player and the app hear of everything that has happened so far. */
+    private fun settle() = repeat(10) {
+        Thread.sleep(20)
         shadowOf(Looper.getMainLooper()).idle()
-        Thread.sleep(200)
     }
 
     /** Loads a song, sets it up with [edit] and waits until the sound at each of [heads] is ready. */
@@ -293,6 +298,30 @@ class SmoothLoopsTest {
         val lastFrame = ms(1000..2000).last
         assertEquals(listOf(lastFrame to 0.6f, lastFrame to 0.7f), speaker.speeds.filter { it.second > 0.5f && it.second < 1 })
         assertEquals(0.7f, player.playbackParameters.speed)
+    }
+
+    /** Another choice of instruments is another file for the same song. */
+    @Test
+    fun aLoopStartsWithTheSoundThatWasChosen() {
+        load(1000) { it.copy(loopStartMs = 1000, loopEndMs = 2000) }
+        practice.play()
+        until { practice.state.value!!.repeatsDone == 1 && player.currentPosition > 1300 }
+        recorded.clear()
+        practice.hear(song(6, "part", first = PART))
+        until { recorded.isNotEmpty() }
+        val ready = practice.state.value!!.repeatsDone
+        until { practice.state.value!!.repeatsDone == ready + 4 }
+
+        val heard = speaker.heard.dropWhile { it < PART }
+        assertTrue("the recording came back", heard.all { it == SILENCE || it >= PART })
+        // The last two repeats came after its start was ready.
+        val loop = ms(1000..2000)
+        val middle = loop.first + loop.count() / 2
+        val end = heard.lastIndexOf(PART + middle)
+        val last = heard.subList(end - 2 * loop.count(), end).map { it - PART }
+        val expected = List(last.size) { loop.first + (middle - loop.first + it) % loop.count() }
+        // The step from the end to the start is smoothed over for 3 ms.
+        for (i in last.indices) if (expected[i] >= loop.first + 3 * RATE / 1000) assertEquals("at $i", expected[i], last[i])
     }
 
     @Test
@@ -505,6 +534,24 @@ class SmoothLoopsTest {
         assertTrue("${heard.count { it == SILENCE }} silent at ${heard.indexOf(SILENCE)} of ${heard.size}, after ${heard.getOrNull(heard.indexOf(SILENCE) - 1)}", SILENCE !in heard)
     }
 
+    @Test
+    fun aPauseJustAsTheLoopEndsIsKept() {
+        load(1000) {
+            // Comes before the message that says the loop has ended.
+            player.createMessage { _, _ -> player.pause() }.setLooper(Looper.getMainLooper()).setPosition(2000).send()
+            it.copy(loopStartMs = 1000, loopEndMs = 2000)
+        }
+        practice.play()
+        until { !player.playWhenReady }
+        settle()
+        assertFalse(player.playWhenReady)
+        assertEquals(1000, player.currentPosition)
+        speaker.heard.clear()
+        player.play()
+        until { practice.state.value!!.repeatsDone == 2 }
+        assertHeard(1, ms(1000..2000))
+    }
+
     /** The end of the loop is already in the buffer that waits for room when the loop goes away. */
     @Test
     fun aLoopThatIsRemovedInTimeIsNotMade() {
@@ -526,5 +573,6 @@ class SmoothLoopsTest {
         const val RATE = 8_000
         const val BUFFER_MS = 500
         const val SILENCE = -1
+        const val PART = 1 shl 20
     }
 }

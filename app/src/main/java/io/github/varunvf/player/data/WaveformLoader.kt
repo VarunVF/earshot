@@ -82,6 +82,7 @@ sealed interface SongShape {
 open class WaveformLoader(private val context: Context) {
     private val recentShapes = LruCache<String, ByteArray>(8)
     private val recentOnsets = LruCache<String, ByteArray>(2)
+    private val recentPitches = LruCache<String, ByteArray>(1)
 
     /** One at a time, because each uses one of the phone's few decoders. */
     private val lock = Mutex()
@@ -105,6 +106,9 @@ open class WaveformLoader(private val context: Context) {
     /** Null if the song is very long, or can't be decoded here. */
     suspend fun onsets(track: Track): Onsets? = read(track, ONSETS, recentOnsets)?.let(::Onsets)
 
+    /** Only for following scores, so it isn't worked out along with the rest. Null as for [onsets]. */
+    suspend fun pitches(track: Track): Pitches? = read(track, PITCHES, recentPitches)?.let(::Pitches)
+
     private fun nameOf(track: Track) = "${track.id}-${track.sizeBytes}-${track.durationMs}"
 
     private fun file(track: Track, folder: String) = File(File(context.cacheDir, folder).apply { mkdirs() }, nameOf(track))
@@ -123,7 +127,7 @@ open class WaveformLoader(private val context: Context) {
             lock.withLock {
                 // It may have been read while waiting.
                 saved(track, folder, recent) ?: try {
-                    runCatching { decode(track, { reading.value = nameOf(track) to it }) { ensureActive() } }
+                    runCatching { decode(track, folder == PITCHES, { reading.value = nameOf(track) to it }) { ensureActive() } }
                         .onFailure { ensureActive() }
                         .getOrNull()
                         ?.also { made -> made.forEach { (kind, bytes) -> runCatching { file(track, kind).writeBytes(bytes) } } }
@@ -137,7 +141,7 @@ open class WaveformLoader(private val context: Context) {
     }
 
     /** What to keep about the song, by the folder it goes in. */
-    protected open fun decode(track: Track, onProgress: (ByteArray) -> Unit, checkActive: () -> Unit): Map<String, ByteArray>? {
+    protected open fun decode(track: Track, withPitches: Boolean, onProgress: (ByteArray) -> Unit, checkActive: () -> Unit): Map<String, ByteArray>? {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
@@ -150,7 +154,12 @@ open class WaveformLoader(private val context: Context) {
             val durationUs = if (format.containsKey(MediaFormat.KEY_DURATION)) format.getLong(MediaFormat.KEY_DURATION) else track.durationMs * 1000
             val waveform = WaveformBuilder(BARS, durationUs)
             val onsets = OnsetBuilder(durationUs)
-            fun result() = mapOf(SHAPES to waveform.build(), ONSETS to onsets.build().strengths)
+            val pitches = if (withPitches) PitchBuilder(durationUs) else null
+            fun result() = buildMap {
+                put(SHAPES, waveform.build())
+                put(ONSETS, onsets.build().strengths)
+                pitches?.let { put(PITCHES, it.build().strengths) }
+            }
             val decoder = MediaCodec.createDecoderByType(format.getString(MediaFormat.KEY_MIME)!!).also { codec = it }
             decoder.configure(format, null, null, 0)
             decoder.start()
@@ -187,7 +196,7 @@ open class WaveformLoader(private val context: Context) {
                     MediaCodec.INFO_TRY_AGAIN_LATER -> if (inputDone && ++idle > 200) return result()
                     else -> if (slot >= 0) {
                         idle = 0
-                        decoder.getOutputBuffer(slot)?.let { measure(it, info, float, rate, channels, waveform, onsets) }
+                        decoder.getOutputBuffer(slot)?.let { measure(it, info, float, rate, channels, waveform, onsets, pitches) }
                         decoder.releaseOutputBuffer(slot, false)
                         val now = SystemClock.elapsedRealtime()
                         if (now - shownAt >= SHOW_EVERY_MS) {
@@ -213,6 +222,7 @@ open class WaveformLoader(private val context: Context) {
         channels: Int,
         waveform: WaveformBuilder,
         onsets: OnsetBuilder,
+        pitches: PitchBuilder?,
     ) {
         buffer.position(info.offset).limit(info.offset + info.size)
         val pcm = buffer.slice().order(ByteOrder.nativeOrder())
@@ -225,7 +235,9 @@ open class WaveformLoader(private val context: Context) {
         for (moment in 0 until count / channels) {
             var sum = 0f
             for (channel in 0 until channels) sum += level(moment * channels + channel)
-            onsets.add(info.presentationTimeUs + moment * 1_000_000L / rate, sum / channels, rate)
+            val timeUs = info.presentationTimeUs + moment * 1_000_000L / rate
+            onsets.add(timeUs, sum / channels, rate)
+            pitches?.add(timeUs, sum / channels, rate)
         }
     }
 
@@ -234,6 +246,7 @@ open class WaveformLoader(private val context: Context) {
         const val LONGEST_MS = 20 * 60_000L
         const val SHAPES = "waveforms"
         const val ONSETS = "onsets"
+        const val PITCHES = "pitches"
         private const val SHOW_EVERY_MS = 100L
         private const val WAIT_US = 5_000L
 

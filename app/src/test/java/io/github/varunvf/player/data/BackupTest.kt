@@ -10,6 +10,9 @@ import io.github.varunvf.player.playback.EqualiserCurve
 import io.github.varunvf.player.playback.EqualiserSettings
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
+import io.github.varunvf.player.score.BarMark
+import io.github.varunvf.player.score.Notation
+import io.github.varunvf.player.score.ScoreShelf
 import java.io.File
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -37,6 +40,8 @@ class BackupTest {
     private val newPhone = database()
     private val oldCovers = CustomCovers(context, oldPhone.trackDao(), File(context.filesDir, "old-covers"))
     private val newCovers = CustomCovers(context, newPhone.trackDao(), File(context.filesDir, "new-covers"))
+    private val oldScores = ScoreShelf(context, oldPhone.scoreDao(), File(context.filesDir, "old-scores"))
+    private val newScores = ScoreShelf(context, newPhone.scoreDao(), File(context.filesDir, "new-scores"))
     private val file = File(context.cacheDir, "earshot.backup")
     private val uri = Uri.fromFile(file)
 
@@ -71,7 +76,7 @@ class BackupTest {
         settings.setEqualiser(EqualiserSettings(true, EqualiserCurve(listOf(3f, 0f, -2f, 0f, 1f))))
         settings.setSkipShortClips(false)
         settings.setResumeFromMinutes(30)
-        BackupRepository(context, oldPhone, settings, oldCovers).backUp(uri)
+        BackupRepository(context, oldPhone, settings, oldCovers, oldScores).backUp(uri)
         settings.setPedalAction(Pedal.Back, PedalAction.Nothing)
         settings.setEqualiser(EqualiserSettings(false, EqualiserCurve.Flat))
         settings.setSkipShortClips(true)
@@ -86,7 +91,7 @@ class BackupTest {
     @Test
     fun restoresOnANewPhoneAndFindsTheFilesOnTheNextScan() = runBlocking {
         fillOldPhone()
-        val result = BackupRepository(context, newPhone, settings, newCovers).restore(uri)
+        val result = BackupRepository(context, newPhone, settings, newCovers, newScores).restore(uri)
         assertEquals(RestoreResult(songs = 2, missing = 2, playlists = 1, notes = 2), result)
         assertEquals(listOf("Lune", "Tide", "Lune"), playlist(newPhone, "Evening"))
         assertTrue(newPhone.trackDao().getAll().all { it.isMissing })
@@ -117,14 +122,14 @@ class BackupTest {
     @Test
     fun removedSongsStayRemovedOnANewPhoneAndComeBackFromAnOlderBackup() = runBlocking {
         fillOldPhone()
-        val backup = BackupRepository(context, oldPhone, settings, oldCovers)
+        val backup = BackupRepository(context, oldPhone, settings, oldCovers, oldScores)
         oldPhone.trackDao().setRemoved(listOf(11), 9)
         backup.restore(uri)
         assertEquals(listOf("Lune", "Tide"), oldPhone.trackDao().observeAll().first().map { it.title })
 
         oldPhone.trackDao().setRemoved(listOf(11), 9)
         backup.backUp(uri)
-        BackupRepository(context, newPhone, settings, newCovers).restore(uri)
+        BackupRepository(context, newPhone, settings, newCovers, newScores).restore(uri)
         assertEquals(listOf("Lune", "Lune"), playlist(newPhone, "Evening"))
         val tide = newPhone.trackDao().observeRemoved().first().single()
         assertEquals("Tide" to 9L, tide.title to tide.removedAt)
@@ -136,8 +141,8 @@ class BackupTest {
     fun songsThatLeftWithTheirFolderStillComeBackWithItOnANewPhone() = runBlocking {
         fillOldPhone()
         oldPhone.trackDao().setRemoved(listOf(11), 9, comesBack = true)
-        BackupRepository(context, oldPhone, settings, oldCovers).backUp(uri)
-        BackupRepository(context, newPhone, settings, newCovers).restore(uri)
+        BackupRepository(context, oldPhone, settings, oldCovers, oldScores).backUp(uri)
+        BackupRepository(context, newPhone, settings, newCovers, newScores).restore(uri)
         assertTrue(newPhone.trackDao().getAll().single { it.title == "Tide" }.comesBack)
         assertTrue(newPhone.trackDao().observeRemoved().first().isEmpty())
     }
@@ -148,7 +153,7 @@ class BackupTest {
         newPhone.trackDao().insertAll(listOf(track(1, "Tide", playCount = 9, sizeBytes = 5), track(2, "Other")))
         newPhone.playlistDao().create(Playlist(name = "Evening", createdAt = 1), listOf(2))
         newPhone.folderDao().upsertAll(listOf(FolderChoice("Music", false)))
-        val backup = BackupRepository(context, newPhone, settings, newCovers)
+        val backup = BackupRepository(context, newPhone, settings, newCovers, newScores)
 
         assertEquals(1, backup.restore(uri).missing)
         assertEquals(listOf("Other"), playlist(newPhone, "Evening"))
@@ -174,7 +179,7 @@ class BackupTest {
         json.getJSONArray("playlists").getJSONObject(0).put("stageNotes", JSONArray(listOf("Capo 2", "Softly", "Last one")))
         GZIPOutputStream(file.outputStream()).use { it.write(json.toString().toByteArray()) }
 
-        val backup = BackupRepository(context, newPhone, settings, newCovers)
+        val backup = BackupRepository(context, newPhone, settings, newCovers, newScores)
         assertEquals(4, backup.restore(uri).notes)
         assertEquals(0, backup.restore(uri).notes)
         val titles = newPhone.trackDao().getAll().associate { it.id to it.title }
@@ -189,11 +194,11 @@ class BackupTest {
         fillOldPhone()
         val blue = Uri.fromFile(picture(context, Color.BLUE))
         for (id in 11L..12L) oldCovers.set(id, blue)
-        BackupRepository(context, oldPhone, settings, oldCovers).backUp(uri)
+        BackupRepository(context, oldPhone, settings, oldCovers, oldScores).backUp(uri)
         newPhone.trackDao().insertAll(listOf(track(12, "Lune", "Mira")))
         val own = newCovers.set(12, Uri.fromFile(picture(context, Color.RED)))!!.cover
 
-        BackupRepository(context, newPhone, settings, newCovers).restore(uri)
+        BackupRepository(context, newPhone, settings, newCovers, newScores).restore(uri)
         val songs = newPhone.trackDao().getAll().associateBy { it.title }
         assertEquals(own, songs.getValue("Lune").cover)
         val restored = songs.getValue("Tide").cover!!
@@ -203,7 +208,7 @@ class BackupTest {
         file.writeBytes(file.readBytes().let { it.copyOf(it.size - 40) })
         newPhone.trackDao().deleteIds(listOf(songs.getValue("Tide").id))
         assertThrows(NotABackupException::class.java) {
-            runBlocking { BackupRepository(context, newPhone, settings, newCovers).restore(uri) }
+            runBlocking { BackupRepository(context, newPhone, settings, newCovers, newScores).restore(uri) }
         }
         assertEquals(listOf("Lune"), newPhone.trackDao().getAll().map { it.title })
         assertNull(newCovers.bytes(restored))
@@ -211,7 +216,7 @@ class BackupTest {
 
     @Test
     fun turnsDownOtherFiles() {
-        val backup = BackupRepository(context, newPhone, settings, newCovers)
+        val backup = BackupRepository(context, newPhone, settings, newCovers, newScores)
         fun restore(bytes: ByteArray) {
             file.writeBytes(bytes)
             assertThrows(NotABackupException::class.java) { runBlocking { backup.restore(uri) } }
@@ -230,5 +235,27 @@ class BackupTest {
         // Damage part of the way through leaves the library as it was.
         restore(packed("""{"app":"earshot","format":1,"folders":[{"path":"Music","included":true}],"songs":[],"notes":[{}]}"""))
         assertTrue(runBlocking { newPhone.folderDao().getAll() }.isEmpty())
+    }
+
+    @Test
+    fun bringsBackTabsAndScores() = runBlocking {
+        val bytes = checkNotNull(javaClass.getResourceAsStream("/scores/Paper Boats.musicxml")).use { it.readBytes() }
+        val score = File(context.cacheDir, "boats").apply { writeBytes(bytes) }
+        fillOldPhone()
+        val tide = checkNotNull(oldPhone.trackDao().get(11))
+        oldScores.add(tide, Uri.fromFile(score))
+        oldScores.saveMarks(11, listOf(BarMark(0, 2400.0), BarMark(8, 15_730.5)))
+        oldScores.saveShown(11, 1, Notation.Notes)
+        BackupRepository(context, oldPhone, settings, oldCovers, oldScores).backUp(uri)
+
+        repeat(2) { BackupRepository(context, newPhone, settings, newCovers, newScores).restore(uri) }
+        val there = newPhone.trackDao().getAll().single { it.title == "Tide" }
+        val restored = checkNotNull(newScores.open(there))
+        assertEquals(listOf("Violin", "Piano"), restored.sheet.parts.map { it.name })
+        assertEquals(oldPhone.scoreDao().get(11)?.copy(trackId = there.id), restored.saved)
+        assertEquals(listOf(BarMark(0, 2400.0), BarMark(8, 15_730.5)), BarMark.read(restored.saved.marks))
+        // The file goes when no song uses it.
+        newScores.remove(there.id)
+        assertEquals(emptyList<String>(), File(context.filesDir, "new-scores").list()?.toList())
     }
 }

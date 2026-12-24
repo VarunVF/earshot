@@ -1,5 +1,6 @@
 package io.github.varunvf.player.playback
 
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -191,6 +192,7 @@ class PracticeController(
         findingBeats?.cancel()
         heard = null
         _state.value = null
+        hear(null)
         forgetPartEnds()
         smooth?.set(emptyList())
         player?.playbackParameters = PlaybackParameters.DEFAULT
@@ -233,6 +235,20 @@ class PracticeController(
     fun goToLoopStart() {
         val practice = _state.value?.practice ?: return
         player?.seekTo(practice.loopStartMs ?: 0)
+    }
+
+    /** Plays [sound] in place of the song's recording, from the same moment. Null brings the recording back. */
+    fun hear(sound: Uri?) {
+        val player = player ?: return
+        val item = player.currentMediaItem ?: return
+        val uri = sound ?: item.requestMetadata.mediaUri ?: return
+        if (item.localConfiguration?.uri == uri) return
+        val index = player.currentMediaItemIndex
+        val position = player.currentPosition
+        smooth?.set(emptyList()) // The loop's start was prepared from the other sound.
+        player.replaceMediaItem(index, item.buildUpon().setUri(uri).build())
+        player.seekTo(index, position)
+        if (_state.value != null) watchLoopEnd()
     }
 
     /** Starts the music, after the count-in if there is one. */
@@ -336,7 +352,8 @@ class PracticeController(
         for ((part, next) in parts.zipWithNext()) tellMeAt(player, part.last) { jumpTo(next.first) }
         val end = parts.lastOrNull()?.last ?: practice.loopEndMs ?: return
         if (player.duration != C.TIME_UNSET && end >= player.duration) return
-        tellMeAt(player, end) { repeat() }
+        // Someone may have paused the music at the very moment that it got there.
+        tellMeAt(player, end) { if (player.playWhenReady) repeat() else goToLoopStart() }
     }
 
     private fun jumpTo(positionMs: Long) {

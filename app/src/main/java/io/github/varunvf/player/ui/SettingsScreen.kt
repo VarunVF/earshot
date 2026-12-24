@@ -267,6 +267,15 @@ fun SettingsScreen(
                     )
                 },
             ) { Text("Earshot ${BuildConfig.VERSION_NAME}") }
+            ListItem(
+                leadingContent = { Icon(EarshotIcons.Note, contentDescription = null) },
+                supportingContent = {
+                    Text(
+                        "alphaTab, under MPL-2.0 (github.com/CoderLine/alphaTab), with instruments from GeneralUser GS by " +
+                            "S. Christian Collins and music symbols from Bravura.",
+                    )
+                },
+            ) { Text("Tabs and scores") }
         }
     }
 }

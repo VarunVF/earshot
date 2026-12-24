@@ -4,4 +4,5 @@
     <include domain="database" path="earshot.db" />
     <include domain="file" path="datastore/" />
     <include domain="file" path="covers/" />
+    <include domain="file" path="scores/" />
 </full-backup-content>

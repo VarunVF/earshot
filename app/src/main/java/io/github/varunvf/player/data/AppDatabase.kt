@@ -25,6 +25,7 @@ import androidx.room.RoomDatabase
 // 11: covers the user has chosen (0.8.7)
 // 12: what the file says about songs whose details were changed in Earshot (0.8.9)
 // 13: songs that left with their folder or file, and come back with it (0.8.11)
+// 14: tabs and scores (0.9.0)
 @Database(
     entities = [
         Track::class,
@@ -42,8 +43,9 @@ import androidx.room.RoomDatabase
         QueueEntry::class,
         Listen::class,
         FileDetails::class,
+        SavedScore::class,
     ],
-    version = 13,
+    version = 14,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -56,6 +58,7 @@ import androidx.room.RoomDatabase
         AutoMigration(from = 10, to = 11),
         AutoMigration(from = 11, to = 12),
         AutoMigration(from = 12, to = 13),
+        AutoMigration(from = 13, to = 14),
     ],
     exportSchema = true,
 )
@@ -70,6 +73,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun queueDao(): QueueDao
     abstract fun listenDao(): ListenDao
     abstract fun fileDetailsDao(): FileDetailsDao
+    abstract fun scoreDao(): ScoreDao
 
     /** Before version 7 a tempo other than the usual one came from the user or the song's tags. */
     class KeepTempos : AutoMigrationSpec {

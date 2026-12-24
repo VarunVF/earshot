@@ -79,7 +79,7 @@ private enum class PlayerPane {
 }
 
 @Composable
-fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onOpenQueue: () -> Unit) {
+fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onOpenQueue: () -> Unit, onOpenScore: () -> Unit) {
     val state by vm.player.state.collectAsStateWithLifecycle()
     val track by vm.currentTrack.collectAsStateWithLifecycle()
     val queues by vm.queues.collectAsStateWithLifecycle()
@@ -127,7 +127,7 @@ fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onOpenQueue: () -> U
             // Side by side when there isn't room for both on top of each other, as in landscape.
             if (maxHeight < 480.dp) {
                 Row(Modifier.fillMaxSize()) {
-                    Pane(vm, track, pane, { pane = it }, { position }, Modifier.weight(1f).fillMaxHeight())
+                    Pane(vm, track, pane, { pane = it }, { position }, onOpenScore, Modifier.weight(1f).fillMaxHeight())
                     Column(
                         Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                         verticalArrangement = Arrangement.Center,
@@ -135,7 +135,7 @@ fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onOpenQueue: () -> U
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    Pane(vm, track, pane, { pane = it }, { position }, Modifier.weight(1f).fillMaxWidth())
+                    Pane(vm, track, pane, { pane = it }, { position }, onOpenScore, Modifier.weight(1f).fillMaxWidth())
                     val apart = pane.scrolls && track != null
                     if (apart) PaneLine()
                     Column(Modifier.padding(start = 28.dp, end = 28.dp, top = if (apart) 14.dp else 0.dp, bottom = 16.dp)) { controls() }
@@ -156,6 +156,7 @@ private fun Pane(
     pane: PlayerPane,
     onPick: (PlayerPane) -> Unit,
     position: () -> Long,
+    onOpenScore: () -> Unit,
     modifier: Modifier,
 ) {
     Column(modifier) {
@@ -186,7 +187,7 @@ private fun Pane(
         key(track.id) {
             when (pane) {
                 PlayerPane.Lyrics -> LyricsPane(vm, track, position)
-                PlayerPane.Practice -> PracticePane(vm, track, position)
+                PlayerPane.Practice -> PracticePane(vm, track, onOpenScore, position)
                 else -> NotesList(vm, track, position, onSeek = vm.player::seekTo, modifier = Modifier.padding(horizontal = 12.dp))
             }
         }

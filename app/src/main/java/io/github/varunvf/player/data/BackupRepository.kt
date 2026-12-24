@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Base64
 import androidx.room.withTransaction
+import io.github.varunvf.player.score.ScoreShelf
 import java.io.IOException
 import java.io.InputStream
 import java.util.UUID
@@ -40,6 +41,7 @@ class BackupRepository(
     private val database: AppDatabase,
     private val settings: SettingsStore,
     private val covers: CustomCovers,
+    private val scores: ScoreShelf,
 ) {
     suspend fun backUp(uri: Uri) = withContext(Dispatchers.IO) {
         val json = export().toString().toByteArray()
@@ -64,7 +66,7 @@ class BackupRepository(
             val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't open the file")
             GZIPInputStream(input).buffered().use { file ->
                 val json = readFirstLine(file)
-                covers.change { import(json, readCovers(file)) }
+                covers.change { scores.change { import(json, readCovers(file)) } }
             }
         } catch (_: java.util.zip.ZipException) {
             throw NotABackupException("That file isn't an Earshot backup")
@@ -153,6 +155,13 @@ class BackupRepository(
             )
             json.put("practice", database.practiceDao().getAll().toJson(::practiceToJson))
             json.put(
+                "scores",
+                database.scoreDao().getAll().mapNotNull { score -> scores.packed(score.file)?.let { score to it } }.toJson { (score, file) ->
+                    JSONObject().put("song", score.trackId).put("file", Base64.encodeToString(file, Base64.NO_WRAP))
+                        .put("marks", score.marks).putOpt("part", score.part).putOpt("notation", score.notation)
+                },
+            )
+            json.put(
                 "listens",
                 database.listenDao().getAll().toJson {
                     JSONObject().put("song", it.trackId).put("at", it.startedAt).put("ms", it.heardMs).put("counted", it.counted)
@@ -171,6 +180,7 @@ class BackupRepository(
             val notes = importNotes(json, songs)
             importLyrics(json, songs)
             importPractice(json, songs)
+            importScores(json, songs)
             for ((backupId, cover) in covers) songs[backupId]?.let { database.trackDao().setCoverIfNone(it, cover) }
             database.listenDao().insertAll(
                 json.objects("listens").mapNotNull { o ->
@@ -327,6 +337,19 @@ class BackupRepository(
         for (saved in json.objects("practice")) {
             val trackId = songs[saved.getLong("song")] ?: continue
             if (present.add(trackId)) dao.save(practiceFromJson(saved, trackId))
+        }
+    }
+
+    private suspend fun importScores(json: JSONObject, songs: Map<Long, Long>) {
+        val dao = database.scoreDao()
+        val present = dao.getAll().mapTo(HashSet()) { it.trackId }
+        for (saved in json.objects("scores")) {
+            val trackId = songs[saved.getLong("song")] ?: continue
+            if (trackId in present) continue
+            val packed = runCatching { Base64.decode(saved.getString("file"), Base64.NO_WRAP) }.getOrNull() ?: continue
+            val file = scores.unpack(packed) ?: continue
+            dao.save(SavedScore(trackId, file, saved.optString("marks"), saved.longOrNull("part")?.toInt(), saved.textOrNull("notation")))
+            present += trackId
         }
     }
 
