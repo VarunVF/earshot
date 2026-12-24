@@ -1,0 +1,7 @@
+Tuning a guitar, bass or ukulele is quicker.
+
+- Auto finds the string you play, shows which way to tune it, and ticks it once it's in tune. Turn it off to pick strings yourself
+- The strings are laid out like tuning pegs. For 6 strings or a bass, they can all be on one side
+- Pick guitar, bass or ukulele first, then one of its tunings. Three more are new: bass half step down, ukulele low G and baritone ukulele
+
+Updating keeps your library.

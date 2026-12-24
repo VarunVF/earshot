@@ -10,6 +10,7 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
@@ -27,6 +28,7 @@ import io.github.varunvf.player.data.track
 import io.github.varunvf.player.playback.PlaybackService
 import io.github.varunvf.player.tuner.Heard
 import io.github.varunvf.player.tuner.Notes
+import io.github.varunvf.player.tuner.TunerSettings
 import io.github.varunvf.player.tuner.Tuning
 import io.github.varunvf.player.ui.theme.EarshotTheme
 import kotlin.math.pow
@@ -61,7 +63,10 @@ class TunerScreenTest {
     fun prepare() {
         // Robolectric can't run the playback service.
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
-        runBlocking { app.database.trackDao().insertAll(listOf(track(1, "Tide"))) }
+        runBlocking {
+            app.database.trackDao().insertAll(listOf(track(1, "Tide")))
+            app.settings.setTuner(TunerSettings()) // Settings outlive a test.
+        }
     }
 
     private fun open(songId: Long? = null, allowed: Boolean = true) {
@@ -120,13 +125,22 @@ class TunerScreenTest {
         open(songId = 1)
         waitFor(hasText("Tide · Drop D, capo 2"))
         play(39)
-        waitFor(hasText("1 semitone sharp, tune down"))
+        waitFor(hasContentDescription("1 semitone sharp, tune down"))
         play(38)
         waitFor(hasContentDescription("String 6, D") and hasStateDescription("In tune"))
 
         // Only the string that's tapped counts, however far off it is.
         compose.onNodeWithContentDescription("String 5, A").performScrollTo().performClick()
-        waitFor(hasText("7 semitones flat, tune up"))
+        waitFor(hasContentDescription("7 semitones flat, tune up"))
+        compose.onNodeWithText("Tap the string you want to tune").assertExists()
+
+        // Auto goes back to the string that's nearest, and forgets none that are done.
+        compose.onNodeWithText("Auto").performClick()
+        play(45, cents = -20)
+        waitFor(hasContentDescription("20 cents flat, tune up"))
+        play(45, cents = 3)
+        waitFor(hasContentDescription("String 5, A") and hasStateDescription("In tune"))
+        compose.onNodeWithContentDescription("String 6, D").assert(hasStateDescription("In tune"))
     }
 
     @Test
@@ -152,6 +166,23 @@ class TunerScreenTest {
         string("String 5, A")
         waitFor(hasText("Play the A string"))
         assertEquals(false, tone.playing.value)
+    }
+
+    @Test
+    fun remembersPegLayoutsByNumberOfStrings() {
+        open()
+        waitFor(hasText("Bass"))
+        compose.onNodeWithText("Bass").performClick()
+        waitFor(hasText("2 on each side"))
+        compose.onNodeWithText("2 on each side").performScrollTo().performClick()
+        compose.onNodeWithText("4 on one side").performClick()
+        waitFor(hasText("4 on one side"))
+        compose.onNodeWithText("Guitar").performClick()
+        waitFor(hasText("3 on each side"))
+        assertEquals(setOf(4), runBlocking { app.settings.tuner.first().oneSided })
+        compose.onNodeWithText("Ukulele").performClick()
+        waitFor(hasContentDescription("String 4, G"))
+        compose.onNodeWithText("Tuning pegs").assertDoesNotExist()
     }
 
     @Test

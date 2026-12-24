@@ -50,8 +50,10 @@ class SettingsStore(private val context: Context) {
     private val closedPracticeGroupsKey = stringSetPreferencesKey("practice_groups_closed")
     private val tuningKey = intPreferencesKey("tuning_a_hz")
     private val tunerStringsKey = booleanPreferencesKey("tuner_for_strings")
+    private val tunerAutoKey = booleanPreferencesKey("tuner_auto")
     private val tunerTuningKey = stringPreferencesKey("tuner_tuning")
     private val tunerTranspositionKey = stringPreferencesKey("tuner_transposition")
+    private val tunerOneSidedKey = stringPreferencesKey("tuner_pegs_on_one_side")
     private val turnEarlyKey = intPreferencesKey("turn_pages_early_ms")
     private val autoBackupKey = stringPreferencesKey("automatic_backups")
     private fun headsetKey(button: HeadsetButton) = stringPreferencesKey("headset_${button.name.lowercase()}")
@@ -114,16 +116,20 @@ class SettingsStore(private val context: Context) {
     val tuner: Flow<TunerSettings> = context.dataStore.data.map { prefs ->
         TunerSettings(
             guitar = prefs[tunerStringsKey] ?: false,
+            auto = prefs[tunerAutoKey] ?: true,
             tuning = Tuning.read(prefs[tunerTuningKey]) ?: Tuning.Standard,
             transposition = Transposition.entries.firstOrNull { it.name == prefs[tunerTranspositionKey] } ?: Transposition.Concert,
+            oneSided = prefs[tunerOneSidedKey].orEmpty().split(' ').mapNotNull(String::toIntOrNull).toSet(),
         )
     }
 
     suspend fun setTuner(settings: TunerSettings) {
         context.dataStore.edit {
             it[tunerStringsKey] = settings.guitar
+            it[tunerAutoKey] = settings.auto
             it[tunerTuningKey] = settings.tuning.toString()
             it[tunerTranspositionKey] = settings.transposition.name
+            it[tunerOneSidedKey] = settings.oneSided.joinToString(" ")
         }
     }
 
@@ -240,8 +246,8 @@ class SettingsStore(private val context: Context) {
     }
 
     private val notBackedUp: Set<Preferences.Key<*>> = setOf(setupDoneKey, dismissedUntilKey, detailsFilledKey, autoBackupKey)
-    private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey, stageExplainedKey, wallpaperColoursKey, tunerStringsKey)
-    private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey + equaliserLevelsKey + tunerTuningKey + tunerTranspositionKey +
+    private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey, stageExplainedKey, wallpaperColoursKey, tunerStringsKey, tunerAutoKey)
+    private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey + equaliserLevelsKey + tunerTuningKey + tunerTranspositionKey + tunerOneSidedKey +
         Pedal.entries.map(::pedalKey) + HeadsetButton.entries.map(::headsetKey)
     private val numbers = listOf(resumeMinutesKey, tuningKey, turnEarlyKey)
 

@@ -10,7 +10,7 @@ Earshot plays the music files on your phone. It has no internet permission, so A
 - Your own cover images, and a different pattern for each song without one
 
 <b>For people who play along</b>
-- A tuner for any instrument, with a guitar mode for Drop D and other tunings
+- A tuner for any instrument, which finds the string you play on a guitar, bass or ukulele, for Drop D and other tunings
 - A tuning and capo saved with each song
 - Loop part of a song, slow it down, change its key, and count in
 - Save sections by name, and let the speed go up as you repeat
