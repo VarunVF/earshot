@@ -77,7 +77,8 @@ class PlayerConnection(
     init {
         future.addListener(
             {
-                controller = runCatching { future.get() }.getOrNull()?.also {
+                runCatching { future.get() }.getOrNull()?.let {
+                    controller = it // Before publishing, which reads it. Music may be playing already.
                     it.addListener(listener)
                     publish()
                     publishQueue()

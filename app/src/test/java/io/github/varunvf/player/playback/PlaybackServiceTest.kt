@@ -73,6 +73,22 @@ class PlaybackServiceTest {
         waitUntil("shuffling") { app.livePlayer?.shuffleModeEnabled == true }
     }
 
+    /** Closing the app lets go of the player, and opening it again connects anew. */
+    @Test
+    fun showsWhatIsPlayingWhenTheAppIsOpenedAgain() {
+        connection.playTracks(songs, 2, "All songs")
+        waitUntil("playing Lune") { connection.state.value.title == "Lune" && app.livePlayer?.playWhenReady == true }
+        connection.release()
+        ShadowLooper.idleMainLooper()
+
+        connection = PlayerConnection(app, app.queues, app.practice, app.scope)
+        val ready = app.scope.async { connection.awaitConnection() }
+        waitUntil("connected again") { ready.isCompleted }
+        assertEquals("3", connection.state.value.mediaId)
+        assertEquals("Lune", connection.state.value.title)
+        assertEquals(listOf(1L, 2L, 3L), connection.queue.value)
+    }
+
     @Test
     fun showsNewDetailsWithoutStartingTheSongAgain() {
         connection.playTracks(songs, 2, "All songs")
