@@ -1,5 +1,7 @@
 package io.github.varunvf.player.data
 
+import androidx.media3.inspector.MetadataRetriever
+
 fun track(
     id: Long = 0,
     title: String = "Song $id",
@@ -36,3 +38,9 @@ fun found(
     id, "content://media/$id", title, null, null, durationMs, folder, "audio/mpeg", sizeBytes, 1000,
     path, trackNumber, null, null,
 )
+
+/**
+ * For tests that wait for a song's tags, as turning practice mode on does. Only a few files are read at
+ * once, and a test that ends while one is being read keeps its place, so enough of those would block every later read.
+ */
+fun allowManyTagReads() = MetadataRetriever.setMaximumParallelRetrievals(1_000)
