@@ -67,6 +67,8 @@ Earshot needs Android 8.0 or newer.
 To get updates, add this repo to [Obtainium](https://github.com/ImranR98/Obtainium). Each release also has a `SHA256SUMS.txt` to check your download against.
 
 > [!NOTE]
+> Earshot is built with AI, using [Claude Code](https://claude.com/claude-code).
+>
 > Earshot is new. The features added since 0.2.0 pass automated tests but haven't been tried on a phone or in a car yet. Please [report anything that goes wrong](https://github.com/VarunVF/earshot/issues).
 
 ## What's next
