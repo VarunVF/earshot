@@ -188,6 +188,7 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
                 }
                 sheet == null -> NoScore(scores.missing, choose, { picker.pick() }) { typing = true }
                 else -> {
+                    if (scores.skipped.isNotEmpty()) SkippedRow(scores.skipped, onFix = { typing = true }) { scores.skipped = emptyList() }
                     Choices(scores)
                     val made = scores.making
                     if (made != null) LinearProgressIndicator({ made }, Modifier.fillMaxWidth()) else if (scores.listening) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -229,6 +230,23 @@ private fun NoScore(missing: SavedScore?, onChoose: () -> Unit, onPictures: () -
     }
 }
 
+/** Says that part of a tab is missing, once it's been added. */
+@Composable
+private fun SkippedRow(skipped: List<TextTab.Skipped>, onFix: () -> Unit, onHide: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        SkippedLines(skipped, Modifier.weight(1f))
+        TextButton(onClick = onFix) { Text("Fix") }
+        IconButton(onClick = onHide) { Icon(EarshotIcons.Close, contentDescription = "Hide") }
+    }
+}
+
+@Composable
+private fun SkippedLines(skipped: List<TextTab.Skipped>, modifier: Modifier = Modifier) {
+    val more = skipped.size - MOST_SKIPPED_SHOWN
+    val shown = skipped.take(MOST_SKIPPED_SHOWN).map { "$it" } + if (more > 0) listOf("And $more more like this") else emptyList()
+    Text(shown.joinToString("\n"), modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+}
+
 /** For a tab from a website or a message. It starts with what's been copied, if that's a tab. */
 @Composable
 private fun TabDialog(before: String?, onDone: (String) -> Unit, onDismiss: () -> Unit) {
@@ -239,19 +257,30 @@ private fun TabDialog(before: String?, onDone: (String) -> Unit, onDismiss: () -
         val copied = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
         if (copied != null && TextTab.isTab(copied)) text = copied
     }
+    val isTab = remember(text) { TextTab.isTab(text) }
+    val skipped = remember(text) { TextTab.skipped(text) }
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (before == null) "Paste a tab" else "Edit this tab", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     TextButton(onClick = onDismiss) { Text("Cancel") }
-                    TextButton(onClick = { onDone(text) }, enabled = TextTab.isTab(text)) { Text(if (before == null) "Add" else "Save") }
+                    TextButton(onClick = { onDone(text) }, enabled = isTab) { Text(if (before == null) "Add" else "Save") }
                 }
                 Text(
                     "It needs bar lines, and four beats in each bar unless it says something like 3/4. Notes last as long as the space after them.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (skipped.isNotEmpty()) {
+                    SkippedLines(skipped)
+                } else if (!isTab && text.isNotBlank()) {
+                    Text(
+                        "There's no tab here yet. It needs 6 lines of dashes together, one for each string, or 4 for bass.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 BasicTextField(
                     text,
                     { text = it },
@@ -597,6 +626,7 @@ private fun LiningUp(vm: MainViewModel, scores: ScoreViewModel, timing: ScoreTim
     }
 }
 
+private const val MOST_SKIPPED_SHOWN = 3
 private const val EXAMPLE = """e|-----------------|
 B|-----------------|
 G|---------0-------|

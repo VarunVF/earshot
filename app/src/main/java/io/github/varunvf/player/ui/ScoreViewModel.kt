@@ -17,6 +17,7 @@ import io.github.varunvf.player.data.BackupRepository
 import io.github.varunvf.player.data.SavedScore
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.score.BarMark
+import io.github.varunvf.player.score.BrokenTabException
 import io.github.varunvf.player.score.LineUp
 import io.github.varunvf.player.score.Notation
 import io.github.varunvf.player.score.LockedPdfException
@@ -32,6 +33,7 @@ import io.github.varunvf.player.score.Sheet
 import io.github.varunvf.player.score.SheetColours
 import io.github.varunvf.player.score.SheetLayout
 import io.github.varunvf.player.score.SheetPiece
+import io.github.varunvf.player.score.TextTab
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -99,6 +101,9 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var message by mutableStateOf<String?>(null)
 
+    /** What was left out of a text tab that's just been added from a file. A typed one says so while it's being typed. */
+    var skipped by mutableStateOf(emptyList<TextTab.Skipped>())
+
     private var laying: Job? = null
     private var sounding: Job? = null
     private var page: Page? = null
@@ -127,7 +132,7 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Uses a picked file, or several pictures. [inOrder] is false if they come in any order, and then they go by their names. */
-    fun add(uris: List<Uri>, inOrder: Boolean) = add("Earshot can't read that. Try a PDF, picture, Guitar Pro, MusicXML or a text tab") { track ->
+    fun add(uris: List<Uri>, inOrder: Boolean) = add("Earshot can't read that. Try a PDF, picture, Guitar Pro, MusicXML or a text tab", fromFile = true) { track ->
         shelf.add(track, if (inOrder || uris.size < 2) uris else withContext(Dispatchers.IO) { byName(uris) })
     }
 
@@ -146,7 +151,7 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
     /** Uses a tab that was pasted or typed. */
     fun add(text: String) = add("There's no tab in that. It needs a line of dashes for each string") { shelf.add(it, text) }
 
-    private fun add(problem: String, added: suspend (Track) -> OpenScore?) {
+    private fun add(problem: String, fromFile: Boolean = false, added: suspend (Track) -> OpenScore?) {
         val track = track ?: return
         viewModelScope.launch {
             adding = true
@@ -158,7 +163,10 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
                 hear(null)
                 show(score)
                 when (score) {
-                    is OpenSheet -> if (score.saved.marks.isEmpty()) listen()
+                    is OpenSheet -> {
+                        if (fromFile) skipped = score.text?.let(TextTab::skipped).orEmpty()
+                        if (score.saved.marks.isEmpty()) listen()
+                    }
                     is OpenPages -> if ((shelf.pagedBytes(score.saved.file) ?: 0) > BackupRepository.MAX_PAGED_BYTES) {
                         message = "This is too big for backups, so keep a copy. Its page turns do go in"
                     } else if (score.pages?.arePictures == true && pagesBefore == null && score.pages.sizes.size > 1) {
@@ -170,6 +178,8 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
                 throw e
             } catch (_: LockedPdfException) {
                 message = "That PDF has a password. Save a copy without one, then choose that"
+            } catch (e: BrokenTabException) {
+                message = "This tab can't be read. ${e.skipped}"
             } catch (_: NotAllPicturesException) {
                 message = "Choose one file, or several pictures"
             } catch (_: Exception) {
@@ -199,6 +209,7 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
         val sheet = score?.sheet
         this.sheet = sheet
         text = score?.text
+        skipped = emptyList()
         layout = null
         byHand = false
         timing = sheet?.let { ScoreTiming(it.bars, BarMark.read(score.saved.marks)) }
