@@ -398,9 +398,9 @@ private fun BlockButton(
 
 /** A row of choices where one is always picked. It scrolls sideways if they don't all fit. */
 @Composable
-fun <T> ChipRow(options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit, modifier: Modifier = Modifier) {
+fun <T> ChipRow(options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit, modifier: Modifier = Modifier, edge: Dp = 16.dp) {
     Row(
-        modifier.fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+        modifier.fillMaxWidth().selectableGroup().horizontalScroll(rememberScrollState()).padding(horizontal = edge),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (option in options) {

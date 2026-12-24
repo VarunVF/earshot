@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.varunvf.player.data.SongTuning
 import io.github.varunvf.player.data.Track
+import io.github.varunvf.player.tuner.Instrument
 import io.github.varunvf.player.tuner.Notes
 import io.github.varunvf.player.tuner.Tuning
 
@@ -83,19 +84,30 @@ fun SongTuningDialog(vm: MainViewModel, track: Track, saved: SongTuning?, onDism
     )
 }
 
-/** Picks a tuning by name, or string by string. With [none], it can also be left out, which that stands for. */
+/**
+ * Picks a tuning by name, or string by string, from those for the same instrument. With [none], it can also be left out,
+ * which that stands for, and the instrument is picked here too.
+ */
 @Composable
 fun TuningPicker(tuning: Tuning?, onPick: (Tuning?) -> Unit, none: String? = null) {
-    var custom by rememberSaveable { mutableStateOf(false) }
-    val names = Tuning.presets.map { it.name to it.tuning }
+    var chosen by rememberSaveable { mutableStateOf(Instrument.Guitar) }
+    val instrument = tuning?.instrument ?: chosen
+    var custom by rememberSaveable(instrument) { mutableStateOf(false) }
+    val names = instrument.presets.map { it.name to it.tuning }
     val named = names.any { it.second == tuning }
     Column {
+        if (none != null) {
+            ChipRow(Instrument.entries, instrument, { it.name }, {
+                chosen = it
+                if (tuning != null && it != instrument) onPick(it.presets.first().tuning)
+            }, edge = 0.dp)
+        }
         Choice(
             "Tuning",
             if (custom && named) "Custom" else tuning?.name ?: none.orEmpty(),
             listOfNotNull(none?.let { Triple(it, null) { custom = false; onPick(null) } }) +
                 names.map { (name, preset) -> Triple(name, preset.names.joinToString(" ")) { custom = false; onPick(preset) } } +
-                Triple("Custom", "Set each string") { custom = true; if (tuning == null) onPick(Tuning.Standard) },
+                Triple("Custom", "Set each string") { custom = true; if (tuning == null) onPick(instrument.presets.first().tuning) },
         )
         if (tuning != null && (custom || !named)) {
             tuning.strings.forEachIndexed { i, note ->
