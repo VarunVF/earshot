@@ -70,7 +70,7 @@ fun SelectionBar(
         navigationIcon = { IconButton(onClick = selection::clear) { Icon(EarshotIcons.Close, contentDescription = "Stop selecting") } },
         actions = {
             IconButton(onClick = on { vm.addingToPlaylist = it }) {
-                Icon(EarshotIcons.Playlists, contentDescription = "Add selected to playlist")
+                Icon(EarshotIcons.PlaylistAdd, contentDescription = "Add selected to playlist")
             }
             OverflowMenu(
                 listOf(
