@@ -1,0 +1,5 @@
+Fixes the mini-player going missing.
+
+- If music was playing when you opened Earshot again, the mini-player stayed hidden until the song changed or you paused. Now it's there straight away
+
+Updating keeps your library.
