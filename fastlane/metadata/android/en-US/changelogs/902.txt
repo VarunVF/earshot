@@ -1,0 +1,5 @@
+A small visual touch.
+
+- The heart on songs, in the tab bar and in Favourites is now the same one as in the notification
+
+Updating keeps your library.
