@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -40,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -47,34 +51,49 @@ import kotlinx.coroutines.launch
 @Composable
 fun WelcomeScreen(vm: MainViewModel, onScan: () -> Unit, onSkip: () -> Unit) {
     val restore = rememberRestore(vm)
-    Scaffold(snackbarHost = { MessageHost(vm) }) { pad ->
-        Column(
-            modifier = Modifier
-                .padding(pad)
-                .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Spacer(Modifier.weight(1f))
-            CoverArt(null, size = 168.dp, corner = 36.dp)
-            Spacer(Modifier.height(8.dp))
-            Text("Earshot", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
-            Text(
-                "Your music, on your phone. No internet, no accounts, no ads.",
-                style = MaterialTheme.typography.titleMedium,
-            )
-            Spacer(Modifier.height(16.dp))
-            Text("Scan your phone for music?", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "Earshot will list the folders that have audio in them. Nothing is added until you choose " +
-                    "which folders to include. You can scan later from Settings, or add files by hand.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.weight(1f))
-            MainButton("Yes, show me what's there", onScan, Modifier.fillMaxWidth(), EarshotIcons.Scan)
-            QuietButton("No, I'll add music myself", onSkip, Modifier.fillMaxWidth(), EarshotIcons.File)
-            TextButton(onClick = restore, modifier = Modifier.fillMaxWidth()) { Text("Restore from a backup") }
+    Scaffold(
+        snackbarHost = { MessageHost(vm) },
+        // Outside what scrolls, so the choices are all there on a small screen or with large text.
+        bottomBar = {
+            Column(
+                Modifier.navigationBarsPadding().padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                MainButton("Yes, show me what's there", onScan, Modifier.fillMaxWidth(), EarshotIcons.Scan)
+                QuietButton("No, I'll add music myself", onSkip, Modifier.fillMaxWidth(), EarshotIcons.File)
+                TextButton(onClick = restore, modifier = Modifier.fillMaxWidth()) {
+                    Text("Restore from a backup", textAlign = TextAlign.Center)
+                }
+            }
+        },
+    ) { pad ->
+        BoxWithConstraints(Modifier.padding(pad)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            ) {
+                // The question matters more than the picture.
+                if (this@BoxWithConstraints.maxHeight >= 440.dp) {
+                    CoverArt(null, size = 128.dp, corner = 28.dp)
+                    Spacer(Modifier.height(8.dp))
+                }
+                Text("Earshot", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
+                Text(
+                    "Your music, on your phone. No internet, no accounts, no ads.",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text("Scan your phone for music?", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "Earshot will list the folders that have audio in them. Nothing is added until you choose " +
+                        "which folders to include. You can scan later from Settings, or add files by hand.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

@@ -1,0 +1,11 @@
+Earshot can back itself up.
+
+- Turn on Automatic backups in Settings and pick a folder, on your phone or an SD card. About once a day, if something has changed, Earshot saves a new backup there
+- It keeps the last 5, and never deletes any other files
+- Settings shows when the last backup was, and warns you if one fails
+- Share a backup sends a copy to another app, such as your email or cloud storage
+- On a new phone, Restore from a backup is no longer cut off on the setup screen
+
+Backups have your notes, playlists, practice sections, tabs and scores. They don't have your music files.
+
+Updating keeps your library.
