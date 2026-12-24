@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="fastlane/metadata/android/en-US/images/icon.png" alt="" width="96">
+
 # Earshot
 
 **A free, offline music player for Android, with notes, lyrics and practice tools.**

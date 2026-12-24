@@ -1,0 +1,6 @@
+A new icon.
+
+- Earshot's icon is now a record with a stretch of its groove marked, like a loop in practice mode. The old one looked like Wi-Fi
+- The widget and the setup screen show it too, and it has its own version for themed icons
+
+Updating keeps your library.

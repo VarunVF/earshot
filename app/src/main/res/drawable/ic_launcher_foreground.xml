@@ -4,23 +4,24 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Dot plus three arcs: sound reaching an ear. -->
+    <!-- A record with a stretch of its groove marked, like a loop in practice mode. Launchers show the middle 72 or less. -->
     <path
         android:fillColor="@color/ink"
-        android:pathData="M40,54m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0" />
+        android:pathData="M28,54a26,26 0,1 1,52 0a26,26 0,1 1,-52 0z" />
     <path
-        android:strokeColor="@color/ink"
+        android:strokeColor="@color/peach"
+        android:strokeWidth="1.1"
+        android:strokeAlpha="0.5"
+        android:pathData="M35,54a19,19 0,1 1,38 0a19,19 0,1 1,-38 0zM41,54a13,13 0,1 1,26 0a13,13 0,1 1,-26 0z" />
+    <path
+        android:strokeColor="@color/cream"
         android:strokeWidth="5"
         android:strokeLineCap="round"
-        android:pathData="M52,44a14,14 0,0 1,0 20" />
+        android:pathData="M57.30,35.29A19,19 0,0 1,70.45,63.50" />
     <path
-        android:strokeColor="@color/ink"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:pathData="M60,36a25,25 0,0 1,0 36" />
+        android:fillColor="@color/coral"
+        android:pathData="M46,54a8,8 0,1 1,16 0a8,8 0,1 1,-16 0z" />
     <path
-        android:strokeColor="@color/ink"
-        android:strokeWidth="5"
-        android:strokeLineCap="round"
-        android:pathData="M68,28a36,36 0,0 1,0 52" />
+        android:fillColor="@color/ink"
+        android:pathData="M52,54a2,2 0,1 1,4 0a2,2 0,1 1,-4 0z" />
 </vector>
