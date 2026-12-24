@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -174,7 +175,10 @@ class TunerScreenTest {
         waitFor(hasText("Bass"))
         compose.onNodeWithText("Bass").performClick()
         waitFor(hasText("2 on each side"))
-        compose.onNodeWithText("2 on each side").performScrollTo().performClick()
+        val picked = compose.onNodeWithText("2 on each side", useUnmergedTree = true).performScrollTo().fetchSemanticsNode().boundsInWindow
+        compose.onNodeWithText("2 on each side").performClick()
+        val option = compose.onNodeWithText("4 on one side", useUnmergedTree = true).fetchSemanticsNode()
+        assertTrue("The menu opens at ${option.positionOnScreen}, away from $picked", option.positionOnScreen.x > picked.left - 80)
         compose.onNodeWithText("4 on one side").performClick()
         waitFor(hasText("4 on one side"))
         compose.onNodeWithText("Guitar").performClick()

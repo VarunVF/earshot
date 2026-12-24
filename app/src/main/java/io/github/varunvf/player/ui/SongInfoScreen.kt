@@ -317,47 +317,51 @@ private fun Field(
     // How far the words reach. The field itself is never narrower than about ten letters.
     var reach by remember { mutableFloatStateOf(0f) }
     val measure = { layout: TextLayoutResult -> reach = (0 until layout.lineCount).maxOf(layout::getLineRight) }
-    BasicTextField(
-        value = value,
-        onValueChange = { typed ->
-            onChange(if (digits == null) typed.replace('\n', ' ') else typed.filter { it in '0'..'9' }.take(digits))
-        },
-        textStyle = style.copy(color = colour),
-        onTextLayout = { if (value.isNotEmpty()) measure(it) },
-        cursorBrush = SolidColor(colours.primary),
-        interactionSource = interactions,
-        keyboardOptions = KeyboardOptions(
-            capitalization = KeyboardCapitalization.Words,
-            keyboardType = if (digits == null) KeyboardType.Text else KeyboardType.Number,
-            imeAction = ImeAction.Next,
-        ),
-        modifier = modifier.fillMaxWidth().semantics { text = AnnotatedString(label) },
-        decorationBox = { field ->
-            // The whole width can be tapped, though the line is only as long as the words.
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .drawBehind {
-                        val thick = (if (focused) 2.dp else 1.dp).toPx()
-                        val length = reach.coerceIn(minOf(16.dp.toPx(), size.width), size.width)
-                        drawRect(line, Offset(0f, size.height - thick), Size(length, thick))
+    NumberSelected(
+        value,
+        { typed -> onChange(if (digits == null) typed.replace('\n', ' ') else typed.filter { it in '0'..'9' }.take(digits)) },
+        on = digits != null,
+    ) { shown, onTyped, entry ->
+        BasicTextField(
+            value = shown,
+            onValueChange = onTyped,
+            textStyle = style.copy(color = colour),
+            onTextLayout = { if (value.isNotEmpty()) measure(it) },
+            cursorBrush = SolidColor(colours.primary),
+            interactionSource = interactions,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Words,
+                keyboardType = if (digits == null) KeyboardType.Text else KeyboardType.Number,
+                imeAction = ImeAction.Next,
+            ),
+            modifier = modifier.then(entry).fillMaxWidth().semantics { text = AnnotatedString(label) },
+            decorationBox = { field ->
+                // The whole width can be tapped, though the line is only as long as the words.
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .drawBehind {
+                            val thick = (if (focused) 2.dp else 1.dp).toPx()
+                            val length = reach.coerceIn(minOf(16.dp.toPx(), size.width), size.width)
+                            drawRect(line, Offset(0f, size.height - thick), Size(length, thick))
+                        }
+                        .padding(padding),
+                ) {
+                    if (value.isEmpty()) {
+                        Text(
+                            hint.ifEmpty { "Add" },
+                            style = style,
+                            color = colours.onSurfaceVariant.copy(alpha = 0.6f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            onTextLayout = measure,
+                        )
                     }
-                    .padding(padding),
-            ) {
-                if (value.isEmpty()) {
-                    Text(
-                        hint.ifEmpty { "Add" },
-                        style = style,
-                        color = colours.onSurfaceVariant.copy(alpha = 0.6f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = measure,
-                    )
+                    field()
                 }
-                field()
-            }
-        },
-    )
+            },
+        )
+    }
 }
 
 /** The same rows as [detailFacts], and in the same places, but with every value open for editing. */

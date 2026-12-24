@@ -1,0 +1,6 @@
+Smoother menus and number boxes.
+
+- Going into a number or a time selects all of it, so typing replaces it
+- The menus for tunings and tuning pegs open beside what you tapped
+
+Updating keeps your library.
