@@ -8,12 +8,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
-/** Earshot's own icons, drawn with one round line so they look like a set. */
+/** Earshot's own icons, drawn with one round line so they look like a set. The heart is the notification's. */
 object EarshotIcons {
     val Library by lined("M4 4v16M9 4v16M14 5l5 15")
     val Playlists by lined("M4 6h12M4 12h12M4 18h8M18 15v6M15 18h6")
-    val Heart by lined(HEART)
-    val HeartFilled by lined(HEART, filled = true)
+    val Heart by solid(HEART + HEART_HOLE)
+    val HeartFilled by solid(HEART)
     val Search by lined("M5 11a6 6 0 1 0 12 0a6 6 0 1 0-12 0M20 20l-4.5-4.5")
     val Close by lined("M6 6l12 12M18 6L6 18")
     val Tick by lined("M5 12.5l4.5 4.5L19 7.5")
@@ -62,7 +62,11 @@ object EarshotIcons {
     val Next by lined("M5 5l10 7-10 7zM19 5v14", filled = true)
     val Previous by lined("M19 5L9 12l10 7zM5 5v14", filled = true)
 
-    private const val HEART = "M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z"
+    // The heart that Media3 puts in the notification, so that it's the same one everywhere. Material Symbols, Apache 2.0.
+    private const val HEART = "M480,840L422,788Q321,697 255,631Q189,565 150,512.5Q111,460 95.5,416Q80,372 80,326Q80,232 143,169Q206,106 300,106Q352,106 399,128" +
+        "Q446,150 480,190Q514,150 561,128Q608,106 660,106Q754,106 817,169Q880,232 880,326Q880,372 864.5,416Q849,460 810,512.5Q771,565 705,631Q639,697 538,788Z"
+    private const val HEART_HOLE = "M480,732Q576,646 638,584.5Q700,523 736,477.5Q772,432 786,396.5Q800,361 800,326Q800,266 760,226Q720,186 660,186Q613,186 573,212.5" +
+        "Q533,239 518,280L442,280Q427,239 387,212.5Q347,186 300,186Q240,186 200,226Q160,266 160,326Q160,361 174,396.5Q188,432 224,477.5Q260,523 322,584.5Q384,646 480,732Z"
 
     private fun lined(path: String, filled: Boolean = false, width: Float = 2f): Lazy<ImageVector> = lazy {
         ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
@@ -74,6 +78,13 @@ object EarshotIcons {
                 strokeLineCap = StrokeCap.Round,
                 strokeLineJoin = StrokeJoin.Round,
             )
+            .build()
+    }
+
+    /** A Material Symbols shape, which is drawn on a grid of 960 and has its line's width in its outline. */
+    private fun solid(path: String): Lazy<ImageVector> = lazy {
+        ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 960f, viewportHeight = 960f)
+            .addPath(addPathNodes(path), fill = SolidColor(Color.Black))
             .build()
     }
 }
