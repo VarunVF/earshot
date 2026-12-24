@@ -1,31 +1,42 @@
 <!-- The app's icon, as a cover with the same rounded corners as the others. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="44dp"
     android:height="44dp"
     android:viewportWidth="72"
     android:viewportHeight="72">
-    <path
-        android:fillColor="@color/coral"
-        android:pathData="M16.4,0H55.6A16.4,16.4 0,0 1,72 16.4V55.6A16.4,16.4 0,0 1,55.6 72H16.4A16.4,16.4 0,0 1,0 55.6V16.4A16.4,16.4 0,0 1,16.4 0z" />
+    <path android:pathData="M16.4,0H55.6A16.4,16.4 0,0 1,72 16.4V55.6A16.4,16.4 0,0 1,55.6 72H16.4A16.4,16.4 0,0 1,0 55.6V16.4A16.4,16.4 0,0 1,16.4 0z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="0"
+                android:startY="0"
+                android:endX="72"
+                android:endY="72"
+                android:startColor="@color/coral"
+                android:endColor="@color/peach" />
+        </aapt:attr>
+    </path>
     <!-- As in ic_launcher_foreground, less the edge that launchers cut off. -->
     <group android:translateX="-18" android:translateY="-18">
         <path
             android:fillColor="@color/ink"
-            android:pathData="M40,54m-6,0a6,6 0,1 1,12 0a6,6 0,1 1,-12 0" />
+            android:pathData="M28,54a26,26 0,1 1,52 0a26,26 0,1 1,-52 0z" />
         <path
-            android:pathData="M52,44a14,14 0,0 1,0 20"
-            android:strokeWidth="5"
-            android:strokeColor="@color/ink"
-            android:strokeLineCap="round" />
+            android:strokeColor="@color/peach"
+            android:strokeWidth="1.1"
+            android:strokeAlpha="0.5"
+            android:pathData="M35,54a19,19 0,1 1,38 0a19,19 0,1 1,-38 0zM41,54a13,13 0,1 1,26 0a13,13 0,1 1,-26 0z" />
         <path
-            android:pathData="M60,36a25,25 0,0 1,0 36"
+            android:strokeColor="@color/cream"
             android:strokeWidth="5"
-            android:strokeColor="@color/ink"
-            android:strokeLineCap="round" />
+            android:strokeLineCap="round"
+            android:pathData="M57.30,35.29A19,19 0,0 1,70.45,63.50" />
         <path
-            android:pathData="M68,28a36,36 0,0 1,0 52"
-            android:strokeWidth="5"
-            android:strokeColor="@color/ink"
-            android:strokeLineCap="round" />
+            android:fillColor="@color/coral"
+            android:pathData="M46,54a8,8 0,1 1,16 0a8,8 0,1 1,-16 0z" />
+        <path
+            android:fillColor="@color/ink"
+            android:pathData="M52,54a2,2 0,1 1,4 0a2,2 0,1 1,-4 0z" />
     </group>
 </vector>

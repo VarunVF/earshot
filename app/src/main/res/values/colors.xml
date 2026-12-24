@@ -1,6 +1,8 @@
 <resources>
     <color name="coral">#FF6B4A</color>
     <color name="background">#141417</color>
+    <color name="peach">#FFB36B</color>
+    <color name="cream">#FFF3EA</color>
     <color name="ink">#1A0D09</color>
     <!-- The widget has the colours of the mini-player, from Theme.kt. -->
     <color name="widget_background">#F6EDE9</color>

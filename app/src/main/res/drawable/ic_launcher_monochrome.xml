@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- ic_launcher_foreground for themed icons, which have one colour: the marked groove and the label are cut out. -->
+    <path
+        android:fillColor="@color/ink"
+        android:fillType="evenOdd"
+        android:pathData="M28,54a26,26 0,1 1,52 0a26,26 0,1 1,-52 0zM57.73,32.83A21.5,21.5 0,0 1,72.62,64.75A2.5,2.5 0,0 1,68.29,62.25A16.5,16.5 0,0 0,56.87,37.75A2.5,2.5 0,0 1,57.73,32.83zM46,54a8,8 0,1 1,16 0a8,8 0,1 1,-16 0zM51.5,54a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0z" />
+</vector>
