@@ -13,12 +13,15 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -227,5 +230,30 @@ class ScoreScreenTest {
         until { scores.text?.contains("3---5") == true }
         // It's still lined up as it was.
         assertEquals(listOf(BarMark(0, 1500.0)), scores.timing?.marks)
+    }
+
+    @Test
+    fun `says which lines of a tab were left out`() {
+        val good = listOf("e", "B", "G", "D", "A", "E").joinToString("\n") { "$it|----------------|" + if (it == "E") "0---0---3---2---|" else "----------------|" }
+        val typo = good.replace("D|---", "D|-l-")
+        // From a file, it says so above the score.
+        val file = File(app.cacheDir, "tab.txt").apply { writeText("$good\n\n$typo") }
+        scores.add(listOf(Uri.fromFile(file)), inOrder = false)
+        until { scores.skipped.isNotEmpty() }
+        compose.onNodeWithText("Left out lines 8 to 13. Check line 11", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Fix").performClick()
+        // While typing, it doesn't stop the rest from being saved, unless there's nothing else.
+        compose.onNodeWithText("Save").assertIsEnabled()
+        compose.onNodeWithContentDescription("Tab").performTextReplacement(typo)
+        compose.onNodeWithText("Save").assertIsNotEnabled()
+        compose.onNodeWithText("Left out lines 1 to 6. Check line 4", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Tab").performTextReplacement("Dear diary")
+        compose.onNodeWithText("There's no tab here yet", substring = true).assertExists()
+        compose.onNodeWithContentDescription("Tab").performTextReplacement("$good\n\n$good")
+        // Only the one behind is left.
+        compose.onAllNodesWithText("Left out", substring = true).assertCountEquals(1)
+        compose.onNodeWithText("Save").performClick()
+        until { scores.sheet?.bars?.size == 4 }
+        assertEquals(emptyList<Any>(), scores.skipped)
     }
 }

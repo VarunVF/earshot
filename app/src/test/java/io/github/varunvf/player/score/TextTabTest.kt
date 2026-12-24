@@ -55,4 +55,52 @@ class TextTabTest {
         val flat = checkNotNull(TextTab.toAlphaTex(onG("0---0---0---").replace("e|", "Eb|").replace("B|", "Bb|").replace("G|", "Gb|").replace("D|", "Db|").replace("A|", "Ab|").replace("E|", "Eb|"), "Flat", 90))
         assertTrue(flat, "\\tuning (D#4 A#3 F#3 C#3 G#2 D#2)" in flat)
     }
+
+    private val good = onG("0---0---0---")
+
+    private fun skipped(vararg blocks: String) = TextTab.skipped(blocks.joinToString("\n\n")).map { "$it" }
+
+    @Test
+    fun `says which lines were left out, and why`() {
+        val typo = good.replace("G|0---0", "G|0---l")
+        assertEquals(listOf("Left out lines 8 to 13. Check line 10: G|0---l---0---|"), skipped(good, typo))
+        val far = onG("0---".repeat(10) + "q---")
+        assertEquals(listOf("Left out lines 8 to 13. Check line 10: …0---0---0---q---|"), skipped(good, far))
+        // The rest can still be used.
+        assertEquals(1, bars("$good\n\n$typo").size)
+        assertEquals(listOf("Left out lines 8 to 12. That's 5 strings together, not 6"), skipped(good, good.lines().drop(1).joinToString("\n")))
+        assertEquals(listOf("Left out lines 8 to 11. That's 4 strings together, not 6"), skipped(good, good.lines().drop(2).joinToString("\n")))
+        assertEquals(listOf("Left out lines 1 to 12. That's 12 strings together, not 6, or 4 for bass"), skipped("$good\n$good"))
+        assertEquals(listOf("Left out lines 1 to 6. Check line 6: Z|------------|"), skipped(good.replace("E|", "Z|")))
+    }
+
+    @Test
+    fun `doesn't take what's left of a guitar's strings for a bass`() {
+        val typo = good.replace("A|------------", "A|--?---------")
+        assertNull(TextTab.toAlphaTex(typo, "Riff", 120))
+        assertEquals("(0.3).4", bars("$typo\n\n$good").single().substringBefore(" "))
+    }
+
+    @Test
+    fun `words around the strings aren't left out of anything`() {
+        val words = """
+            Song: Example Riff
+            Tuning: Standard (E A D G B e)
+            Capo: None
+            -----------------------
+            jehfjdkeo: owjdudie
+            - play it twice
+            - then the solo
+            - A-B-A-B
+            | Am | G | C | F |
+            | Am | G | C | F |
+            | Am | G | C | F |
+            ------ Verse ------
+              Am        G   C
+              P.M.---------|
+        """.trimIndent()
+        assertEquals(emptyList<String>(), skipped(words, good, "Chorus", good, words))
+        assertEquals(emptyList<String>(), skipped("$words\n$good\n  1 & 2 & 3 & 4 &\n(repeat x2)"))
+        assertEquals(1, bars("$words\n$good\n(repeat x2)").size)
+    }
 }

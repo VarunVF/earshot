@@ -1,0 +1,8 @@
+Text tabs now tell you when part of them can't be read.
+
+- If a block of strings has a typo or the wrong number of lines, Earshot says which lines it left out and what to check
+- It shows as you type or paste, and after you add a text file. You can still save the rest
+- When there's nothing to save, it says why
+- A guitar tab with one unreadable string is no longer taken for a bass tab
+
+Words around the tab are still ignored. Updating keeps your library.

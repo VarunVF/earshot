@@ -27,6 +27,9 @@ import kotlinx.coroutines.withContext
 /** Several files were picked, and some aren't pictures. */
 class NotAllPicturesException : IOException("Only pictures can go together")
 
+/** It's a text tab, but none of it can be read. */
+class BrokenTabException(val skipped: TextTab.Skipped) : IOException("$skipped")
+
 /** A song's tab or score, opened. */
 sealed interface OpenScore {
     val saved: SavedScore
@@ -240,7 +243,7 @@ class ScoreShelf(
         var text: String? = null
         val sheet = Sheet.read(bytes) {
             text = decodeText(bytes)
-            TextTab.toAlphaTex(text, track.title, TEXT_TAB_BPM)
+            TextTab.toAlphaTex(text, track.title, TEXT_TAB_BPM) ?: TextTab.skipped(text).firstOrNull()?.let { throw BrokenTabException(it) }
         }
         return OpenSheet(sheet, saved, text)
     }

@@ -29,28 +29,87 @@ object TextTab {
         }
     }
 
-    /** One string in a line of tab. */
-    private class TabLine(val name: String, val notes: String)
+    /** Lines that look like strings, but aren't in the tab because something's wrong with them. */
+    data class Skipped(
+        /** Counted from 1. */
+        val lines: IntRange,
+        /** The line that can't be read, and the part of it with the problem. Null if there are too many or too few strings instead. */
+        val typo: Pair<Int, String>?,
+        /** How many strings there should be, or null if it could be 6 or 4. */
+        val wanted: Int?,
+    ) {
+        override fun toString(): String {
+            val which = if (lines.first == lines.last) "line ${lines.first}" else "lines ${lines.first} to ${lines.last}"
+            val count = lines.count()
+            return "Left out $which. " + when {
+                typo == null -> "That's $count strings together, not ${wanted ?: "6, or 4 for bass"}"
+                else -> "Check line ${typo.first}: ${typo.second}"
+            }
+        }
+    }
+
+    /** What had to be left out of the tab in [text]. Words around the strings aren't part of it, so they don't count. */
+    fun skipped(text: String): List<Skipped> {
+        val lines = text.lines()
+        val systems = systems(lines)
+        val count = systems.firstOrNull()?.size
+        val used = systems.filter { it.size == count }.flatMap { system -> system.map { it.at } }.toSet()
+        val left = ArrayList<Skipped>()
+        for (block in blocks(lines)) {
+            for (run in block.filter { it !in used }.runs()) {
+                if (run.count() < FEWEST_STRINGS) continue
+                val typo = run.firstOrNull { !isString(lines[it]) }?.let { it + 1 to quote(lines[it].trim()) }
+                left += Skipped(run.first + 1..run.last + 1, typo, count)
+            }
+        }
+        return left
+    }
+
+    /** The part of a line around the first thing that doesn't belong in a tab, or its start if it's hard to say. */
+    private fun quote(line: String): String {
+        val notes = PREFIX.find(line)!!.range.last + 1
+        val odd = (notes until line.length).firstOrNull { !NOTATION.matches(line.substring(it, it + 1)) } ?: 0
+        val from = if (odd < QUOTED * 2 / 3) 0 else odd - QUOTED / 2
+        val to = (from + QUOTED).coerceAtMost(line.length)
+        return (if (from > 0) "…" else "") + line.substring(from, to) + if (to < line.length) "…" else ""
+    }
+
+    /** One string in a line of tab. [at] is where the line is in the text. */
+    private class TabLine(val at: Int, val name: String, val notes: String)
 
     /** Runs of lines that each show a string, as many as the instrument has. */
-    private fun systems(lines: List<String>): List<List<TabLine>> {
-        val systems = ArrayList<List<TabLine>>()
-        var run = ArrayList<TabLine>()
-        for (line in lines + "") {
-            val found = STRING.matchEntire(line.trimEnd())
-            if (found != null) {
-                run += TabLine(found.groupValues[1], found.groupValues[2])
-                continue
+    private fun systems(lines: List<String>): List<List<TabLine>> = blocks(lines).flatMap { block ->
+        val runs = block.filter { isString(lines[it]) }.runs()
+        val whole = runs.singleOrNull()?.count() == block.count()
+        // Four good strings beside one that can't be read are most likely part of a guitar's six, and not a bass.
+        runs.filter { it.count() == 6 || it.count() == 4 && whole }.map { run ->
+            run.map { at ->
+                val found = STRING.matchEntire(lines[at].trimEnd())!!
+                TabLine(at, found.groupValues[1], found.groupValues[2])
             }
-            if (run.size == 6 || run.size == 4) systems += run
-            run = ArrayList()
         }
-        return systems
+    }
+
+    /** Lines next to each other that are strings, or look as if they're meant to be. */
+    private fun blocks(lines: List<String>): List<IntRange> = lines.indices.filter { isString(lines[it]) || isMeantAsString(lines[it]) }.runs()
+
+    private fun isString(line: String) = STRING.matches(line.trimEnd())
+
+    private fun isMeantAsString(line: String): Boolean {
+        if (NAMED.containsMatchIn(line)) return true
+        val dashes = line.count { it == '-' }
+        if (BARRED.containsMatchIn(line)) return dashes >= 2
+        return DASHED.containsMatchIn(line) && !WORD.containsMatchIn(line) && dashes * 2 >= line.count { !it.isWhitespace() }
+    }
+
+    /** Splits numbers in order wherever one's missing. */
+    private fun List<Int>.runs(): List<IntRange> = buildList {
+        for (n in this@runs) if (lastOrNull()?.last == n - 1) add(removeAt(lastIndex).first..n) else add(n..n)
     }
 
     /** The first time signature that's written on a line of its own or near other words. */
     private fun time(lines: List<String>): Pair<Int, Int> =
-        lines.filter { !STRING.matches(it.trimEnd()) }.firstNotNullOfOrNull(TIME::find)
+        lines.filter { !isString(it) }.firstNotNullOfOrNull(TIME::find)
             ?.let { it.groupValues[1].toInt() to it.groupValues[2].toInt() } ?: (4 to 4)
 
     /** Each string's note. The names beside the strings say if they're tuned differently, as in drop D. */
@@ -163,8 +222,23 @@ object TextTab {
     private val NOTES = mapOf('C' to 0, 'D' to 2, 'E' to 4, 'F' to 5, 'G' to 7, 'A' to 9, 'B' to 11)
     private val NAMES = listOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
+    /** Everything that can be written on a string. */
+    private val NOTATION = Regex("""[-0-9hHpPbrxXtTsSvV/\\~|.()<>^=* ]""")
+
     /** A string's name if it has one, then mostly dashes. */
-    private val STRING = Regex("""\s*([A-Ga-g][#b]?)?\s*[|:]?((?=[^-]*-[^-]*-)[-0-9hHpPbrxXtTsSvV/\\~|.()<>^=* ]{6,})""")
+    private val STRING = Regex("""\s*([A-Ga-g][#b]?)?\s*[|:]?((?=[^-]*-[^-]*-)$NOTATION{6,})""")
+
+    private val PREFIX = Regex("""^\s*([A-Ga-g][#b]?\d?)?\s*[|:]?""")
+
+    /** The beginnings of lines that are probably strings, with something in them that isn't: "G|--l--", "H|--3--" or "B--1..2--". */
+    private val NAMED = Regex("""^\s*[A-Ga-g][#b]?\d?\s*\|""")
+    private val BARRED = Regex("""^\s*[A-Za-z]?[#b]?\d?\s*\|""")
+    private val DASHED = Regex("""^\s*([A-Ga-g][#b]?\d?)?\s*:?-""")
+    private val WORD = Regex("""\p{L}{3}""")
+
+    /** Fewer lines than this are more likely to be a divider, or something else that's drawn with dashes. */
+    private const val FEWEST_STRINGS = 3
+    private const val QUOTED = 24
     private val TIME = Regex("""(?<![\d/])(2|3|4|5|6|7|9|12)/(4|8)(?![\d/])""")
 
     /** A fret, with the bend and vibrato that go with it: 7, x, (5), <12>, 7b9, 7b9r7 or 5~~. */
