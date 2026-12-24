@@ -1,0 +1,8 @@
+Practice is on while its view is open, and off when you close it.
+
+- No more start and stop buttons. Close Practice and the song carries on normally
+- Your loop, speed and key are there again when you open it
+- Loops keep going under the tuner and score, and while the phone is locked
+- The score's play, speed and loop controls fit on one row
+
+Updating keeps your library.

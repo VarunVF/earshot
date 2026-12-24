@@ -107,6 +107,9 @@ private fun MainFlow(vm: MainViewModel) {
         if (vm.findingRestoredSongs) open(Route(Screen.Review))
         vm.findingRestoredSongs = false
     }
+    // The player turns practice mode off with its tools, and this does when the player itself is closed.
+    val mayPractise = stack.any { it.screen in practising }
+    LaunchedEffect(mayPractise) { if (!mayPractise) vm.practice.close() }
     BackHandler(enabled = stack.size > 1) { back() }
 
     /** Library stays underneath, so Back from another main screen goes there first. */
@@ -235,6 +238,9 @@ private val MainTab.screen: Screen
         MainTab.Favourites -> Screen.Favourites
         MainTab.Settings -> Screen.Settings
     }
+
+/** Screens that can have practice mode on, even with another screen on top of them. */
+private val practising = setOf(Screen.NowPlaying, Screen.Score, Screen.SyncLyrics)
 
 /** Screens that the player opens, and that go back to it. */
 private val fromPlayer = setOf(Screen.Queue, Screen.Score, Screen.Tuner, Screen.EditLyrics, Screen.SyncLyrics, Screen.TypeLyrics)

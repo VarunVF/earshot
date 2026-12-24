@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -78,27 +79,30 @@ import io.github.varunvf.player.playback.TapTempo
 import io.github.varunvf.player.playback.TempoFrom
 import kotlin.math.roundToInt
 
-/** Speed, key and a repeating part, for working on a song. */
+/**
+ * Speed, key and a repeating part, for working on a song. Practice mode comes on with this, set up as the song was last
+ * left. Whoever shows it turns practice mode off, because covering this with the tuner or a score shouldn't.
+ */
 @Composable
 fun PracticePane(vm: MainViewModel, track: Track, onOpenScore: () -> Unit = {}, onOpenTuner: () -> Unit = {}, position: () -> Long) {
     val state by vm.practice.state.collectAsStateWithLifecycle()
-    val active = state
+    val active = state?.takeIf { it.practice.trackId == track.id }
+    LaunchedEffect(track.id) { vm.keepPractising(track.id) }
     val sections by remember(track.id) { vm.sectionsFor(track.id) }.collectAsStateWithLifecycle(emptyList())
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // On a small or sideways screen there'd be no room left for the settings.
         val pinned = maxHeight >= ROOM_TO_PIN * LocalDensity.current.fontScale
         LazyColumn(Modifier.fillMaxSize()) {
-            item { SongRow(vm, track, active != null) }
+            item { SongRow(track) }
             item { SongTuningRow(vm, track, onOpenTuner) }
-            if (active == null) {
-                item { StartPractising(vm, track, sections) }
-            } else {
+            if (active != null) {
                 val loop = @Composable { LoopTools(vm, track, active, sections, position) }
                 if (pinned) stickyHeader { loop() } else item { loop() }
                 item {
                     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
                         QuietButton("Score", onOpenScore, Modifier.fillMaxWidth().padding(top = 8.dp), EarshotIcons.Score)
                         PracticeSettings(vm, track, active, sections, position)
+                        if (active.practice.isSetUp) QuietButton("Start from scratch", { vm.practice.start(fresh = true) }, Modifier.fillMaxWidth().padding(top = 16.dp))
                     }
                 }
             }
@@ -119,7 +123,7 @@ private fun SongTuningRow(vm: MainViewModel, track: Track, onTune: () -> Unit) {
 }
 
 @Composable
-private fun SongRow(vm: MainViewModel, track: Track, on: Boolean) {
+private fun SongRow(track: Track) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -136,46 +140,12 @@ private fun SongRow(vm: MainViewModel, track: Track, on: Boolean) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (on) Tap("Stop practising", vm.practice::stop)
     }
 }
 
-/** What practice mode does, or how this song was left last time. */
-@Composable
-private fun StartPractising(vm: MainViewModel, track: Track, sections: List<Section>) {
-    val last by produceState<Practice?>(null, track.id) { value = vm.lastPractice(track.id) }
-    val setUp = last?.let { describe(it, sections) }.orEmpty()
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        Text(
-            if (setUp.isEmpty()) "Repeats this song or a part of it, at your speed and key. The next song plays normally."
-            else "Last time: ${setUp.joinToString(", ")}.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 16.dp),
-        )
-        if (setUp.isEmpty()) {
-            MainButton("Start practising", { vm.practice.start() }, Modifier.fillMaxWidth())
-        } else {
-            MainButton("Carry on practising", { vm.practice.start() }, Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            QuietButton("Start from scratch", { vm.practice.start(fresh = true) }, Modifier.fillMaxWidth())
-        }
-    }
-}
-
-/** What's different from just playing the song, for deciding whether to carry on with it. */
-private fun describe(practice: Practice, sections: List<Section>): List<String> = buildList {
-    val parts = practice.playing(Long.MAX_VALUE)
-    if (parts.isNotEmpty()) {
-        val end = practice.loopEndMs?.let(::formatPosition) ?: "the end"
-        add("looping " + (namesOf(parts, sections) ?: "${formatPosition(practice.loopStartMs ?: 0)} to $end"))
-    }
-    val speed = practice.speedAfter(practice.repeatsDone)
-    if (practice.trainer) add("speed trainer at $speed%") else if (speed != 100) add("$speed% speed")
-    if (practice.semitones != 0) add(semitones(practice.semitones))
-    if (practice.cents != 0) add(centsLabel(practice.cents))
-    if (practice.countInBeats > 0) add("count-in on")
-    if (practice.gapMs > 0) add("${practice.gapMs / 1000} s gap")
-}
+/** Whether anything is different from just playing the song. */
+private val Practice.isSetUp: Boolean
+    get() = loopStartMs != null || loopEndMs != null || trainer || speed != 100 || semitones != 0 || cents != 0 || countInBeats > 0 || gapMs > 0
 
 /** The song's shape, and where the loop starts and ends. These stay on screen while the rest scrolls. */
 @Composable

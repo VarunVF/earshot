@@ -718,15 +718,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Whether the music is on, even if the player needs a moment to load. */
     fun isMeantToPlay(): Boolean = earshot.livePlayer?.playWhenReady ?: false
 
-    /** How the song was set up the last time it was practised. */
-    suspend fun lastPractice(trackId: Long): Practice? = practice.last(trackId)
-
     /** Turns practice mode on for a song that may still be on its way into the player. */
     suspend fun startPractising(trackId: Long) {
-        withTimeoutOrNull(5_000) {
-            while (earshot.livePlayer?.currentMediaItem?.mediaId != trackId.toString()) delay(20)
-            practice.start()
+        withTimeoutOrNull(5_000) { startWhenLoaded(trackId) }
+    }
+
+    /** Keeps practice mode on for a song until this is cancelled. It ends by itself when another song comes on. */
+    suspend fun keepPractising(trackId: Long) {
+        while (true) {
+            practice.state.first { it?.practice?.trackId != trackId }
+            startWhenLoaded(trackId)
         }
+    }
+
+    private suspend fun startWhenLoaded(trackId: Long) {
+        while (earshot.livePlayer?.currentMediaItem?.mediaId != trackId.toString()) delay(20)
+        practice.start()?.join()
     }
 
     /** The names of the groups of practice settings that the user has closed. */

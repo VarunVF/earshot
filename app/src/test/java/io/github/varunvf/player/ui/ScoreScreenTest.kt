@@ -5,11 +5,16 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
@@ -18,8 +23,10 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
@@ -32,6 +39,7 @@ import io.github.varunvf.player.playback.toMediaItem
 import io.github.varunvf.player.score.BarMark
 import io.github.varunvf.player.ui.theme.EarshotTheme
 import java.io.File
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -56,6 +64,7 @@ class ScoreScreenTest {
     private lateinit var scores: ScoreViewModel
     private var left = false
     private var opened by mutableIntStateOf(0)
+    private var textSize by mutableFloatStateOf(1f)
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
@@ -83,7 +92,7 @@ class ScoreScreenTest {
         @Suppress("UNCHECKED_CAST")
         (state.get(vm.player) as MutableStateFlow<PlayerUiState>).value = PlayerUiState(mediaId = "1", title = song.title, durationMs = song.durationMs)
         scores = ScoreViewModel(app)
-        compose.setContent { EarshotTheme { key(opened) { if (opened > 0) ScoreScreen(vm, song.id, { left = true }, scores) } } }
+        compose.setContent { EarshotTheme { WithTextSize(textSize) { key(opened) { if (opened > 0) ScoreScreen(vm, song.id, { left = true }, scores) } } } }
         until { app.practice.state.value != null }
         opened++
         until { scores.layout != null }
@@ -106,6 +115,10 @@ class ScoreScreenTest {
             compose.mainClock.advanceTimeBy(100)
         }
     }
+
+    @Composable
+    private fun WithTextSize(size: Float, content: @Composable () -> Unit) =
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, size), content)
 
     private val loop get() = checkNotNull(app.practice.state.value).practice.let { it.loopStartMs to it.loopEndMs }
     private val playing get() = player.currentMediaItem?.localConfiguration?.uri
@@ -156,6 +169,28 @@ class ScoreScreenTest {
     fun `stays in practice mode if it was on before`() {
         compose.onNodeWithContentDescription("Back").performClick()
         assertTrue(left && app.practice.state.value != null)
+    }
+
+    private fun assertButtonsFit(rows: Int) {
+        val buttons = listOf("Play", "Speed: less", "Speed: more", "Bars in the loop: less", "Bars in the loop: more", "Stop looping")
+            .map { compose.onNodeWithContentDescription(it).assertWidthIsAtLeast(40.dp).fetchSemanticsNode().boundsInRoot }
+        assertEquals(rows, buttons.map { it.center.y.roundToInt() }.distinct().size)
+        assertEquals("$buttons", buttons, buttons.sortedWith(compareBy({ it.center.y }, { it.left })))
+        for ((left, right) in buttons.zipWithNext()) assertTrue("$left $right", left.right <= right.left || left.bottom <= right.top)
+        assertTrue("$buttons", buttons.last().right <= compose.onRoot().fetchSemanticsNode().size.width)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp")
+    fun `keeps its buttons in one row on a phone`() {
+        app.practice.change { it.withParts(listOf(3_000L..3_000L + 2069 * 12)).copy(speed = 100) }
+        compose.onNodeWithContentDescription("Looping 12 bars").assertTextEquals("12")
+        assertButtonsFit(rows = 1)
+        textSize = 1.15f
+        assertButtonsFit(rows = 1)
+        textSize = 2f
+        compose.onNodeWithContentDescription("Looping 12 bars").assertTextEquals("12 bars")
+        assertButtonsFit(rows = 2)
     }
 
     @Test

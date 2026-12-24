@@ -81,6 +81,7 @@ class PracticeController(
     private var jumpBack: SmoothLoops.Jump? = null
     private val partEnds = ArrayList<PlayerMessage>()
     private var heard: Onsets? = null
+    private var starting: Job? = null
     private var listening: Job? = null
     private var findingBeats: Job? = null
     private var saving: Job? = null
@@ -106,12 +107,13 @@ class PracticeController(
     }
 
     /**
-     * Turns practice mode on for the current song, set up as it was last time. With [fresh], only
-     * the tempo is kept.
+     * Turns practice mode on for the current song, set up as it was last time, without moving the song or starting
+     * it. With [fresh], only the tempo is kept. The job ends once practice mode is on.
      */
-    fun start(fresh: Boolean = false) {
-        val trackId = currentTrackId() ?: return
-        scope.launch {
+    fun start(fresh: Boolean = false): Job? {
+        val trackId = currentTrackId() ?: return null
+        starting?.cancel()
+        return scope.launch {
             val saved = (last(trackId) ?: Practice(trackId))
                 .let { if (fresh) Practice(trackId, bpm = it.bpm, bpmChosen = it.bpmChosen, beatAtMs = it.beatAtMs) else it.sensible() }
             val tagged = if (saved.bpmChosen) null else taggedBpm(trackId)
@@ -124,11 +126,8 @@ class PracticeController(
             player?.pauseAtEndOfMediaItems = true
             applySpeed()
             watchLoopEnd()
-            // Playing from past the end of the loop would never come back to it.
-            val position = player?.currentPosition ?: 0
-            if (position < (practice.loopStartMs ?: 0) || position >= (practice.loopEndMs ?: Long.MAX_VALUE)) goToLoopStart()
             listen(trackId)
-        }
+        }.also { starting = it }
     }
 
     /** How the song was set up the last time it was practised, or null if it never was. */
@@ -185,7 +184,15 @@ class PracticeController(
         }
     }
 
+    /** Turns practice mode off and lets the song carry on, even if it was waiting to repeat. */
+    fun close() {
+        val waiting = _state.value?.countingIn == true
+        stop()
+        if (waiting) player?.play()
+    }
+
     fun stop() {
+        starting?.cancel()
         if (_state.value == null) return
         cancelCountIn()
         listening?.cancel()

@@ -107,6 +107,7 @@ fun NowPlayingScreen(
     if (settingSleep) SleepTimerDialog(vm.sleepTimer) { settingSleep = false }
 
     BackHandler(enabled = pane != PlayerPane.Cover) { pane = PlayerPane.Cover }
+    LaunchedEffect(pane) { if (pane != PlayerPane.Practice) vm.practice.close() }
 
     Scaffold(
         topBar = {
@@ -265,10 +266,7 @@ private fun Controls(
             NotesButton(vm, track, notes?.size, position = { vm.player.position() }, onOpen = { toggle(PlayerPane.Notes) })
         }
     }
-    val loop = practice?.practice?.let { p ->
-        if (p.loopStartMs == null && p.loopEndMs == null) null else (p.loopStartMs ?: 0)..(p.loopEndMs ?: state.durationMs)
-    }
-    SeekBar(state.durationMs, position, notes.orEmpty(), onSeek = vm.player::seekTo, loop = loop)
+    SeekBar(state.durationMs, position, notes.orEmpty(), onSeek = vm.player::seekTo)
     Row(
         Modifier.fillMaxWidth().padding(top = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -301,14 +299,7 @@ private fun Controls(
     Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         val each = Modifier.weight(1f)
         PlayerTool("Lyrics", EarshotIcons.Lyrics, pane == PlayerPane.Lyrics, { toggle(PlayerPane.Lyrics) }, each)
-        val speed = practice?.speed?.takeIf { it != 100 }
-        PlayerTool(
-            if (speed == null) "Practice" else "Practice $speed%",
-            EarshotIcons.Metronome,
-            pane == PlayerPane.Practice || practice != null,
-            { toggle(PlayerPane.Practice) },
-            each,
-        )
+        PlayerTool("Practice", EarshotIcons.Metronome, false, { toggle(PlayerPane.Practice) }, each)
         PlayerTool("Score", EarshotIcons.Score, false, { track?.let(onOpenScore) }, each)
         PlayerTool("Queue", EarshotIcons.Queue, false, onOpenQueue, each)
     }
@@ -351,7 +342,7 @@ fun PlayerTool(label: String, icon: ImageVector, on: Boolean, onClick: () -> Uni
  * moment is above it. Tapping a dot goes to exactly where its note is.
  */
 @Composable
-fun SeekBar(durationMs: Long, position: Long, notes: List<Note>, onSeek: (Long) -> Unit, loop: LongRange? = null) {
+fun SeekBar(durationMs: Long, position: Long, notes: List<Note>, onSeek: (Long) -> Unit) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     var moves by remember { mutableIntStateOf(0) }
     var trackWidth by remember { mutableIntStateOf(1) }
@@ -395,9 +386,6 @@ fun SeekBar(durationMs: Long, position: Long, notes: List<Note>, onSeek: (Long) 
                 fun at(fraction: Float) = Offset(fraction.coerceIn(0f, 1f) * size.width, center.y)
                 val thick = 5.dp.toPx()
                 drawLine(colours.surfaceContainerHighest, at(0f), at(1f), thick, StrokeCap.Round)
-                if (loop != null) {
-                    drawLine(colours.secondary.copy(alpha = 0.45f), at(loop.first / duration), at(loop.last / duration), thick)
-                }
                 val now = slider.value / duration
                 if (now > 0) drawLine(colours.primary, at(0f), at(now), thick, StrokeCap.Round)
                 for (note in timed) {

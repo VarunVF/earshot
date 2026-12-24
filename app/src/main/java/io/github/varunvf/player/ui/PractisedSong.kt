@@ -37,7 +37,7 @@ fun rememberPractisedSong(vm: MainViewModel, trackId: Long, onBack: () -> Unit, 
     }
     val leave = {
         onLeave()
-        if (started) vm.practice.stop()
+        if (started) vm.practice.close()
         onBack()
     }
     BackHandler { leave() }
