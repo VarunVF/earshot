@@ -18,6 +18,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.data.Section
+import io.github.varunvf.player.data.allowManyTagReads
 import io.github.varunvf.player.data.track
 import io.github.varunvf.player.playback.PlaybackService
 import io.github.varunvf.player.ui.theme.EarshotTheme
@@ -50,6 +51,7 @@ class PracticePaneTest {
 
     @Before
     fun openPractice() {
+        allowManyTagReads()
         // Robolectric can't run the playback service.
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         runBlocking {

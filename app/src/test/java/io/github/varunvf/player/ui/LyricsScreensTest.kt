@@ -23,6 +23,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.data.LyricLine
 import io.github.varunvf.player.data.Lyrics
+import io.github.varunvf.player.data.allowManyTagReads
 import io.github.varunvf.player.data.track
 import io.github.varunvf.player.playback.PlaybackService
 import io.github.varunvf.player.playback.PlayerUiState
@@ -56,6 +57,7 @@ class LyricsScreensTest {
 
     @Before
     fun setUp() {
+        allowManyTagReads()
         // Robolectric can't run the playback service.
         shadowOf(app).declareComponentUnbindable(ComponentName(app, PlaybackService::class.java))
         runBlocking { app.database.trackDao().insertAll(listOf(song)) }
