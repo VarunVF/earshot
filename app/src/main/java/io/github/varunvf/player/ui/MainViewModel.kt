@@ -556,8 +556,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             before?.join()
             earshot.notes.saveTypedLyrics(track.id, lyrics)
         }
-        // The player shows them, unless the song ended while the user was typing.
-        if (currentTrack.value?.id != track.id) message = "Saved the lyrics of ${track.title}"
+    }
+
+    /** Keeps lyrics that the user typed in place of any that the song had. */
+    fun replaceLyrics(track: Track, lyrics: Lyrics) {
+        val last = savingLyrics
+        savingLyrics = earshot.scope.launch {
+            last?.join()
+            val before = earshot.notes.lyricsAdded(track.id)
+            earshot.notes.saveTypedLyrics(track.id, lyrics)
+            withContext(Dispatchers.Main) {
+                // The player shows them, unless the song ended while the user was typing.
+                if (before != null) message = undoingLyrics("Replaced the lyrics of ${track.title}", before)
+                else if (currentTrack.value?.id != track.id) message = "Saved the lyrics of ${track.title}"
+            }
+        }
     }
 
     /** The song's lyrics as they are, with what the user has just changed. */

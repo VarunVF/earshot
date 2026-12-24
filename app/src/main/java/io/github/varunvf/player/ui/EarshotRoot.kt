@@ -33,7 +33,7 @@ import io.github.varunvf.player.data.Track
 private enum class Screen {
     Library, Playlists, Favourites, Settings, // The main screens. See MainTab.
     NowPlaying, Folders, Review, Album, Artist, Genre, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage,
-    Equaliser, Stats, YearReview, Intro, RemovedSongs, Score, Tuner, EditLyrics, SyncLyrics,
+    Equaliser, Stats, YearReview, Intro, RemovedSongs, Score, Tuner, EditLyrics, SyncLyrics, TypeLyrics,
 }
 
 /** Opens the player with its practice tools. */
@@ -157,6 +157,7 @@ private fun MainFlow(vm: MainViewModel) {
                     onOpenScore = { open(Route(Screen.Score, it.id.toString())) },
                     onOpenTuner = openTuner,
                     lyricsActions = LyricsActions(
+                        onType = { open(Route(Screen.TypeLyrics, it.id.toString())) },
                         onEdit = { open(Route(Screen.EditLyrics, it.id.toString())) },
                         onSync = { open(Route(Screen.SyncLyrics, it.id.toString())) },
                     ),
@@ -164,8 +165,9 @@ private fun MainFlow(vm: MainViewModel) {
                 )
                 Screen.Queue -> QueueScreen(vm, onBack = back)
                 Screen.Score -> ScoreScreen(vm, route.arg.toLong(), onBack = back)
-                Screen.EditLyrics -> EditLyricsScreen(vm, route.arg.toLong(), onBack = back)
-                Screen.SyncLyrics -> SyncLyricsScreen(vm, route.arg.toLong(), onBack = back)
+                Screen.EditLyrics -> EditLyricsScreen(vm, route.arg.toLong(), tapAlong = false, onBack = back)
+                Screen.SyncLyrics -> EditLyricsScreen(vm, route.arg.toLong(), tapAlong = true, onBack = back)
+                Screen.TypeLyrics -> TypeLyricsScreen(vm, route.arg.toLong(), onBack = back)
                 Screen.Settings -> SettingsScreen(
                     vm,
                     bottomBar = bottomBar,
@@ -235,7 +237,7 @@ private val MainTab.screen: Screen
     }
 
 /** Screens that the player opens, and that go back to it. */
-private val fromPlayer = setOf(Screen.Queue, Screen.Score, Screen.Tuner, Screen.EditLyrics, Screen.SyncLyrics)
+private val fromPlayer = setOf(Screen.Queue, Screen.Score, Screen.Tuner, Screen.EditLyrics, Screen.SyncLyrics, Screen.TypeLyrics)
 
 /** The player slides up over the rest and back down. Main screens swap at once, and others fade. */
 private fun transition(from: Screen, to: Screen): ContentTransform {

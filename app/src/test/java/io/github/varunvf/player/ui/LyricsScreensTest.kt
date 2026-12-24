@@ -91,13 +91,13 @@ class LyricsScreensTest {
         ready = true
     }
 
-    private fun sync(before: Lyrics) {
-        show(before) { SyncLyricsScreen(it, song.id) { left = true } }
+    private fun sync(before: Lyrics, tapAlong: Boolean = true) {
+        show(before) { EditLyricsScreen(it, song.id, tapAlong) { left = true } }
         until { exists("This line starts now") }
     }
 
-    private fun edit(before: Lyrics?) {
-        show(before) { EditLyricsScreen(it, song.id) { left = true } }
+    private fun type(before: Lyrics?) {
+        show(before) { TypeLyricsScreen(it, song.id) { left = true } }
         until { exists("Save") }
     }
 
@@ -139,7 +139,7 @@ class LyricsScreensTest {
         assertNext("Three")
         // Too soon. Going back and tapping again puts it right.
         compose.onNodeWithContentDescription("Back a line").performClick()
-        assertNext("Two")
+        compose.onNode(hasStateDescription("Picked") and hasAnyDescendant(hasText("Two")) or (hasStateDescription("Picked") and hasText("Two"))).assertIsDisplayed()
         tapAt(21_000)
         tapAt(30_000)
         compose.onNodeWithText("This line starts now").assertIsNotEnabled()
@@ -155,7 +155,7 @@ class LyricsScreensTest {
     @Test
     fun `nudges a line, but not past the ones around it`() {
         sync(lyrics(10_000L to "One", 10_150L to "Two", 30_000L to "Three"))
-        compose.onNodeWithText("Every line has a time. Play the song to check them, or tap a line to change it.").assertIsDisplayed()
+        compose.onNodeWithText("Tap a line to change its words or time, or to add or remove lines.").assertIsDisplayed()
         compose.onNodeWithText("Two").performClick()
         val earlier = compose.onNodeWithContentDescription("When this line starts: less")
         repeat(2) { earlier.performClick() }
@@ -185,8 +185,85 @@ class LyricsScreensTest {
     }
 
     @Test
+    @Config(qualifiers = "w320dp-h851dp") // The box for typing words never settles on wider screens in Robolectric.
+    fun `changes words, and adds and removes lines, without moving the others`() {
+        sync(lyrics(10_000L to "One", 20_000L to "Too", 25_000L to "", 30_000L to "Three"), tapAlong = false)
+        compose.onNodeWithText("This line starts now").assertIsNotEnabled()
+        compose.onNodeWithText("Too").performClick()
+        compose.onNodeWithText("Words").performClick()
+        compose.onNodeWithText("It still starts at 0:20.0.").assertIsDisplayed()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Two")
+        compose.onNodeWithText("Save").performClick()
+        until { saved() == lyrics(10_000L to "One", 20_000L to "Two", 25_000L to "", 30_000L to "Three") }
+
+        compose.onNodeWithText("Add line").performClick()
+        compose.onNodeWithText("Above this line").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("And a half")
+        compose.onNodeWithText("Add").performClick()
+        until { saved() == lyrics(10_000L to "One", null to "And a half", 20_000L to "Two", 25_000L to "", 30_000L to "Three") }
+        compose.onNodeWithText("No time yet").assertIsDisplayed()
+        // The song has to be between the lines around it.
+        goTo(21_000)
+        compose.onNodeWithText("This line starts now").assertIsNotEnabled()
+        tapAt(15_000)
+        until { saved()?.lines?.get(1)?.timeMs == 15_000L }
+
+        // The gap can go too.
+        compose.onNodeWithText("Gap").performClick()
+        compose.onNodeWithText("Remove").performClick()
+        until { saved() == lyrics(10_000L to "One", 15_000L to "And a half", 20_000L to "Two", 30_000L to "Three") }
+        compose.onNodeWithText("Undo").performClick()
+        until { saved()?.lines?.size == 5 }
+    }
+
+    @Test
+    fun `clears times to do the rest again`() {
+        sync(lyrics(10_000L to "One", 20_000L to "Two", 30_000L to "Three"), tapAlong = false)
+        compose.onNodeWithText("Two").performClick()
+        compose.onNodeWithContentDescription("Options for this line's time").performClick()
+        compose.onNodeWithText("Clear times from here on").performClick()
+        until { saved() == lyrics(10_000L to "One", null to "Two", null to "Three") }
+        tapAt(40_000)
+        assertNext("Three")
+        tapAt(50_000)
+        until { saved() == lyrics(10_000L to "One", 40_000L to "Two", 50_000L to "Three") }
+    }
+
+    @Test
+    fun `says how many lines have no time, and lets the user leave them so`() {
+        val some = lyrics(null to "[Verse]", 10_000L to "One", null to "Two", 30_000L to "Three", null to "Four")
+        sync(some, tapAlong = false)
+        compose.onNodeWithText("2 lines have no time yet", substring = true).assertIsDisplayed()
+        // The line before stays lit until the next one with a time.
+        goTo(25_000)
+        compose.onNode(hasStateDescription("Being sung") and hasText("One")).assertIsDisplayed()
+        compose.onNodeWithText("Done").performClick()
+        assertTrue(left)
+        assertEquals(some, saved())
+    }
+
+    @Test
+    fun `the player offers to time the lines that have no time`() {
+        val some = lyrics(10_000L to "One", null to "Two", 30_000L to "Three")
+        var timing = false
+        show(some) { LyricsTools(it, song, SongLyrics(some, addedByUser = true), LyricsActions({}, {}, { timing = true })) }
+        until { exists("Time 1 line") }
+        compose.onNodeWithText("Time 1 line").performClick()
+        assertTrue(timing)
+    }
+
+    @Test
+    fun `sets a time without the song`() {
+        sync(lyrics(10_000L to "One", null to "Two", 12_000L to "Three"), tapAlong = false)
+        compose.onNodeWithText("Two").performClick()
+        goTo(60_000)
+        compose.onNodeWithText("Set a time").performClick()
+        until { saved()?.lines?.get(1)?.timeMs == 11_000L }
+    }
+
+    @Test
     fun `saves what's typed`() {
-        edit(null)
+        type(null)
         compose.onNodeWithText("Save").assertIsNotEnabled()
         compose.onNode(hasSetTextAction()).performTextReplacement("One\nTwo\n")
         compose.onNodeWithText("Save").performClick()
@@ -195,20 +272,21 @@ class LyricsScreensTest {
     }
 
     @Test
-    fun `keeps times when words change, and asks before losing changes`() {
-        val before = lyrics(10_000L to "Harbor steps", 20_000L to "Two")
-        edit(before)
-        compose.onNode(hasSetTextAction()).performTextReplacement("Harbour steps\nTwo")
+    fun `says that new lyrics take the place of others, and asks before losing them`() {
+        val before = lyrics(10_000L to "One")
+        type(before)
+        until { compose.onAllNodes(hasText("These take the place", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasSetTextAction()).performTextReplacement("Another song")
         compose.onNodeWithContentDescription("Leave without saving").performClick()
         compose.onNodeWithText("Cancel").performClick()
         assertEquals(before, saved())
         compose.onNodeWithText("Save").performClick()
-        until { saved() == lyrics(10_000L to "Harbour steps", 20_000L to "Two") }
+        until { saved() == lyrics(null to "Another song") }
     }
 
     @Test
-    fun `leaves without asking if nothing changed`() {
-        edit(null)
+    fun `leaves without asking if nothing was typed`() {
+        type(null)
         compose.onNodeWithContentDescription("Leave without saving").performClick()
         compose.waitForIdle()
         assertTrue(left)
