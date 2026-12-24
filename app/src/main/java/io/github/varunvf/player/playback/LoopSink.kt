@@ -4,6 +4,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.util.Clock
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.audio.AudioSink
@@ -43,6 +44,13 @@ data class LoopSeam(val endUs: Long?, val startUs: Long, val untilUs: Long?, val
  */
 @OptIn(UnstableApi::class)
 class LoopSink(sink: AudioSink) : ForwardingAudioSink(sink) {
+    /**
+     * Told of a jump that should have been made by now, or whose sound can't be written, with what the log needs to
+     * say about it. Until the player seeks, nothing more is heard. It's told again while that lasts, even if the music
+     * is just paused.
+     */
+    var onMissed: (LoopSeam, report: String) -> Unit = { _, _ -> }
+
     private var seams = emptyList<LoopSeam>()
     private var config: AudioSink.AudioSinkConfig? = null
     private var streamOffsetUs = 0L
@@ -52,6 +60,7 @@ class LoopSink(sink: AudioSink) : ForwardingAudioSink(sink) {
 
     /** The buffer that's being written, and how much of it to write. */
     private var current: ByteBuffer? = null
+    private var currentFrom = 0
     private var currentLimit = 0
     private var currentUs = 0L
     private var currentSeam: LoopSeam? = null
@@ -64,9 +73,22 @@ class LoopSink(sink: AudioSink) : ForwardingAudioSink(sink) {
     private var waiting: LoopSeam? = null
     private var cutAtUs = 0L
     private var cutAtEndOfSong = false
+    private var toldAtMs = C.TIME_UNSET
 
-    /** What's left to write of the start of the loop. */
+    /** The last jump that was made. */
+    private var crossed: LoopSeam? = null
+
+    /** Where the sound is while a jump waits, and since when. */
+    private var stoodAtUs = C.TIME_UNSET
+    private var stoodSinceMs = 0L
+    private var clock = Clock.DEFAULT
+
+    /**
+     * What's left to write of the start of the loop, and the piece of it that's being written. Pieces the size that a
+     * decoder gives are what the real sink is used to.
+     */
     private var head: ByteBuffer? = null
+    private var piece: ByteBuffer? = null
     private var headAtUs = 0L
 
     /** Set while the player makes the jump, when it mustn't stop the sound. */
@@ -97,9 +119,21 @@ class LoopSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         return writtenToUs != C.TIME_UNSET && writtenToUs > end && getCurrentPositionUs(false) < end
     }
 
+    /** Whether the player hasn't made the jump at [seam] yet, though it should have. */
+    fun isLateFor(seam: LoopSeam) = waiting === seam && isMissing()
+
+    /** Whether the player has jumped at [seam], but the rest of the start of the loop can't be written. */
+    fun isStuckAfter(seam: LoopSeam) = waiting == null && crossed === seam && isMissing()
+
+    override fun setClock(clock: Clock) {
+        this.clock = clock
+        super.setClock(clock)
+    }
+
     /** The player is about to seek to [startUs] for a loop. Call [jumped] once it has. */
     fun jump(startUs: Long) {
-        if (waiting?.startUs == startUs) jumping = true
+        // If none of the start of the loop could be written by now, the sound has run out. An ordinary seek brings it back.
+        if (waiting?.startUs == startUs && (head?.position() != 0 || piece?.position() != 0)) jumping = true
     }
 
     fun jumped() {
@@ -118,10 +152,15 @@ class LoopSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         if (waiting != null) {
             // The rest of the song waits. The jump will throw it away.
             writeHead()
+            checkForMiss()
             return false
         }
         if (current !== buffer && !begin(buffer, presentationTimeUs)) return true
-        if (!writeHead()) return false
+        if (!writeHead()) {
+            checkForMiss()
+            return false
+        }
+        if (currentSeam != null && currentSeam !in seams) dropSeam(buffer)
 
         val limit = buffer.limit()
         buffer.limit(currentLimit)
@@ -161,19 +200,36 @@ class LoopSink(sink: AudioSink) : ForwardingAudioSink(sink) {
         val frames = buffer.remaining() / frameSize
         for (seam in seams) {
             val cut = usToFrames((seam.endUs ?: continue) + streamOffsetUs - currentUs, format)
-            if (cut !in 0..frames || !seam.head.fits(format)) continue
+            if (cut !in 0..frames || !seam.head.fits(format) || !seam.isWorthMaking()) continue
             currentSeam = seam
             currentLimit = buffer.position() + cut.toInt() * frameSize
         }
-        writtenToUs = currentUs + framesToUs((currentLimit - buffer.position()) / frameSize, format)
-        if (currentLimit - buffer.position() >= frameSize) lastFrame = readFrame(buffer, currentLimit - frameSize, format)
+        currentFrom = buffer.position()
+        noteEnd(buffer, format)
         return true
+    }
+
+    private fun noteEnd(buffer: ByteBuffer, format: Format) {
+        val frameSize = Util.getPcmFrameSize(format.pcmEncoding, format.channelCount)
+        writtenToUs = currentUs + framesToUs((currentLimit - currentFrom) / frameSize, format)
+        if (currentLimit - currentFrom >= frameSize) lastFrame = readFrame(buffer, currentLimit - frameSize, format)
+    }
+
+    /** The loop changed while [buffer] waited for room, so all of it is to be heard. */
+    private fun dropSeam(buffer: ByteBuffer) {
+        val old = currentSeam
+        currentSeam = seams.find { it.endUs == old?.endUs && it.head === old?.head }
+        if (currentSeam != null) return
+        currentLimit = buffer.limit()
+        config?.let { noteEnd(buffer, it.format) }
     }
 
     /** Writes the start of the loop behind the sound so far. */
     private fun cross(seam: LoopSeam, atEndOfSong: Boolean) {
         val format = seam.head.format
         waiting = seam
+        toldAtMs = C.TIME_UNSET
+        stoodAtUs = C.TIME_UNSET
         cutAtEndOfSong = atEndOfSong
         cutAtUs = writtenToUs + shiftUs
         headAtUs = cutAtUs
@@ -214,19 +270,54 @@ class LoopSink(sink: AudioSink) : ForwardingAudioSink(sink) {
     /** Returns whether all of it has been written. */
     private fun writeHead(): Boolean {
         val sound = head ?: return true
-        if (sound.hasRemaining() && !super.handleBuffer(sound, headAtUs, 1)) return false
+        val format = (waiting ?: crossed)?.head?.format ?: return true
+        val frameSize = Util.getPcmFrameSize(format.pcmEncoding, format.channelCount)
+        while (sound.hasRemaining()) {
+            val next = piece ?: sound.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+                .apply { limit(minOf(limit(), position() + PIECE_FRAMES * frameSize)) }
+                .also { piece = it }
+            if (!super.handleBuffer(next, headAtUs + framesToUs(sound.position() / frameSize, format), 1)) return false
+            sound.position(next.limit())
+            piece = null
+        }
         head = null
         return true
+    }
+
+    private fun isMissing(): Boolean {
+        if (waiting == null && head == null) return false
+        val now = clock.elapsedRealtime()
+        val at = super.getCurrentPositionUs(false)
+        if (at != stoodAtUs || jumping) {
+            stoodAtUs = at
+            stoodSinceMs = now
+        }
+        val hasSound = head != null || super.hasPendingData()
+        val isLate = waiting != null && at != AudioSink.CURRENT_POSITION_NOT_SET && at - cutAtUs > LATE_US
+        return isLate || now - stoodSinceMs > if (hasSound) STUCK_MS else SILENT_MS
+    }
+
+    /** Whatever goes wrong with the sound, the loop has to go on. */
+    private fun checkForMiss() {
+        val seam = waiting ?: crossed ?: return
+        val now = clock.elapsedRealtime()
+        if (!isMissing() || toldAtMs != C.TIME_UNSET && now - toldAtMs < STUCK_MS) return
+        toldAtMs = now
+        val report = "jumped=${waiting == null} left=${head?.remaining()} from=${seam.from()} to=${seam.to()} of ${seam.head.frames} " +
+            "headUs=${seam.head.firstUs} writtenToUs=$writtenToUs cutAtUs=$cutAtUs atUs=$stoodAtUs atEndOfSong=$cutAtEndOfSong " +
+            "pending=${super.hasPendingData()} speed=${super.getPlaybackParameters().speed} format=${config?.format} head=${seam.head.format}"
+        onMissed(seam, report)
     }
 
     override fun playToEndOfStream() {
         if (waiting != null) {
             writeHead()
+            checkForMiss()
             return
         }
         val now = config
         val seam = seams.lastOrNull()?.takeIf {
-            writtenToUs != C.TIME_UNSET && now != null && it.head.fits(now.format) &&
+            writtenToUs != C.TIME_UNSET && now != null && it.head.fits(now.format) && it.isWorthMaking() &&
                 (it.endUs == null || it.endUs + streamOffsetUs >= writtenToUs)
         }
         if (seam == null || now == null || join != null || !writeHead()) {
@@ -261,6 +352,7 @@ class LoopSink(sink: AudioSink) : ForwardingAudioSink(sink) {
             writeHead()
         } catch (_: Exception) {
         }
+        checkForMiss()
         return super.hasPendingData()
     }
 
@@ -296,6 +388,7 @@ class LoopSink(sink: AudioSink) : ForwardingAudioSink(sink) {
 
     override fun play() {
         isPlaying = true
+        stoodSinceMs = clock.elapsedRealtime()
         if (held) held = false else super.play()
     }
 
@@ -321,6 +414,7 @@ class LoopSink(sink: AudioSink) : ForwardingAudioSink(sink) {
             seam != null -> {
                 shiftUs = cutAtUs - seam.head.firstUs - framesToUs(seam.from(), seam.head.format) - streamOffsetUs
                 join = Join(seam.head, seam.to())
+                crossed = seam
                 waiting = null
                 current = null
                 parametersBefore = null
@@ -338,6 +432,8 @@ class LoopSink(sink: AudioSink) : ForwardingAudioSink(sink) {
     private fun forget() {
         waiting = null
         head = null
+        piece = null
+        crossed = null
         join = null
         current = null
         currentSeam = null
@@ -357,6 +453,13 @@ class LoopSink(sink: AudioSink) : ForwardingAudioSink(sink) {
     private fun LoopSeam.to(): Int {
         val until = untilUs?.let { usToFrames(it - head.firstUs, head.format) } ?: Long.MAX_VALUE
         return until.coerceIn(from().toLong(), head.frames.toLong()).toInt()
+    }
+
+    /** With next to nothing to play behind the end, the sound would stop there, and an ordinary seek does better. */
+    private fun LoopSeam.isWorthMaking(): Boolean {
+        val wanted = untilUs?.let { it - startUs }?.coerceAtMost(SHORTEST_US) ?: SHORTEST_US
+        // A frame may be lost to rounding.
+        return framesToUs(to() - from() + 1, head.format) >= wanted
     }
 
     /**
@@ -417,6 +520,15 @@ class LoopSink(sink: AudioSink) : ForwardingAudioSink(sink) {
 
     private companion object {
         const val SMOOTH_MS = 3
+        const val PIECE_FRAMES = 1_024
+        const val SHORTEST_US = 300_000L
+
+        /** How far into the start of the loop the jump may be made. */
+        const val LATE_US = 500_000L
+
+        /** How long the sound may stand still, with something left to play and without. */
+        const val STUCK_MS = 1_000L
+        const val SILENT_MS = 100L
         const val UNKNOWN = Int.MIN_VALUE
         const val WARM_UP_FRAMES = 4_096
         const val COMPARED_FRAMES = 512
