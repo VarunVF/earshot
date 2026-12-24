@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -116,24 +117,26 @@ fun NumberDialog(label: String, value: Int, range: IntRange, unit: String, onSet
         onSave = { if (number != value) number?.let(onSet) },
         onDismiss,
     ) { focus, save ->
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            suffix = if (unit.isEmpty()) null else ({ Text(unit) }),
-            // Many number pads have no minus sign.
-            trailingIcon = if (range.first >= 0) null else ({
-                TextButton(onClick = {
-                    val flipped = if (text.text.trim().startsWith('-')) text.text.trim().drop(1) else "-" + text.text.trim().removePrefix("+")
-                    text = TextFieldValue(flipped, TextRange(flipped.length))
-                }) { Text("+/−") }
-            }),
-            supportingText = { Text(problem ?: "From ${range.first} to ${range.last}") },
-            isError = problem != null,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { save() }),
-            modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = label },
-        )
+        SelectsOnEntry({ text = text.allSelected() }) { entry ->
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                suffix = if (unit.isEmpty()) null else ({ Text(unit) }),
+                // Many number pads have no minus sign.
+                trailingIcon = if (range.first >= 0) null else ({
+                    TextButton(onClick = {
+                        val flipped = if (text.text.trim().startsWith('-')) text.text.trim().drop(1) else "-" + text.text.trim().removePrefix("+")
+                        text = TextFieldValue(flipped, TextRange(flipped.length))
+                    }) { Text("+/−") }
+                }),
+                supportingText = { Text(problem ?: "From ${range.first} to ${range.last}") },
+                isError = problem != null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { save() }),
+                modifier = entry.fillMaxWidth().focusRequester(focus).semantics { contentDescription = label },
+            )
+        }
     }
 }
 
@@ -161,25 +164,29 @@ fun TimeDialog(label: String, valueMs: Long, range: LongRange, onSet: (Long) -> 
     ) { focus, save ->
         Column {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = minutes,
-                    onValueChange = { minutes = it },
-                    label = { Text("Minutes") },
-                    isError = problem != null,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                    modifier = Modifier.weight(1f).focusRequester(focus),
-                )
-                OutlinedTextField(
-                    value = seconds,
-                    onValueChange = { seconds = it },
-                    label = { Text("Seconds") },
-                    isError = problem != null,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { save() }),
-                    modifier = Modifier.weight(1f),
-                )
+                SelectsOnEntry({ minutes = minutes.allSelected() }) { entry ->
+                    OutlinedTextField(
+                        value = minutes,
+                        onValueChange = { minutes = it },
+                        label = { Text("Minutes") },
+                        isError = problem != null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                        modifier = entry.weight(1f).focusRequester(focus),
+                    )
+                }
+                SelectsOnEntry({ seconds = seconds.allSelected() }) { entry ->
+                    OutlinedTextField(
+                        value = seconds,
+                        onValueChange = { seconds = it },
+                        label = { Text("Seconds") },
+                        isError = problem != null,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { save() }),
+                        modifier = entry.weight(1f),
+                    )
+                }
             }
             Text(
                 problem ?: "From ${formatTenths(range.first)} to ${formatTenths(range.last)}",
@@ -216,6 +223,36 @@ private fun EntryDialog(
         confirmButton = { TextButton(onClick = save, enabled = canSave) { Text("Set") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
+}
+
+/** Runs [select] each time the user goes into [field], which has to use the modifier it's given. */
+@Composable
+private fun SelectsOnEntry(select: () -> Unit, field: @Composable (Modifier) -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    // A tap puts the cursor where it landed, right after the field gains focus. This comes after that.
+    LaunchedEffect(focused) { if (focused) select() }
+    field(Modifier.onFocusChanged { focused = it.isFocused })
+}
+
+private fun TextFieldValue.allSelected() = copy(selection = TextRange(0, text.length))
+
+/**
+ * For a [field] that holds a number as plain text. Going into it selects the whole number, so that typing replaces it.
+ * With [on] false, it's like any other field.
+ */
+@Composable
+fun NumberSelected(
+    value: String,
+    onChange: (String) -> Unit,
+    on: Boolean = true,
+    field: @Composable (TextFieldValue, (TextFieldValue) -> Unit, Modifier) -> Unit,
+) {
+    var last by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    // What's typed may be changed before it's kept, such as to leave out letters.
+    val shown = if (last.text == value) last else TextFieldValue(value, last.selection)
+    SelectsOnEntry({ if (on) last = shown.allSelected() }) { entry ->
+        field(shown, { last = it; if (it.text != value) onChange(it.text) }, entry)
+    }
 }
 
 /** Reads "80", "+3" or "-2", with either kind of minus sign. Null if it isn't a whole number. */

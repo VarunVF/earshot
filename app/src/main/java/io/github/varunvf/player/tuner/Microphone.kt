@@ -28,9 +28,9 @@ sealed interface Heard {
 
 /** Listens for notes. The sound is worked on as it comes in, and never kept. */
 class Microphone(private val context: Context) {
-    /** Uses the microphone for as long as this is collected. */
+    /** Uses the microphone for as long as this is collected. It hears [strings] better, with [a] as the pitch of A, if it's given them. */
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
-    fun listen(): Flow<Heard> = flow {
+    fun listen(strings: Tuning?, a: Int): Flow<Heard> = flow {
         val recorder = open()
         if (recorder == null) {
             emit(Heard.Blocked)
@@ -38,21 +38,17 @@ class Microphone(private val context: Context) {
         }
         try {
             recorder.startRecording()
-            val finder = PitchFinder(SAMPLE_RATE)
-            val filter = NoteFilter(SAMPLE_RATE)
+            val follower = NoteFollower(SAMPLE_RATE, strings, a)
             val new = ShortArray(STEP)
-            val window = FloatArray(PitchFinder.WINDOW)
             var silentSteps = 0
             while (currentCoroutineContext().isActive) {
                 if (!recorder.fill(new)) {
                     emit(Heard.Blocked)
                     return@flow
                 }
-                window.copyInto(window, 0, STEP)
-                for (i in new.indices) window[window.size - STEP + i] = filter.next(new[i] / 32_768f)
                 // A real microphone always has a little noise.
                 silentSteps = if (new.all { it == 0.toShort() }) silentSteps + 1 else 0
-                val hz = finder.find(window)
+                val hz = follower.next(FloatArray(STEP) { new[it] / 32_768f })
                 emit(if (silentSteps > SILENT_STEPS) Heard.Blocked else if (hz == null) Heard.Quiet else Heard.Pitch(hz))
             }
         } finally {

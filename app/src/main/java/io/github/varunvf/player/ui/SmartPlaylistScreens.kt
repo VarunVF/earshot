@@ -212,14 +212,19 @@ fun EditSmartPlaylistScreen(vm: MainViewModel, playlistId: Long, onBack: () -> U
                     Text(if (rules.sort.descending) "Descending" else "Ascending")
                 }
             }
-            OutlinedTextField(
-                value = rules.limit?.toString().orEmpty(),
-                onValueChange = { rules = rules.copy(limit = it.filter(Char::isDigit).take(5).toIntOrNull()?.takeIf { n -> n > 0 }) },
-                label = { Text("Most songs to include (optional)") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.fillMaxWidth(),
-            )
+            NumberSelected(
+                rules.limit?.toString().orEmpty(),
+                { rules = rules.copy(limit = it.filter(Char::isDigit).take(5).toIntOrNull()?.takeIf { n -> n > 0 }) },
+            ) { value, onChange, entry ->
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = onChange,
+                    label = { Text("Most songs to include (optional)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = entry.fillMaxWidth(),
+                )
+            }
         }
     }
 }
@@ -242,14 +247,20 @@ private fun RuleCard(rule: SmartRule, onChange: (SmartRule) -> Unit, onRemove: (
             }
             if (rule.op.needsValue) {
                 val number = rule.field.isNumeric
-                OutlinedTextField(
-                    value = rule.value,
-                    onValueChange = { onChange(rule.copy(value = if (number) it.filter(Char::isDigit).take(6) else it)) },
-                    label = { Text(rule.field.unit?.replaceFirstChar { it.uppercase() } ?: if (number) "Number" else "Text") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else KeyboardType.Text),
-                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp),
-                )
+                NumberSelected(
+                    rule.value,
+                    { onChange(rule.copy(value = if (number) it.filter(Char::isDigit).take(6) else it)) },
+                    on = number,
+                ) { value, onTyped, entry ->
+                    OutlinedTextField(
+                        value = value,
+                        onValueChange = onTyped,
+                        label = { Text(rule.field.unit?.replaceFirstChar { it.uppercase() } ?: if (number) "Number" else "Text") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = if (number) KeyboardType.Number else KeyboardType.Text),
+                        modifier = entry.fillMaxWidth().padding(end = 8.dp),
+                    )
+                }
             }
         }
     }
