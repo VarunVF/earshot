@@ -89,6 +89,7 @@ import io.github.varunvf.player.data.roomFor
 import io.github.varunvf.player.data.shifted
 import io.github.varunvf.player.data.sungAfter
 import io.github.varunvf.player.data.sungBefore
+import io.github.varunvf.player.data.untimed
 import io.github.varunvf.player.data.withLines
 import io.github.varunvf.player.data.withTime
 import io.github.varunvf.player.data.withWords
@@ -107,11 +108,11 @@ class LyricsActions(val onType: (Track) -> Unit, val onEdit: (Track) -> Unit, va
 fun LyricsTools(vm: MainViewModel, track: Track, found: SongLyrics?, actions: LyricsActions) {
     val pick = pickLyrics(vm, track)
     val lyrics = found?.lyrics ?: return
-    val timed = lyrics.firstUntimed() == null
+    val untimed = lyrics.untimed
     val narrow = LocalConfiguration.current.run { screenWidthDp / fontScale } < LEAST_FOR_NAMES
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (!timed) {
-            PaneButton(if (narrow) "Sync" else if (lyrics.synced) "Finish syncing" else "Sync with song", EarshotIcons.Timer, Modifier.weight(1f, fill = false)) { actions.onSync(track) }
+        if (untimed > 0) {
+            PaneButton(if (narrow) "Sync" else if (lyrics.synced) "Time $untimed ${if (untimed == 1) "line" else "lines"}" else "Sync with song", EarshotIcons.Timer, Modifier.weight(1f, fill = false)) { actions.onSync(track) }
         }
         OverflowMenu(
             listOfNotNull(
@@ -638,6 +639,8 @@ private fun TapAlong(
 ) {
     val hint = when {
         picked == null && lyrics.firstUntimed() == null -> "Tap a line to change its words or time, or to add or remove lines."
+        picked == null && lyrics.synced ->
+            (if (lyrics.untimed == 1) "1 line has no time yet, so it won't light up." else "${lyrics.untimed} lines have no time yet, so they won't light up.") + " Tap a line to time or change it."
         picked == null -> "Tap a line to change it, or to go on timing from there."
         outside -> "The song isn't between the lines around this one. Tap the line to go there, or clear the times from here on."
         !chosen -> "Tap as each line begins. If you miss one, go back a line, or tap any line to go there."

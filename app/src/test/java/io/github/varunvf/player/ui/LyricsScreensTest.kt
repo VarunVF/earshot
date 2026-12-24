@@ -230,6 +230,29 @@ class LyricsScreensTest {
     }
 
     @Test
+    fun `says how many lines have no time, and lets the user leave them so`() {
+        val some = lyrics(null to "[Verse]", 10_000L to "One", null to "Two", 30_000L to "Three", null to "Four")
+        sync(some, tapAlong = false)
+        compose.onNodeWithText("2 lines have no time yet", substring = true).assertIsDisplayed()
+        // The line before stays lit until the next one with a time.
+        goTo(25_000)
+        compose.onNode(hasStateDescription("Being sung") and hasText("One")).assertIsDisplayed()
+        compose.onNodeWithText("Done").performClick()
+        assertTrue(left)
+        assertEquals(some, saved())
+    }
+
+    @Test
+    fun `the player offers to time the lines that have no time`() {
+        val some = lyrics(10_000L to "One", null to "Two", 30_000L to "Three")
+        var timing = false
+        show(some) { LyricsTools(it, song, SongLyrics(some, addedByUser = true), LyricsActions({}, {}, { timing = true })) }
+        until { exists("Time 1 line") }
+        compose.onNodeWithText("Time 1 line").performClick()
+        assertTrue(timing)
+    }
+
+    @Test
     fun `sets a time without the song`() {
         sync(lyrics(10_000L to "One", null to "Two", 12_000L to "Three"), tapAlong = false)
         compose.onNodeWithText("Two").performClick()

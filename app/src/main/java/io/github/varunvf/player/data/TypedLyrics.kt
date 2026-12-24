@@ -41,6 +41,9 @@ val Lyrics.hasWords: Boolean get() = lines.any { it.text.isNotBlank() }
 /** The first line that's sung but has no time yet, from [from] on. */
 fun Lyrics.firstUntimed(from: Int = 0): Int? = (from until lines.size).firstOrNull { lines[it].isSung && lines[it].timeMs == null }
 
+/** How many lines are sung but have no time yet. */
+val Lyrics.untimed: Int get() = lines.count { it.isSung && it.timeMs == null }
+
 fun Lyrics.sungAfter(index: Int): Int? = (index + 1 until lines.size).firstOrNull { lines[it].isSung }
 
 fun Lyrics.sungBefore(index: Int): Int? = (index - 1 downTo 0).firstOrNull { lines[it].isSung }
