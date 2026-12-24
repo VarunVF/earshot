@@ -50,4 +50,22 @@ class TuningTest {
         assertTrue(Reading.of(39.96, target = 40).inTune)
         assertEquals(70, Reading.of(69.6).note)
     }
+
+    @Test
+    fun knowsWhichInstrumentATuningIsFor() {
+        assertEquals(listOf("Ukulele", "Ukulele low G", "Baritone ukulele"), Instrument.Ukulele.presets.map { it.name })
+        for (preset in Tuning.presets) assertEquals(preset.name, preset.instrument, preset.tuning.instrument)
+        // Ones that people set themselves.
+        assertEquals(Instrument.Bass, Tuning(listOf(26, 31, 36, 41)).instrument)
+        assertEquals(Instrument.Ukulele, Tuning(listOf(65, 58, 62, 67)).instrument)
+        assertEquals(Instrument.Guitar, Tuning(listOf(36, 43, 48, 53, 55, 64)).instrument)
+    }
+
+    @Test
+    fun offersPegsOnOneSideWhereTheyExist() {
+        val names = Tuning.presets.filter { it.tuning.canBeOneSided && it.tuning.strings.size == 4 }.map { it.name }
+        assertEquals(listOf("Bass", "Bass drop D", "Bass half step down"), names)
+        assertEquals(true, Tuning.Standard.canBeOneSided)
+        assertEquals(false, Tuning(listOf(35, 40, 45, 50, 55, 59, 64)).canBeOneSided)
+    }
 }

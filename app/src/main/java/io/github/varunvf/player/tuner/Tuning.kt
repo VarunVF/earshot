@@ -39,6 +39,17 @@ data class Tuning(val strings: List<Int>) {
     /** What people call it, or its notes if it has no name. */
     val name: String get() = preset?.name ?: names.joinToString(" ")
 
+    /** For a tuning that isn't a preset, the likeliest from how many strings there are and how low they go. */
+    val instrument: Instrument
+        get() = preset?.instrument ?: when {
+            strings.size in 4..5 && strings.min() < LOWEST_ON_A_SMALL_GUITAR -> Instrument.Bass
+            strings.size == 4 -> Instrument.Ukulele
+            else -> Instrument.Guitar
+        }
+
+    /** Whether some of these instruments have all their pegs on one side. */
+    val canBeOneSided: Boolean get() = strings.size == 6 || (strings.size == 4 && instrument == Instrument.Bass)
+
     /** Each string's note, spelled to suit the tuning. */
     val names: List<String> get() = preset?.names ?: strings.map(Notes::name)
 
@@ -51,7 +62,7 @@ data class Tuning(val strings: List<Int>) {
     /** For saving. [read] brings it back. */
     override fun toString() = strings.joinToString(" ")
 
-    class Preset(val name: String, notes: String) {
+    class Preset(val name: String, notes: String, val instrument: Instrument = Instrument.Guitar) {
         private val written = notes.split(' ')
         val tuning = Tuning(written.map(Notes::parse))
         val names = written.map { it.dropLast(1) }
@@ -60,6 +71,7 @@ data class Tuning(val strings: List<Int>) {
     companion object {
         val STRING_NOTES = 16..88
         private val STRING_COUNTS = 1..12
+        private const val LOWEST_ON_A_SMALL_GUITAR = 36
 
         val Standard = Tuning(listOf(40, 45, 50, 55, 59, 64))
 
@@ -77,10 +89,13 @@ data class Tuning(val strings: List<Int>) {
             Preset("Open D", "D2 A2 D3 F♯3 A3 D4"),
             Preset("Open E", "E2 B2 E3 G♯3 B3 E4"),
             Preset("7-string", "B1 E2 A2 D3 G3 B3 E4"),
-            Preset("Bass", "E1 A1 D2 G2"),
-            Preset("Bass drop D", "D1 A1 D2 G2"),
-            Preset("5-string bass", "B0 E1 A1 D2 G2"),
-            Preset("Ukulele", "G4 C4 E4 A4"),
+            Preset("Bass", "E1 A1 D2 G2", Instrument.Bass),
+            Preset("Bass drop D", "D1 A1 D2 G2", Instrument.Bass),
+            Preset("Bass half step down", "E♭1 A♭1 D♭2 G♭2", Instrument.Bass),
+            Preset("5-string bass", "B0 E1 A1 D2 G2", Instrument.Bass),
+            Preset("Ukulele", "G4 C4 E4 A4", Instrument.Ukulele),
+            Preset("Ukulele low G", "G3 C4 E4 A4", Instrument.Ukulele),
+            Preset("Baritone ukulele", "D3 G3 B3 E4", Instrument.Ukulele),
         )
 
         /** Null if it isn't a tuning. */
@@ -89,6 +104,15 @@ data class Tuning(val strings: List<Int>) {
             return Tuning(strings).takeIf { strings.size in STRING_COUNTS && strings.all(STRING_NOTES::contains) }
         }
     }
+}
+
+enum class Instrument {
+    Guitar,
+    Bass,
+    Ukulele,
+    ;
+
+    val presets: List<Tuning.Preset> get() = Tuning.presets.filter { it.instrument == this }
 }
 
 /** For instruments whose players read a different note from the one that sounds. */
@@ -103,8 +127,12 @@ enum class Transposition(val label: String, val instruments: String, val semiton
 data class TunerSettings(
     /** Whether to listen for the strings in [tuning], rather than for any note. */
     val guitar: Boolean = false,
+    /** Whether to find which string is played, rather than wait for the one the user picks. */
+    val auto: Boolean = true,
     val tuning: Tuning = Tuning.Standard,
     val transposition: Transposition = Transposition.Concert,
+    /** The numbers of strings to show with every peg on one side. */
+    val oneSided: Set<Int> = emptySet(),
 )
 
 /** How a sound compares with the note it's meant to be. */
