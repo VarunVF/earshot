@@ -1,0 +1,7 @@
+Lyrics now show when only the music plays.
+
+- Long gaps in the singing, such as a solo or an intro, show music notes instead of an empty line
+- They light up and bob while the song is in the gap. Tap them to go to its start
+- This works for lyrics that follow the song, if the gap is 5 seconds or longer
+
+Earshot still has no internet access. Updating keeps your library and lyrics.
