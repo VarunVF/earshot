@@ -70,6 +70,8 @@ import io.github.varunvf.player.MainActivity
 import io.github.varunvf.player.data.Lyrics
 import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.PlaylistTrack
+import io.github.varunvf.player.data.SongTuning
+import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.formatDuration
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
@@ -90,7 +92,7 @@ private val cue = Color(0xFFFF8A6B)
  * be read from a stand. The screen stays on and a foot pedal can work it.
  */
 @Composable
-fun StageScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit) {
+fun StageScreen(vm: MainViewModel, playlistId: Long, onOpenTuner: (Track) -> Unit, onBack: () -> Unit) {
     val saved by remember(playlistId) { vm.playlistTracks(playlistId) }.collectAsStateWithLifecycle(null)
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val name = playlists?.firstOrNull { it.id == playlistId }?.name
@@ -143,8 +145,12 @@ fun StageScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit) {
                 songs.isEmpty() -> Text("No songs to play in this playlist", Modifier.align(Alignment.Center))
                 current != null -> Setlist(vm, songs, current, state, lyrics)
             }
-            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.TopEnd)) {
-                Icon(Icons.Filled.Close, contentDescription = "Leave stage mode")
+            Row(Modifier.align(Alignment.TopEnd)) {
+                // The tuner stops the music, so it's out of reach while a song plays.
+                if (current != null && !state.isPlaying) {
+                    IconButton(onClick = { onOpenTuner(current.track) }) { Icon(EarshotIcons.Tuner, contentDescription = "Tuner") }
+                }
+                IconButton(onClick = onBack) { Icon(Icons.Filled.Close, contentDescription = "Leave stage mode") }
             }
         }
     }
@@ -199,6 +205,7 @@ private fun Setlist(
     val next = songs.getOrNull(state.index + 1)
     key(current.entryId) {
         val notes by remember { vm.notesFor(current.track.id) }.collectAsStateWithLifecycle(emptyList())
+        val tuning by remember { vm.tuningFor(current.track.id) }.collectAsStateWithLifecycle(null)
         val found by remember { vm.lyricsFor(current.track) }.collectAsStateWithLifecycle(null)
         val words = found?.lyrics?.takeIf { it.lines.isNotEmpty() }
         val general = notes.filter { it.positionMs == null }
@@ -207,7 +214,7 @@ private fun Setlist(
             if (maxHeight < 480.dp) {
                 Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     Column(Modifier.weight(1f).fillMaxHeight()) {
-                        SongHeading(current, state.index, songs.size, titleLines = 1)
+                        SongHeading(current, state.index, songs.size, tuning, titleLines = 1)
                         SongNotes(general, Modifier.weight(1f))
                         ReachedNote(reached, maxLines = 2)
                         StageControls(vm, state, position, next)
@@ -217,7 +224,7 @@ private fun Setlist(
             } else {
                 val most = maxHeight * 0.3f
                 Column(Modifier.fillMaxSize()) {
-                    SongHeading(current, state.index, songs.size, titleLines = 3)
+                    SongHeading(current, state.index, songs.size, tuning, titleLines = 3)
                     SongNotes(general, if (words == null) Modifier.weight(1f) else Modifier.heightIn(max = most))
                     if (words != null) StageLyrics(words, lyrics, { position }, Modifier.weight(1f).fillMaxWidth())
                     ReachedNote(reached, maxLines = 3)
@@ -229,7 +236,7 @@ private fun Setlist(
 }
 
 @Composable
-private fun SongHeading(song: PlaylistTrack, index: Int, count: Int, titleLines: Int) {
+private fun SongHeading(song: PlaylistTrack, index: Int, count: Int, tuning: SongTuning?, titleLines: Int) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("${index + 1} of $count", color = quiet, fontSize = 18.sp, modifier = Modifier.padding(vertical = 8.dp))
         Text(
@@ -241,6 +248,7 @@ private fun SongHeading(song: PlaylistTrack, index: Int, count: Int, titleLines:
             overflow = TextOverflow.Ellipsis,
         )
         song.track.artist?.let { Text(it, color = quiet, fontSize = 20.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        tuning?.let { Text(it.toString(), color = cue, fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold) }
     }
 }
 
@@ -301,6 +309,8 @@ private fun StageLyrics(lyrics: Lyrics?, list: LazyListState, position: () -> Lo
 private fun StageControls(vm: MainViewModel, state: PlayerUiState, position: Long, next: PlaylistTrack?) {
     val nextNotes by remember(next?.track?.id) { next?.let { vm.notesFor(it.track.id) } ?: flowOf(emptyList()) }
         .collectAsStateWithLifecycle(emptyList())
+    val nextTuning by remember(next?.track?.id) { next?.let { vm.tuningFor(it.track.id) } ?: flowOf(null) }
+        .collectAsStateWithLifecycle(null)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -324,8 +334,8 @@ private fun StageControls(vm: MainViewModel, state: PlayerUiState, position: Lon
         }
         Text(
             if (next == null) "Last song"
-            else // With its notes, such as a capo or a tuning to get ready.
-            "Next: " + (listOf(next.track.title, formatDuration(next.track.durationMs)) + nextNotes.filter { it.positionMs == null }.map { it.text.replace('\n', ' ') })
+            else // With its tuning and notes, to get ready.
+            "Next: " + (listOfNotNull(next.track.title, nextTuning?.toString(), formatDuration(next.track.durationMs)) + nextNotes.filter { it.positionMs == null }.map { it.text.replace('\n', ' ') })
                 .joinToString(" · "),
             color = quiet,
             fontSize = 20.sp,

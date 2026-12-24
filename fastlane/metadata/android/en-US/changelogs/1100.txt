@@ -1,0 +1,11 @@
+Earshot has a tuner.
+
+- Tap the tuning fork at the top of the library. It works for any instrument, and shows the nearest note and how sharp or flat you are
+- Guitar mode goes string by string, in standard, Drop D, DADGAD and other tunings, or your own. It has bass and ukulele too
+- Change the pitch of A from 440 Hz, or show notes for B♭, E♭, F and A instruments
+- Give a song a tuning and capo, such as Drop D, capo 2. They show in Practice, Stage mode and Song info, and are kept in backups
+- Tap Tune in Practice to tune to that song's strings
+
+Android asks for the microphone when you first open the tuner. Earshot listens only while the tuner is open, and still has no internet access.
+
+Updating keeps your library.

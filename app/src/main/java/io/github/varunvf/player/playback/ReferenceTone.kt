@@ -10,13 +10,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-/** A steady A to tune an instrument to. It plays alongside the song. */
+/** A steady note to tune an instrument to. It plays alongside the song. */
 class ReferenceTone {
     private var track: AudioTrack? = null
     private val _playing = MutableStateFlow(false)
     val playing: StateFlow<Boolean> = _playing.asStateFlow()
 
-    fun start(hz: Int) {
+    fun start(hz: Int) = start(hz.toDouble())
+
+    fun start(hz: Double) {
         stop()
         val sound = render(hz)
         track = runCatching {
@@ -55,9 +57,20 @@ class ReferenceTone {
     companion object {
         const val SAMPLE_RATE = 44_100
 
-        /** One second, which holds a whole number of waves, so it repeats without a click. */
-        fun render(hz: Int): ShortArray = ShortArray(SAMPLE_RATE) { i ->
-            (sin(2 * PI * hz * i / SAMPLE_RATE) * 0.3 * Short.MAX_VALUE).roundToInt().toShort()
+        /** About a second, cut to hold a whole number of waves, so it repeats without a click. */
+        fun render(hz: Double): ShortArray {
+            val waves = hz.roundToInt()
+            // A phone's speaker can't play a bass string's lowest part, but the ear fills it in from the ones above.
+            val parts = if (hz < LOW_NOTE_HZ) LOW_PARTS else listOf(1.0)
+            val length = (waves * SAMPLE_RATE / hz).roundToInt()
+            return ShortArray(length) { i ->
+                val at = 2 * PI * waves * i / length
+                val wave = parts.withIndex().sumOf { (n, loud) -> loud * sin(at * (n + 1)) } / parts.sum()
+                (wave * 0.3 * Short.MAX_VALUE).roundToInt().toShort()
+            }
         }
+
+        private const val LOW_NOTE_HZ = 300.0
+        private val LOW_PARTS = listOf(1.0, 0.8, 0.6, 0.4, 0.3, 0.2)
     }
 }

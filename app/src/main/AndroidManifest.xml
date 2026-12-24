@@ -16,6 +16,10 @@
     <!-- Keep automatic backups going after the phone restarts. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- For the tuner, which asks for it when it's opened and listens only while it's on the screen. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
     <!-- Earshot never goes online. Strip these even if a library asks for them.
          The build also fails if they appear (see checkReleaseNoNetworkPermissions). -->
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />

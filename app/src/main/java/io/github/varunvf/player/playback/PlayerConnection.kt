@@ -275,6 +275,11 @@ class PlayerConnection(
         }
     }
 
+    fun pause() {
+        if (practice.state.value?.countingIn == true) practice.cancelCountIn()
+        controller?.pause()
+    }
+
     fun next() { controller?.seekToNext() }
     fun previous() { controller?.seekToPrevious() }
     fun previousSong() { controller?.seekToPreviousMediaItem() }

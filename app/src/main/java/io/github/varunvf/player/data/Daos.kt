@@ -385,6 +385,30 @@ interface ScoreDao {
     suspend fun trackExists(id: Long): Boolean
 }
 
+@Dao
+interface TuningDao {
+    @Query("SELECT * FROM song_tunings WHERE trackId = :trackId")
+    fun observe(trackId: Long): Flow<SongTuning?>
+
+    @Query("SELECT * FROM song_tunings")
+    suspend fun getAll(): List<SongTuning>
+
+    /** Forgets the song's tuning if there's nothing in it. */
+    @Transaction
+    suspend fun save(tuning: SongTuning) {
+        if (tuning.isEmpty) delete(tuning.trackId) else if (trackExists(tuning.trackId)) upsert(tuning)
+    }
+
+    @Upsert
+    suspend fun upsert(tuning: SongTuning)
+
+    @Query("DELETE FROM song_tunings WHERE trackId = :trackId")
+    suspend fun delete(trackId: Long)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM tracks WHERE id = :id)")
+    suspend fun trackExists(id: Long): Boolean
+}
+
 data class QueueSummary(val id: Long, val name: String, val songCount: Int, val lastUsedAt: Long)
 
 @Dao

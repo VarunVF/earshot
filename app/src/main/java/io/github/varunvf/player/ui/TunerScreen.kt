@@ -1,0 +1,401 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
+package io.github.varunvf.player.ui
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import io.github.varunvf.player.data.SettingsStore
+import io.github.varunvf.player.tuner.Heard
+import io.github.varunvf.player.tuner.Microphone
+import io.github.varunvf.player.tuner.Notes
+import io.github.varunvf.player.tuner.PitchSmoother
+import io.github.varunvf.player.tuner.Reading
+import io.github.varunvf.player.tuner.TunerSettings
+import io.github.varunvf.player.tuner.Transposition
+import io.github.varunvf.player.tuner.Tuning
+import java.util.Locale
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Listens to an instrument and says how far each note is from being in tune. For a song, [songId], it starts with the
+ * strings of the song's own tuning, if it has one.
+ */
+@SuppressLint("MissingPermission") // Only listens once it's allowed to.
+@Composable
+fun TunerScreen(vm: MainViewModel, songId: Long?, onBack: () -> Unit, listen: (() -> Flow<Heard>)? = null) {
+    val context = LocalContext.current
+    var allowed by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, MICROPHONE) == PackageManager.PERMISSION_GRANTED) }
+    var refused by rememberSaveable { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        allowed = ok
+        refused = !ok
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(Unit) {
+        // Music would be heard as if it were the instrument.
+        vm.player.pause()
+        if (!allowed && !refused) launcher.launch(MICROPHONE)
+        // The user may have allowed it in Android's settings and come back.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            allowed = ContextCompat.checkSelfPermission(context, MICROPHONE) == PackageManager.PERMISSION_GRANTED
+        }
+    }
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        onDispose { view.keepScreenOn = false }
+    }
+    LifecycleResumeEffect(Unit) { onPauseOrDispose { vm.referenceTone.stop() } }
+    val saved by vm.tuner.collectAsStateWithLifecycle()
+
+    Scaffold(topBar = { TopAppBar(title = { Text("Tuner") }, navigationIcon = { BackButton(onBack) }) }) { pad ->
+        val settings = saved ?: return@Scaffold
+        Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            if (allowed) Tuner(vm, songId, settings) { listen?.invoke() ?: Microphone(context).listen() }
+            else if (refused) MicrophoneRefused { launcher.launch(MICROPHONE) }
+        }
+    }
+}
+
+@Composable
+private fun MicrophoneRefused(onAsk: () -> Unit) {
+    val context = LocalContext.current
+    Column(
+        Modifier.widthIn(max = 560.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+    ) {
+        Text("The tuner needs the microphone", style = MaterialTheme.typography.titleLarge)
+        Text(
+            "It listens to your instrument only while the tuner is open. Nothing is recorded, and it can't be sent " +
+                "anywhere because Earshot has no internet permission.",
+        )
+        MainButton("Ask again", onAsk, Modifier.fillMaxWidth())
+        QuietButton(
+            "Open app settings",
+            onClick = {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(Uri.fromParts("package", context.packageName, null)),
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun Tuner(vm: MainViewModel, songId: Long?, saved: TunerSettings, listen: () -> Flow<Heard>) {
+    val tracks by vm.tracks.collectAsStateWithLifecycle()
+    val song = songId?.let { id -> tracks.firstOrNull { it.id == id } }
+    val songTuning by remember(songId) { vm.tuningFor(songId ?: 0) }.collectAsStateWithLifecycle(null)
+    // The song's tuning comes first, until the user picks something else.
+    var changed by rememberSaveable { mutableStateOf(false) }
+    val settings = songTuning?.tuning?.takeIf { !changed }?.let { saved.copy(guitar = true, tuning = it) } ?: saved
+    fun change(new: TunerSettings) {
+        changed = true
+        vm.setTuner(new)
+    }
+    val a by vm.tuningHz.collectAsStateWithLifecycle()
+    val playing by vm.referenceTone.playing.collectAsStateWithLifecycle()
+
+    // The pitch in semitones. It stays for a moment after the note has gone, so that there's time to read it.
+    var pitch by remember { mutableStateOf<Double?>(null) }
+    var fresh by remember { mutableStateOf(false) }
+    var blocked by remember { mutableStateOf(false) }
+    // The string the user tapped, or null to go by what's heard.
+    var pinned by rememberSaveable(settings.tuning) { mutableStateOf<Int?>(null) }
+    var tuned by rememberSaveable(settings.tuning, a) { mutableStateOf(emptyList<Int>()) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(settings.tuning, settings.guitar, a, pinned, playing) {
+        pitch = null
+        fresh = false
+        if (playing) return@LaunchedEffect // It would only hear itself.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val smoother = PitchSmoother()
+            var quietFor = 0
+            var steadyString = -1
+            var steadyFor = 0
+            listen().collect { heard ->
+                blocked = heard == Heard.Blocked
+                val note = smoother.next((heard as? Heard.Pitch)?.let { Notes.fromHz(it.hz, a) })
+                fresh = note != null
+                if (note == null) {
+                    if (++quietFor > KEPT_READINGS) pitch = null
+                    steadyFor = 0
+                    return@collect
+                }
+                quietFor = 0
+                pitch = note
+                if (!settings.guitar) return@collect
+                val string = pinned ?: settings.tuning.nearest(note)
+                val good = Reading.of(note, settings.tuning.strings[string]).inTune
+                steadyFor = if (good && string == steadyString) steadyFor + 1 else if (good) 1 else 0
+                steadyString = string
+                if (steadyFor == STEADY_READINGS && string !in tuned) tuned = tuned + string
+            }
+        }
+    }
+
+    val string = if (settings.guitar) pinned ?: pitch?.let(settings.tuning::nearest) else null
+    val reading = pitch?.let { if (string == null) Reading.of(it) else Reading.of(it, settings.tuning.strings[string]) }
+
+    val dial = @Composable { modifier: Modifier ->
+        val waiting = when {
+            playing -> "Playing the note"
+            blocked -> "Can't hear anything. Check that the microphone is on in Android's quick settings, and that no other app is using it"
+            pinned != null -> "Play the ${settings.tuning.names[pinned!!]} string"
+            settings.guitar -> "Play a string"
+            else -> "Play a note"
+        }
+        val name = when {
+            string != null -> settings.tuning.names[string]
+            reading != null -> Notes.name(reading.note + settings.transposition.semitones)
+            else -> null
+        }
+        Dial(reading, name, details(reading, settings, a), waiting, fresh, modifier)
+    }
+    val controls = @Composable {
+        Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
+            if (settings.guitar) {
+                Strings(settings.tuning, string, pinned, tuned) { pinned = if (pinned == it) null else it }
+                Spacer(Modifier.height(12.dp))
+            }
+            val target = pinned ?: string ?: 0
+            val (label, note) =
+                if (settings.guitar) "Hear the ${settings.tuning.names[target]} string" to settings.tuning.strings[target] else "Hear the A" to 69
+            QuietButton(
+                if (playing) "Stop the note" else label,
+                { if (playing) vm.referenceTone.stop() else vm.referenceTone.start(Notes.toHz(note, a)) },
+                Modifier.fillMaxWidth(),
+                EarshotIcons.Volume,
+            )
+            Spacer(Modifier.height(8.dp))
+            if (settings.guitar) {
+                TuningPicker(settings.tuning, { it?.let { new -> change(settings.copy(tuning = new)) } })
+            } else {
+                Choice(
+                    "Show notes for",
+                    settings.transposition.label,
+                    Transposition.entries.map { Triple(it.label, it.instruments) { change(settings.copy(transposition = it)) } },
+                )
+            }
+            Stepper("Pitch of A", a, SettingsStore.TUNINGS, { vm.setTuningHz(a + it) }, vm::setTuningHz, "$a Hz", "Hz")
+        }
+    }
+    val header = @Composable {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            ChipRow(listOf(false, true), settings.guitar, { if (it) "Guitar" else "Any instrument" }, { change(settings.copy(guitar = it)) })
+            if (song != null) {
+                Text(
+                    listOfNotNull(song.title, songTuning?.toString()).joinToString(" · "),
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if ((songTuning?.capo ?: 0) > 0) {
+                Text(
+                    "Tune first, then put the capo on",
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Side by side on a phone held sideways, or a tablet.
+        if (maxWidth >= 600.dp && maxWidth > maxHeight) {
+            Row(Modifier.fillMaxSize()) {
+                dial(Modifier.weight(1f).fillMaxHeight())
+                Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+                    header()
+                    Spacer(Modifier.height(12.dp))
+                    controls()
+                }
+            }
+        } else {
+            val room = maxHeight
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                header()
+                dial(Modifier.fillMaxWidth().height((room * 0.45f).coerceAtLeast(260.dp)))
+                controls()
+            }
+        }
+    }
+}
+
+/** What's worth knowing about the note besides its name. */
+private fun details(reading: Reading?, settings: TunerSettings, a: Int): String {
+    if (reading == null) return ""
+    val hz = String.format(Locale.ROOT, "%.1f Hz", Notes.toHz(reading.note, a) * Math.pow(2.0, reading.cents / 1200))
+    if (settings.guitar) return hz
+    val shift = settings.transposition.semitones
+    return listOfNotNull(
+        // Written and sounding octaves differ among instruments that share a transposition, so it's left out for them.
+        "octave ${Notes.octave(reading.note)}".takeIf { shift == 0 },
+        "sounds as ${Notes.name(reading.note)}".takeIf { shift != 0 },
+        Notes.otherName(reading.note + shift)?.let { "or $it" },
+        hz,
+    ).joinToString(" · ")
+}
+
+/** The note in large type, over a scale that shows how flat or sharp it is. */
+@Composable
+private fun Dial(reading: Reading?, name: String?, details: String, waiting: String, fresh: Boolean, modifier: Modifier) {
+    val colours = MaterialTheme.colorScheme
+    val good = if (isSystemInDarkTheme()) Color(0xFF7BD88F) else Color(0xFF1E7B3A)
+    val tint = if (reading?.inTune == true) good else colours.onSurface
+    val spot by animateFloatAsState((reading?.cents ?: 0.0).coerceIn(-SCALE_CENTS, SCALE_CENTS).toFloat(), label = "Cents")
+    // Bigger on a tablet, which is often further away.
+    val large = LocalConfiguration.current.smallestScreenWidthDp >= 600
+    Column(
+        modifier.padding(horizontal = 24.dp).alpha(if (reading == null || fresh) 1f else 0.6f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(name.takeIf { reading != null } ?: "–", style = MaterialTheme.typography.displayLarge, fontSize = if (large) 160.sp else 96.sp, lineHeight = if (large) 172.sp else 104.sp, color = tint, maxLines = 1)
+        Text(details, style = MaterialTheme.typography.bodyMedium, color = colours.onSurfaceVariant)
+        Canvas(Modifier.padding(vertical = 16.dp).widthIn(max = 480.dp).fillMaxWidth().height(56.dp).clearAndSetSemantics {}) {
+            fun x(cents: Float) = size.width / 2 + cents / SCALE_CENTS.toFloat() * (size.width / 2 - 14.dp.toPx())
+            val wide = x(Reading.IN_TUNE_CENTS.toFloat()) - x(-Reading.IN_TUNE_CENTS.toFloat())
+            drawLine(good.copy(alpha = 0.3f), Offset(x(0f), 0f), Offset(x(0f), size.height), wide)
+            for (cents in -50..50 step 10) {
+                val tall = if (cents == 0) 1f else if (cents % 50 == 0) 0.6f else 0.35f
+                val at = x(cents.toFloat())
+                drawLine(colours.outline, Offset(at, center.y - size.height * tall / 2), Offset(at, center.y + size.height * tall / 2), 2.dp.toPx(), StrokeCap.Round)
+            }
+            if (reading != null) drawCircle(if (reading.inTune) good else colours.primary, 13.dp.toPx(), Offset(x(spot), center.y))
+        }
+        Text(
+            when {
+                reading == null -> waiting
+                reading.inTune -> "In tune"
+                else -> reading.words + if (reading.cents < 0) ", tune up" else ", tune down"
+            },
+            style = MaterialTheme.typography.titleLarge,
+            color = if (reading == null) colours.onSurfaceVariant else tint,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** The strings, from the lowest. The one being tuned is outlined, and ones that have been in tune have a tick. */
+@Composable
+private fun Strings(tuning: Tuning, current: Int?, pinned: Int?, tuned: List<Int>, onTap: (Int) -> Unit) {
+    val colours = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        tuning.names.forEachIndexed { i, name ->
+            val on = i == current
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(shape)
+                    .background(if (i == pinned) colours.secondaryContainer else colours.surfaceContainer)
+                    .then(if (on) Modifier.border(2.dp, colours.secondary, shape) else Modifier)
+                    .clickable(onClickLabel = if (i == pinned) "Go by what's heard" else "Tune only this string", role = Role.Button) { onTap(i) }
+                    .semantics(mergeDescendants = true) {
+                        selected = i == pinned
+                        contentDescription = "String ${tuning.strings.size - i}, $name"
+                        if (i in tuned) stateDescription = "In tune"
+                    }
+                    .heightIn(min = 64.dp)
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                Box(Modifier.size(18.dp)) {
+                    if (i in tuned) Icon(EarshotIcons.Tick, contentDescription = null, tint = colours.secondary)
+                }
+            }
+        }
+    }
+    Text(
+        if (pinned == null) "Tap a string to tune only that one" else "Tap it again to go by what's heard",
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        style = MaterialTheme.typography.bodySmall,
+        color = colours.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
+}
+
+private const val MICROPHONE = Manifest.permission.RECORD_AUDIO
+private const val SCALE_CENTS = 50.0
+
+/** Readings come about 20 times a second. */
+private const val KEPT_READINGS = 50
+private const val STEADY_READINGS = 8

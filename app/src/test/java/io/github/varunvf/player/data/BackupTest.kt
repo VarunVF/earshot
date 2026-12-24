@@ -68,6 +68,8 @@ class BackupTest {
         SmartPlaylistRepository(oldPhone).save(0, "Loved", SmartRules(listOf(SmartRule(SmartField.Favourite, SmartOp.Yes))))
         oldPhone.practiceDao().saveSection(Section(trackId = 11, name = "Bridge", startMs = 60_000, endMs = 80_000))
         oldPhone.practiceDao().save(Practice(11, speed = 70, loopStartMs = 10_000, loopEndMs = 80_000, trainer = true, cents = -8, gapMs = 2000, parts = "10000-20000,60000-80000", bpmChosen = true, repeatsDone = 3, beatAtMs = 12_340))
+        oldPhone.tuningDao().save(SongTuning(11, "38 45 50 55 59 64", capo = 2))
+        oldPhone.tuningDao().save(SongTuning(12, capo = 3))
         oldPhone.playlistDao().observeTracks(1).first().let {
             oldPhone.playlistDao().setStageOptions(it[1].entryId, 5_000, -3, false)
         }
@@ -109,6 +111,8 @@ class BackupTest {
         assertEquals("content://media/71", tide.uri)
         assertEquals(Triple(true, 7, 500L), Triple(tide.favourite, tide.playCount, tide.lastPlayedAt))
         assertEquals(Practice(tide.id, speed = 70, loopStartMs = 10_000, loopEndMs = 80_000, trainer = true, cents = -8, gapMs = 2000, parts = "10000-20000,60000-80000", bpmChosen = true, repeatsDone = 3, beatAtMs = 12_340), newPhone.practiceDao().get(tide.id))
+        assertEquals(setOf("Drop D, capo 2", "Capo 3"), newPhone.tuningDao().getAll().map { it.toString() }.toSet())
+        assertEquals("Drop D, capo 2", newPhone.tuningDao().observe(tide.id).first().toString())
         assertEquals(PedalAction.ScrollUp, settings.pedalAction(Pedal.Back).first())
         assertEquals(EqualiserSettings(true, EqualiserCurve(listOf(3f, 0f, -2f, 0f, 1f))), settings.equaliser.first())
         assertEquals(listOf(Listen(tide.id, 400, 90_000, true)), newPhone.listenDao().getAll())
