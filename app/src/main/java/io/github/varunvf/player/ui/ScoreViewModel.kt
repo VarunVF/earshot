@@ -1,7 +1,9 @@
 package io.github.varunvf.player.ui
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.net.Uri
+import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -10,11 +12,17 @@ import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import io.github.varunvf.player.EarshotApp
+import io.github.varunvf.player.data.BackupRepository
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.score.BarMark
 import io.github.varunvf.player.score.LineUp
 import io.github.varunvf.player.score.Notation
+import io.github.varunvf.player.score.LockedPdfException
+import io.github.varunvf.player.score.OpenPdf
 import io.github.varunvf.player.score.OpenScore
+import io.github.varunvf.player.score.OpenSheet
+import io.github.varunvf.player.score.PageTurns
+import io.github.varunvf.player.score.PdfPages
 import io.github.varunvf.player.score.ScoreTiming
 import io.github.varunvf.player.score.Sheet
 import io.github.varunvf.player.score.SheetColours
@@ -35,7 +43,26 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
     /** alphaTab isn't made for several threads, so everything that draws or reads a score takes turns on this. */
     private val desk = Dispatchers.Default.limitedParallelism(1)
 
+    /** PDFs are drawn by Android, so they don't have to wait for that. */
+    private val pdfDesk = Dispatchers.IO.limitedParallelism(1)
+
     private var track: Track? = null
+
+    /** The song's PDF. A song has this or a [sheet]. */
+    var pdf by mutableStateOf<PdfPages?>(null)
+        private set
+
+    /** The song has page turns, but its PDF isn't on this phone. */
+    var pdfMissing by mutableStateOf(false)
+        private set
+    var turns by mutableStateOf(PageTurns())
+        private set
+
+    /** Pages that have been drawn lately, so that turning to one doesn't take a moment. */
+    private val drawn = object : LruCache<Pair<Int, Int>, Bitmap>(DRAWN_BYTES) {
+        override fun sizeOf(key: Pair<Int, Int>, value: Bitmap) = value.byteCount
+    }
+
     var sheet by mutableStateOf<Sheet?>(null)
         private set
 
@@ -76,12 +103,22 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
         opened = false
         show(null)
         viewModelScope.launch {
-            show(shelf.open(track))
-            opened = true
+            val score = shelf.open(track)
+            if (isStillFor(track, score)) {
+                show(score)
+                opened = true
+            }
         }
     }
 
-    fun add(uri: Uri) = add("Earshot can't read that file. Try Guitar Pro, MusicXML or a text tab") { shelf.add(it, uri) }
+    /** Whether the same song is open as when its score began to load. If not, the score isn't needed. */
+    private fun isStillFor(track: Track, score: OpenScore?): Boolean {
+        if (this.track?.id == track.id) return true
+        (score as? OpenPdf)?.pages?.close()
+        return false
+    }
+
+    fun add(uri: Uri) = add("Earshot can't read that file. Try a PDF, Guitar Pro, MusicXML or a text tab") { shelf.add(it, uri) }
 
     /** Uses a tab that was pasted or typed. */
     fun add(text: String) = add("There's no tab in that. It needs a line of dashes for each string") { shelf.add(it, text) }
@@ -91,11 +128,19 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val score = added(track)
+                if (!isStillFor(track, score)) return@launch
                 hear(null)
                 show(score)
-                if (score.saved.marks.isEmpty()) listen()
+                when (score) {
+                    is OpenSheet -> if (score.saved.marks.isEmpty()) listen()
+                    is OpenPdf -> if ((shelf.pdfBytes(score.saved.file) ?: 0) > BackupRepository.MAX_PDF_BYTES) {
+                        message = "This PDF is too big for backups, so keep a copy. Its page turns do go in"
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: LockedPdfException) {
+                message = "That PDF has a password. Save a copy without one, then choose that"
             } catch (_: Exception) {
                 message = problem
             }
@@ -109,7 +154,15 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { shelf.remove(track.id) }
     }
 
-    private fun show(score: OpenScore?) {
+    private fun show(opened: OpenScore?) {
+        val before = pdf
+        pdf = (opened as? OpenPdf)?.pages
+        pdfMissing = opened is OpenPdf && opened.pages == null
+        turns = if (opened is OpenPdf) PageTurns.read(opened.saved.marks) else PageTurns()
+        drawn.evictAll()
+        // Waits for a page that's being drawn.
+        if (before != null) viewModelScope.launch(pdfDesk) { before.close() }
+        val score = opened as? OpenSheet
         val sheet = score?.sheet
         this.sheet = sheet
         text = score?.text
@@ -121,6 +174,33 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
         notation = Notation.entries.find { it.name == score?.saved?.notation } ?: Notation.Tab
         layOut()
     }
+
+    /** Page [page] of the PDF if it's been drawn already. */
+    fun drawnPage(page: Int, widthPx: Int): Bitmap? = drawn[page to widthPx]
+
+    suspend fun drawPage(page: Int, widthPx: Int): Bitmap? {
+        val pdf = pdf ?: return null
+        drawnPage(page, widthPx)?.let { return it }
+        val picture = withContext(pdfDesk) { runCatching { pdf.draw(page, widthPx) }.getOrNull() } ?: return null
+        if (this.pdf === pdf) drawn.put(page to widthPx, picture)
+        return picture
+    }
+
+    /** Lets go of the memory that pages take. */
+    fun forgetDrawnPages() = drawn.evictAll()
+
+    fun changeTurns(new: PageTurns) {
+        val track = track ?: return
+        if (pdf == null) return
+        turns = new
+        val before = savingTurns
+        savingTurns = viewModelScope.launch {
+            before?.join()
+            shelf.saveTurns(track.id, new)
+        }
+    }
+
+    private var savingTurns: Job? = null
 
     /** What to fit the score to. [labelled] leaves room for the names of sections. */
     fun setPage(widthPx: Int, density: Float, colours: SheetColours, labelled: Boolean) {
@@ -249,9 +329,13 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
         hear(if (part in now) now - part else now + part)
     }
 
-    override fun onCleared() = earshot.practice.hear(null)
+    override fun onCleared() {
+        earshot.practice.hear(null)
+        pdf?.close()
+    }
 
     private companion object {
         const val SETTLE_MS = 400L
+        const val DRAWN_BYTES = 96 * 1024 * 1024
     }
 }

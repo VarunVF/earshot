@@ -32,7 +32,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 - **Smart playlists** that fill themselves. Most played, Recently added, Not heard in a while and Has notes come ready-made, and you can set rules for your own.
 - **Edit a song's details**, such as its title, artist or genre. Your changes stay in Earshot, and the file isn't touched.
 - **Your own covers.** Pick an image for any song. Songs without a cover get their own pattern and initials.
-- **Backup** and restore in a single file. Pick a folder, and Earshot saves a new backup there about once a day.
+- **Backup** and restore in a single file. Pick a folder, and Earshot saves a new backup there about once a day. PDF scores of up to 10 MB go in, up to 50 MB in all, and page turns always do.
 
 ### For playing along
 
@@ -41,6 +41,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 - **Practice mode.** Loop part of a song on its waveform, slow it down, change its key, and get a gap or a count-in before each repeat. Tap any number to type it, and pick up where you left off next time.
 - **Sections and speed trainer.** Mark parts of a song as it plays, loop several in a row, and let the speed go up as you repeat.
 - **Tabs and scores that follow the song.** Tap Score in the player and add a Guitar Pro or MusicXML file, or paste a tab, and a line moves along it as the recording plays. Your sections are named on it, and you can loop it by the bar.
+- **PDF scores that turn their own pages.** Play the song once and tap as it reaches each page, or type the times. Pages can come round again for repeats, and turn a moment early so you can read ahead. They keep up when you loop, slow down or jump, and a tablet on its side shows two at once.
 - **Hear the parts you want.** Tick any of the instruments, just yours or all but yours, and they play in time with the recording at any speed.
 - **The beat.** Earshot reads the tempo from the song's file, or works it out by listening, and a light flashes on each beat.
 - **Tuning.** Fine-tune a song in cents, or play a tuning note at the A you choose.

@@ -11,7 +11,12 @@ import io.github.varunvf.player.playback.EqualiserSettings
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.score.BarMark
+import io.github.varunvf.player.score.FakePdf
 import io.github.varunvf.player.score.Notation
+import io.github.varunvf.player.score.OpenPdf
+import io.github.varunvf.player.score.OpenSheet
+import io.github.varunvf.player.score.PageTurn
+import io.github.varunvf.player.score.PageTurns
 import io.github.varunvf.player.score.ScoreShelf
 import java.io.File
 import java.util.zip.GZIPInputStream
@@ -254,12 +259,61 @@ class BackupTest {
 
         repeat(2) { BackupRepository(context, newPhone, settings, newCovers, newScores).restore(uri) }
         val there = newPhone.trackDao().getAll().single { it.title == "Tide" }
-        val restored = checkNotNull(newScores.open(there))
+        val restored = newScores.open(there) as OpenSheet
         assertEquals(listOf("Violin", "Piano"), restored.sheet.parts.map { it.name })
         assertEquals(oldPhone.scoreDao().get(11)?.copy(trackId = there.id), restored.saved)
         assertEquals(listOf(BarMark(0, 2400.0), BarMark(8, 15_730.5)), BarMark.read(restored.saved.marks))
         // The file goes when no song uses it.
         newScores.remove(there.id)
         assertEquals(emptyList<String>(), File(context.filesDir, "new-scores").list()?.toList())
+    }
+
+    @Test
+    fun keepsPdfsThatFitAndTheTurnsOfThoseThatDoNot() = runBlocking {
+        FakePdf.use()
+        fillOldPhone()
+        val turns = PageTurns(listOf(PageTurn(0, 0), PageTurn(1, 48_000), PageTurn(0, 90_000)))
+        val small = FakePdf.file(context, "small", pages = 2)
+        val big = FakePdf.file(context, "big", pages = 2, padding = BackupRepository.MAX_PDF_BYTES.toInt())
+        for ((id, file) in listOf(11L to small, 12L to big)) {
+            oldScores.add(checkNotNull(oldPhone.trackDao().get(id)), Uri.fromFile(file))
+            oldScores.saveTurns(id, turns)
+        }
+        val backup = BackupRepository(context, oldPhone, settings, oldCovers, oldScores)
+        assertEquals(1, backup.pdfsLeftOut())
+        backup.backUp(uri)
+
+        val there = BackupRepository(context, newPhone, settings, newCovers, newScores)
+        repeat(2) { there.restore(uri) }
+        val songs = newPhone.trackDao().getAll().associateBy { it.title }
+        val tide = newScores.open(songs.getValue("Tide")) as OpenPdf
+        assertEquals(2, tide.pages?.sizes?.size)
+        assertEquals(turns, PageTurns.read(tide.saved.marks))
+        assertArrayEquals(small.readBytes(), newScores.pdf(tide.saved.file))
+
+        // The other needs its PDF again, and then turns as it did.
+        val lune = songs.getValue("Lune")
+        assertNull((newScores.open(lune) as OpenPdf).pages)
+        val again = newScores.add(lune, Uri.fromFile(big)) as OpenPdf
+        assertEquals(turns, PageTurns.read(again.saved.marks))
+        // Another edition with as many pages keeps them too. One with more doesn't.
+        assertEquals(turns, PageTurns.read(newScores.add(lune, Uri.fromFile(FakePdf.file(context, "second", 2))).saved.marks))
+        assertEquals("", newScores.add(lune, Uri.fromFile(FakePdf.file(context, "third", 3))).saved.marks)
+        // Files that no song uses are gone.
+        assertEquals(2, File(context.filesDir, "new-scores").list()?.size)
+    }
+
+    @Test
+    fun anOlderVersionSkipsThePdfs() = runBlocking {
+        FakePdf.use()
+        fillOldPhone()
+        oldScores.add(checkNotNull(oldPhone.trackDao().get(11)), Uri.fromFile(FakePdf.file(context, "small", pages = 2)))
+        BackupRepository(context, oldPhone, settings, oldCovers, oldScores).backUp(uri)
+        val lines = GZIPInputStream(file.inputStream()).bufferedReader().readLines()
+        // Before 0.12.0, every line after the first was a cover, and one that isn't an image was passed over.
+        val pdf = lines.single { it.startsWith("pdf ") }
+        assertNull(pdf.substringBefore(' ').toLongOrNull())
+        assertNull(newCovers.add(android.util.Base64.decode(pdf.substringAfter(' '), android.util.Base64.NO_WRAP)))
+        assertFalse(JSONObject(lines.first()).getJSONArray("scores").getJSONObject(0).has("file"))
     }
 }

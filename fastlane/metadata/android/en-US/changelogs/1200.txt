@@ -1,0 +1,12 @@
+PDF scores that turn their own pages.
+
+- Tap Score and choose a PDF. Swipe, or tap the sides, to turn pages, and pinch to look closer
+- Tap Set page turns, play the song, and tap as it reaches each page. Or type the times
+- A page can come up more than once, for repeats
+- Pages turn a second early so you can read ahead, or choose up to 3 seconds
+- They keep up when you loop, slow down or jump, and you can loop a page
+- A tablet on its side shows two pages. The one you're playing stays still while the other changes to what's next
+
+Backups include PDFs of up to 10 MB each, 50 MB in all. Page turns are always included.
+
+Earshot still has no internet access. Updating keeps your library.

@@ -622,6 +622,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { settings.setTuningHz(allowed) }
     }
 
+    val turnEarlyMs: StateFlow<Int> = settings.turnEarlyMs.stateIn(viewModelScope, SharingStarted.Eagerly, SettingsStore.TURN_EARLY_MS[1])
+
+    fun setTurnEarlyMs(ms: Int) {
+        viewModelScope.launch { settings.setTurnEarlyMs(ms) }
+    }
+
+    /** How many PDF scores are too big for backups. */
+    suspend fun pdfsLeftOut(): Int = earshot.backup.pdfsLeftOut()
+
     val tuner: StateFlow<TunerSettings?> = settings.tuner.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun setTuner(new: TunerSettings) {

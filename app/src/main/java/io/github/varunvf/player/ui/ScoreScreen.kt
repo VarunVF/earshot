@@ -74,6 +74,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
@@ -157,20 +158,27 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
         scores.message = null
     }
 
+    DisposableEffect(scores) { onDispose { scores.forgetDrawnPages() } }
+
     val sheet = scores.sheet
+    val pdf = scores.pdf
+    val pages = if (pdf == null) null else rememberPdfPlace(vm, scores, pdf, song, settingTurns = liningUp)
+    val wide = LocalConfiguration.current.screenWidthDp >= WIDE_DP
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
                 title = { Text(song.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { IconButton(onClick = back) { Icon(EarshotIcons.Back, contentDescription = "Back") } },
                 actions = {
-                    if (sheet != null) {
+                    if (pages != null && wide) PageButtons(pages, settingTurns = liningUp) { liningUp = true }
+                    if (sheet != null || pdf != null) {
                         OverflowMenu(
-                            listOf(
-                                "Line up with the song" to { liningUp = true },
+                            listOfNotNull(
+                                if (sheet != null) "Line up with the song" to { liningUp = true } else null,
+                                if (pages != null && pages.count > 1) "Page turns" to { liningUp = true } else null,
                                 (if (scores.text == null) "Paste a tab" else "Edit this tab") to { typing = true },
                                 "Use another file" to choose,
-                                "Remove this score" to scores::remove,
+                                "Remove this score" to { liningUp = false; scores.remove() },
                             ),
                         )
                     }
@@ -178,12 +186,23 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
             )
         },
         snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = { if (sheet != null) ScoreControls(vm, scores, liningUp) { liningUp = false } },
+        bottomBar = {
+            val timing = scores.timing
+            if (sheet != null && timing != null) {
+                ScoreControls(vm, { if (liningUp) LiningUp(vm, scores, timing) { liningUp = false } }) { LoopedBars(vm, timing, it) }
+            } else if (pages != null) {
+                ScoreControls(vm, { if (liningUp) SetTurns(vm, scores, pages, wide) { liningUp = false } }) { LoopedPage(vm, scores.turns, song, it) }
+            }
+        },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             when {
                 !scores.opened -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                sheet == null -> NoScore(choose) { typing = true }
+                pages != null -> {
+                    if (!wide) PageButtons(pages, settingTurns = liningUp, Modifier.fillMaxWidth()) { liningUp = true }
+                    PdfView(scores, pages)
+                }
+                sheet == null -> NoScore(scores.pdfMissing, choose) { typing = true }
                 else -> {
                     Choices(scores)
                     val made = scores.making
@@ -196,15 +215,20 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
 }
 
 @Composable
-private fun NoScore(onChoose: () -> Unit, onPaste: () -> Unit) {
+private fun NoScore(pdfMissing: Boolean, onChoose: () -> Unit, onPaste: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text("Follow a tab or score as the song plays", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Use a Guitar Pro or MusicXML file, or a guitar or bass tab written as text.",
+            if (pdfMissing) "This song's PDF isn't on this phone" else "Follow a tab or score as the song plays",
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+        )
+        Text(
+            if (pdfMissing) "Backups leave out big PDFs. Choose it again, and its pages will turn as you set them."
+            else "Use a PDF, a Guitar Pro or MusicXML file, or a guitar or bass tab written as text. You say when the pages of a PDF turn.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
@@ -477,15 +501,15 @@ private fun TurnPages(list: LazyListState, layout: SheetLayout, cursor: State<Cu
     }
 }
 
+/** Playing, the speed and the loop, with [above] over them while something is being set up. */
 @Composable
-private fun ScoreControls(vm: MainViewModel, scores: ScoreViewModel, liningUp: Boolean, onDone: () -> Unit) {
+private fun ScoreControls(vm: MainViewModel, above: @Composable () -> Unit, loop: @Composable (Practice) -> Unit) {
     val player by vm.player.state.collectAsStateWithLifecycle()
     val state by vm.practice.state.collectAsStateWithLifecycle()
     val practice = state?.practice ?: return
-    val timing = scores.timing ?: return
     val change = vm.practice::change
     Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp)) {
-        if (liningUp) LiningUp(vm, scores, timing, onDone)
+        above()
         // On a narrow screen, or with large text, the loop goes below so that every button keeps its size.
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -497,7 +521,7 @@ private fun ScoreControls(vm: MainViewModel, scores: ScoreViewModel, liningUp: B
                 Text("${state?.speed}%", style = MaterialTheme.typography.labelLarge)
                 StepButton("Speed", more = true, enabled = practice.speed < PracticeController.SPEEDS.last) { change { it.copy(speed = it.speed + SPEED_STEP) } }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) { LoopedBars(vm, timing, practice) }
+            Row(verticalAlignment = Alignment.CenterVertically) { loop(practice) }
         }
     }
 }
@@ -551,6 +575,8 @@ G|---------0-------|
 D|-----2-------2---|
 A|-----------------|
 E|-0---------------|"""
+/** From here there's room beside the song's name for more buttons. */
+private const val WIDE_DP = 600
 private const val SPEED_STEP = 5
 private const val LOOSE_MS = 20.0
 private const val PAUSED_MS = 100L

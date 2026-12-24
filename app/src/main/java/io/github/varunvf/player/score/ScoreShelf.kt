@@ -10,6 +10,8 @@ import io.github.varunvf.player.data.readUpTo
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.SequenceInputStream
 import java.security.MessageDigest
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -19,8 +21,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-/** A song's tab or score, opened. [text] is what it was read from if it's a text tab, for changing it. */
-class OpenScore(val sheet: Sheet, val saved: SavedScore, val text: String?)
+/** A song's tab or score, opened. */
+sealed interface OpenScore {
+    val saved: SavedScore
+}
+
+/** One that Earshot reads and draws itself. [text] is what it was read from if it's a text tab, for changing it. */
+class OpenSheet(val sheet: Sheet, override val saved: SavedScore, val text: String?) : OpenScore
+
+/** A PDF. [pages] is null if Earshot only has its page turns, as after restoring a backup that it was too big for. */
+class OpenPdf(override val saved: SavedScore, val pages: PdfPages?) : OpenScore
 
 /**
  * Keeps the tabs and scores that go with songs. Earshot has its own copy of each file, named after what's in it, and the
@@ -37,19 +47,24 @@ class ScoreShelf(
     /** Null if the song has none, or its file can't be read. */
     suspend fun open(track: Track): OpenScore? = withContext(Dispatchers.Default) {
         val saved = scores.get(track.id) ?: return@withContext null
+        if (saved.isPdf) return@withContext OpenPdf(saved, runCatching { PdfPages.open(File(folder, saved.file)) }.getOrNull())
         runCatching { read(File(folder, saved.file).readBytes(), saved, track) }.getOrNull()
     }
 
     /** Copies a picked file in. Throws if it isn't a tab or score. */
-    suspend fun add(track: Track, uri: Uri): OpenScore =
-        add(track) { context.contentResolver.openInputStream(uri)!!.use { it.readUpTo(BIGGEST) } }
+    suspend fun add(track: Track, uri: Uri): OpenScore = change {
+        (context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't open the file")).use { file ->
+            val start = file.readStart(PdfPages.START_BYTES)
+            val whole = SequenceInputStream(start.inputStream(), file)
+            if (PdfPages.isPdf(start)) addPdf(track, whole) else addSheet(track, whole.readUpTo(BIGGEST))
+        }
+    }
 
     /** Keeps a tab that was typed or pasted. Throws if there isn't one in it. */
-    suspend fun add(track: Track, text: String): OpenScore = add(track) { text.toByteArray() }
+    suspend fun add(track: Track, text: String): OpenScore = change { addSheet(track, text.toByteArray()) }
 
-    private suspend fun add(track: Track, bytes: () -> ByteArray): OpenScore = change {
-        val file = bytes()
-        val before = open(track)
+    private suspend fun addSheet(track: Track, file: ByteArray): OpenSheet {
+        val before = scores.get(track.id)?.takeIf { !it.isPdf }?.let { open(track) } as? OpenSheet
         val fresh = read(file, SavedScore(track.id, nameOf(file)), track)
         // Correcting a text tab doesn't move its bars.
         val same = before?.text != null && fresh.text != null && before.sheet.bars.size == fresh.sheet.bars.size
@@ -57,7 +72,42 @@ class ScoreShelf(
         save(file)
         scores.save(saved)
         sounds(track.id).forEach { it.delete() }
-        OpenScore(fresh.sheet, saved, fresh.text)
+        return OpenSheet(fresh.sheet, saved, fresh.text)
+    }
+
+    /** PDFs can be big, so they're never held in memory whole. */
+    private suspend fun addPdf(track: Track, input: InputStream): OpenPdf {
+        folder.mkdirs()
+        val part = File(folder, "adding.part")
+        val digest = MessageDigest.getInstance("SHA-256")
+        part.outputStream().use { out ->
+            val buffer = ByteArray(64 * 1024)
+            var size = 0L
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                size += n
+                if (size > BIGGEST_PDF) throw IOException("The file is too big")
+                digest.update(buffer, 0, n)
+                out.write(buffer, 0, n)
+            }
+        }
+        val pages = PdfPages.open(part)
+        try {
+            val before = scores.get(track.id)?.takeIf { it.isPdf }
+            val pagesBefore = before?.let { runCatching { PdfPages.open(File(folder, it.file)).use { old -> old.sizes.size } }.getOrNull() }
+            // It's most likely the same music, scanned or printed again. If the old one isn't here, this is it coming back.
+            val same = before != null && (pagesBefore == null || pagesBefore == pages.sizes.size)
+            val turns = if (same) PageTurns.read(before.marks).upTo(pages.sizes.size) else PageTurns()
+            val saved = SavedScore(track.id, hex(digest) + PDF, marks = turns.toString())
+            if (!part.renameTo(File(folder, saved.file))) throw IOException("Couldn't save the score")
+            scores.save(saved)
+            sounds(track.id).forEach { it.delete() }
+            return OpenPdf(saved, pages)
+        } catch (e: Throwable) {
+            pages.close()
+            throw e
+        }
     }
 
     suspend fun remove(trackId: Long) = change {
@@ -66,6 +116,8 @@ class ScoreShelf(
     }
 
     suspend fun saveMarks(trackId: Long, marks: List<BarMark>) = scores.setMarks(trackId, BarMark.write(marks))
+
+    suspend fun saveTurns(trackId: Long, turns: PageTurns) = scores.setMarks(trackId, turns.toString())
 
     suspend fun saveShown(trackId: Long, part: Int, notation: Notation) = scores.setShown(trackId, part, notation.name)
 
@@ -92,10 +144,35 @@ class ScoreShelf(
     fun unpack(packed: ByteArray): String? =
         runCatching { GZIPInputStream(packed.inputStream()).use { it.readUpTo(BIGGEST) } }.getOrNull()?.let(::save)
 
-    private fun nameOf(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    /** How big a PDF is, or null if it isn't there. */
+    fun pdfBytes(file: String): Long? = File(folder, file).takeIf { it.isFile }?.length()
 
-    private fun save(bytes: ByteArray): String {
-        val name = nameOf(bytes)
+    /** A PDF for a backup. It's already about as small as it gets. */
+    fun pdf(file: String): ByteArray? = runCatching { File(folder, file).readBytes() }.getOrNull()
+
+    /** Keeps a PDF from a backup, if it is one. Call it within [change]. */
+    fun addPdf(bytes: ByteArray) {
+        if (PdfPages.isPdf(bytes.copyOf(minOf(bytes.size, PdfPages.START_BYTES)))) save(bytes, PDF)
+    }
+
+    private fun nameOf(bytes: ByteArray) = hex(MessageDigest.getInstance("SHA-256").apply { update(bytes) })
+
+    private fun hex(digest: MessageDigest) = digest.digest().joinToString("") { "%02x".format(it) }
+
+    /** Reads the first [most] bytes, or fewer if that's all there is. */
+    private fun InputStream.readStart(most: Int): ByteArray {
+        val start = ByteArray(most)
+        var size = 0
+        while (size < most) {
+            val n = read(start, size, most - size)
+            if (n < 0) break
+            size += n
+        }
+        return start.copyOf(size)
+    }
+
+    private fun save(bytes: ByteArray, ending: String = ""): String {
+        val name = nameOf(bytes) + ending
         val file = File(folder, name)
         if (file.exists()) return name
         folder.mkdirs()
@@ -106,13 +183,13 @@ class ScoreShelf(
         return name
     }
 
-    private fun read(bytes: ByteArray, saved: SavedScore, track: Track): OpenScore {
+    private fun read(bytes: ByteArray, saved: SavedScore, track: Track): OpenSheet {
         var text: String? = null
         val sheet = Sheet.read(bytes) {
             text = decodeText(bytes)
             TextTab.toAlphaTex(text, track.title, TEXT_TAB_BPM)
         }
-        return OpenScore(sheet, saved, text)
+        return OpenSheet(sheet, saved, text)
     }
 
     /** Some of the parts as sound that can take the recording's place. Made once and kept in the cache. */
@@ -138,10 +215,22 @@ class ScoreShelf(
 
     private fun sounds(trackId: Long) = cache.listFiles { file -> file.name.startsWith("$trackId-") }.orEmpty().toList()
 
-    private companion object {
-        const val BIGGEST = 20_000_000
+    companion object {
+        private const val BIGGEST = 20_000_000
+
+        /** Enough for a scanned songbook. */
+        private const val BIGGEST_PDF = 200_000_000L
+
+        /** How the names of PDFs end, which is how Earshot tells them from other scores. */
+        private const val PDF = ".pdf"
+        private val pdfName = Regex("[0-9a-f]{64}\\.pdf")
+
+        val SavedScore.isPdf: Boolean get() = isPdfName(file)
+
+        /** Backups can come from anywhere, so this makes sure that a name is only a name. */
+        fun isPdfName(name: String): Boolean = pdfName.matches(name)
 
         /** Text tabs don't say. Lining the tab up with the song sorts it out. */
-        const val TEXT_TAB_BPM = 120
+        private const val TEXT_TAB_BPM = 120
     }
 }
