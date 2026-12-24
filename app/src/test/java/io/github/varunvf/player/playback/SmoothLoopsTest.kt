@@ -70,8 +70,8 @@ class SmoothLoopsTest {
     }
 
     /**
-     * Plays in real time and holds [BUFFER_MS] of sound, as a phone does. [heard] is the number of each frame that was
-     * played, or [SILENCE] where the speaker had nothing to play after it had started.
+     * Keeps time by the player's clock and holds [BUFFER_MS] of sound, as a phone does. [heard] is the number of each
+     * frame that was played, or [SILENCE] where the speaker had nothing to play after it had started.
      */
     private class Speaker(sink: AudioSink, private val clock: Clock) : ForwardingAudioSink(sink) {
         val heard = CopyOnWriteArrayList<Int>()
@@ -97,6 +97,9 @@ class SmoothLoopsTest {
             val now = clock.elapsedRealtime()
             val passed = if (lastMs == C.TIME_UNSET) 0 else now - lastMs
             lastMs = now
+            // The clock runs on as soon as the player waits, but reading the file takes real time. Without this, half a
+            // second of sound can be over in 30 ms, before a busy machine has read the next part.
+            if (passed > 0) Thread.sleep(passed / FASTEST)
             repeat((passed * RATE / 1000).toInt()) {
                 val next = if (isPlaying) waiting.removeFirstOrNull() else null
                 if (next != null) played++
@@ -180,7 +183,8 @@ class SmoothLoopsTest {
         return Uri.fromFile(File(context.cacheDir, "$name.wav").apply { writeBytes(bytes.array()) })
     }
 
-    private fun until(condition: () -> Boolean) = runMainLooperUntil { player.playerError?.let { throw it }; condition() }
+    private fun until(condition: () -> Boolean) =
+        runMainLooperUntil({ player.playerError?.let { throw it }; condition() }, TIMEOUT_MS, Clock.DEFAULT)
 
     private fun pause() {
         player.pause()
@@ -575,6 +579,11 @@ class SmoothLoopsTest {
     private companion object {
         const val RATE = 8_000
         const val BUFFER_MS = 500
+
+        /** How many times faster than a phone the sound may play. */
+        const val FASTEST = 5
+
+        const val TIMEOUT_MS = 60_000L
         const val SILENCE = -1
         const val LONGEST_SILENCE = 3 * RATE
         const val PART = 1 shl 20
