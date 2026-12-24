@@ -36,6 +36,8 @@ fun rememberPractisedSong(vm: MainViewModel, trackId: Long, onBack: () -> Unit, 
         }
     }
     val leave = {
+        // Closing practice mode below makes it over while this screen fades out, which mustn't go back a second time.
+        shown.value = false
         onLeave()
         if (started) vm.practice.close()
         onBack()
