@@ -7,10 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.playback.SleepState
@@ -18,13 +15,8 @@ import io.github.varunvf.player.playback.SleepTimer
 import kotlinx.coroutines.delay
 
 @Composable
-fun SleepTimerTool(timer: SleepTimer, modifier: Modifier = Modifier) {
+fun SleepTimerDialog(timer: SleepTimer, onDismiss: () -> Unit) {
     val state by timer.state.collectAsStateWithLifecycle()
-    var open by remember { mutableStateOf(false) }
-    val on = state != SleepState.Off
-    PlayerTool(if (on) "Sleep on" else "Sleep", EarshotIcons.Timer, on, { open = true }, modifier)
-    if (!open) return
-
     val left by produceState(timer.remainingMs(), state) {
         while (true) {
             value = timer.remainingMs()
@@ -32,11 +24,11 @@ fun SleepTimerTool(timer: SleepTimer, modifier: Modifier = Modifier) {
         }
     }
     fun choose(action: () -> Unit) {
-        open = false
+        onDismiss()
         action()
     }
     AlertDialog(
-        onDismissRequest = { open = false },
+        onDismissRequest = onDismiss,
         title = { Text("Sleep timer") },
         text = {
             Column {
@@ -56,8 +48,8 @@ fun SleepTimerTool(timer: SleepTimer, modifier: Modifier = Modifier) {
             }
         },
         confirmButton = {
-            if (on) TextButton(onClick = { choose(timer::cancel) }) { Text("Turn off") }
+            if (state != SleepState.Off) TextButton(onClick = { choose(timer::cancel) }) { Text("Turn off") }
         },
-        dismissButton = { TextButton(onClick = { open = false }) { Text("Close") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
     )
 }

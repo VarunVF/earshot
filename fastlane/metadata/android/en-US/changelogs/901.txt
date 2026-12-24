@@ -1,0 +1,7 @@
+Tabs, scores and practice mode are easier to reach.
+
+- The player has a Score button, which opens the song's tab or score in one tap, or lets you add one
+- Practice and Score are in each song's ⋮ menu, so you can go straight there from a list. The song waits until you press play
+- The sleep timer has moved to the player's ⋮ menu. A clock at the top shows when it's on
+
+Updating keeps your library.

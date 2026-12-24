@@ -49,6 +49,7 @@ import io.github.varunvf.player.playback.StageOptions
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +61,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val earshot = app as EarshotApp
@@ -161,6 +163,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** A song whose info screen should open. */
     var openingInfo by mutableStateOf<Long?>(null)
+
+    /** Set to open the player with its practice tools. */
+    var openingPractice by mutableStateOf(false)
+
+    /** The song whose score is about to open. */
+    var openingScore by mutableStateOf<Long?>(null)
 
     /** Set after a restore, to look for the files of the songs it brought back. */
     var findingRestoredSongs by mutableStateOf(false)
@@ -592,6 +600,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** How the song was set up the last time it was practised. */
     suspend fun lastPractice(trackId: Long): Practice? = practice.last(trackId)
+
+    /** Turns practice mode on for a song that may still be on its way into the player. */
+    suspend fun startPractising(trackId: Long) {
+        withTimeoutOrNull(5_000) {
+            while (earshot.livePlayer?.currentMediaItem?.mediaId != trackId.toString()) delay(20)
+            practice.start()
+        }
+    }
 
     /** The names of the groups of practice settings that the user has closed. */
     val closedPracticeGroups: StateFlow<Set<String>> =

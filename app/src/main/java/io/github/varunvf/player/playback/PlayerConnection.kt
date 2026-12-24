@@ -171,6 +171,18 @@ class PlayerConnection(
         }
     }
 
+    /** Gets one song ready to work on, without starting it. Leaves it be if it's already in the player. */
+    fun prepareSong(track: Track) {
+        val c = controller ?: return
+        if (c.currentMediaItem?.mediaId == track.id.toString()) return
+        c.pause()
+        scope.launch {
+            queues.start(track.title, asNew = false)
+            c.setMediaItems(listOf(track.toMediaItem()), 0, 0)
+            c.prepare()
+        }
+    }
+
     /** Shows a song's new details or cover wherever it is in the queue, without interrupting it. */
     fun showChanges(track: Track) {
         val c = controller ?: return

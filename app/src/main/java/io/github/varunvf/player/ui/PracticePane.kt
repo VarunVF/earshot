@@ -96,7 +96,7 @@ fun PracticePane(vm: MainViewModel, track: Track, onOpenScore: () -> Unit = {}, 
                 if (pinned) stickyHeader { loop() } else item { loop() }
                 item {
                     Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
-                        QuietButton("Tab or score", onOpenScore, Modifier.fillMaxWidth().padding(top = 8.dp), EarshotIcons.Note)
+                        QuietButton("Score", onOpenScore, Modifier.fillMaxWidth().padding(top = 8.dp), EarshotIcons.Score)
                         PracticeSettings(vm, track, active, sections, position)
                     }
                 }
