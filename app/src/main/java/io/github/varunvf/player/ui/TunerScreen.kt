@@ -115,7 +115,6 @@ fun TunerScreen(vm: MainViewModel, songId: Long?, onBack: () -> Unit, listen: ((
         view.keepScreenOn = true
         onDispose { view.keepScreenOn = false }
     }
-    LifecycleResumeEffect(Unit) { onPauseOrDispose { vm.referenceTone.stop() } }
     val saved by vm.tuner.collectAsStateWithLifecycle()
 
     Scaffold(topBar = { TopAppBar(title = { Text("Tuner") }, navigationIcon = { BackButton(onBack) }) }) { pad ->
@@ -165,7 +164,22 @@ private fun Tuner(vm: MainViewModel, songId: Long?, saved: TunerSettings, listen
         vm.setTuner(new)
     }
     val a by vm.tuningHz.collectAsStateWithLifecycle()
-    val playing by vm.referenceTone.playing.collectAsStateWithLifecycle()
+
+    // The string whose note is playing, or any number when it's not for a guitar. Null when nothing is.
+    var sounding by remember { mutableStateOf<Int?>(null) }
+    val playing = sounding != null
+    val soundingNote = sounding?.let { if (settings.guitar) settings.tuning.strings.getOrElse(it) { settings.tuning.strings.last() } else A }
+    LaunchedEffect(soundingNote, a) {
+        if (soundingNote == null) return@LaunchedEffect vm.referenceTone.stop()
+        vm.referenceTone.start(Notes.toHz(soundingNote, a))
+        if (!vm.referenceTone.playing.value) sounding = null
+    }
+    LifecycleResumeEffect(Unit) {
+        onPauseOrDispose {
+            sounding = null
+            vm.referenceTone.stop()
+        }
+    }
 
     // The pitch in semitones. It stays for a moment after the note has gone, so that there's time to read it.
     var pitch by remember { mutableStateOf<Double?>(null) }
@@ -205,11 +219,15 @@ private fun Tuner(vm: MainViewModel, songId: Long?, saved: TunerSettings, listen
         }
     }
 
-    val string = if (settings.guitar) pinned ?: pitch?.let(settings.tuning::nearest) else null
+    val string = if (settings.guitar) sounding?.coerceAtMost(settings.tuning.strings.lastIndex) ?: pinned ?: pitch?.let(settings.tuning::nearest) else null
     val reading = pitch?.let { if (string == null) Reading.of(it) else Reading.of(it, settings.tuning.strings[string]) }
+
+    // What the dial names: the note that's playing, or else the one that's heard.
+    val named = soundingNote?.let { Reading(it, 0.0) } ?: reading
 
     val dial = @Composable { modifier: Modifier ->
         val waiting = when {
+            playing && string != null -> "Playing the ${settings.tuning.names[string]} string"
             playing -> "Playing the note"
             blocked -> "Can't hear anything. Check that the microphone is on in Android's quick settings, and that no other app is using it"
             pinned != null -> "Play the ${settings.tuning.names[pinned!!]} string"
@@ -217,24 +235,36 @@ private fun Tuner(vm: MainViewModel, songId: Long?, saved: TunerSettings, listen
             else -> "Play a note"
         }
         val name = when {
+            named == null -> null
             string != null -> settings.tuning.names[string]
-            reading != null -> Notes.name(reading.note + settings.transposition.semitones)
-            else -> null
+            else -> Notes.name(named.note + settings.transposition.semitones)
         }
-        Dial(reading, name, details(reading, settings, a), waiting, fresh, modifier)
+        Dial(reading, name, details(named, settings, a), waiting, fresh, modifier)
     }
     val controls = @Composable {
         Column(Modifier.widthIn(max = 560.dp).padding(horizontal = 16.dp).padding(bottom = 16.dp)) {
             if (settings.guitar) {
-                Strings(settings.tuning, string, pinned, tuned) { pinned = if (pinned == it) null else it }
+                Strings(settings.tuning, string, pinned, sounding, tuned) {
+                    when {
+                        // Tapping it leaves it picked, so that the tuner goes on to listen for that string.
+                        sounding == it -> {
+                            pinned = it
+                            sounding = null
+                        }
+                        playing -> {
+                            pinned = it
+                            sounding = it
+                        }
+                        else -> pinned = if (pinned == it) null else it
+                    }
+                }
                 Spacer(Modifier.height(12.dp))
             }
             val target = pinned ?: string ?: 0
-            val (label, note) =
-                if (settings.guitar) "Hear the ${settings.tuning.names[target]} string" to settings.tuning.strings[target] else "Hear the A" to 69
+            val label = if (settings.guitar) "Hear the ${settings.tuning.names[target]} string" else "Hear the A"
             QuietButton(
                 if (playing) "Stop the note" else label,
-                { if (playing) vm.referenceTone.stop() else vm.referenceTone.start(Notes.toHz(note, a)) },
+                { sounding = if (playing) null else target },
                 Modifier.fillMaxWidth(),
                 EarshotIcons.Volume,
             )
@@ -248,7 +278,7 @@ private fun Tuner(vm: MainViewModel, songId: Long?, saved: TunerSettings, listen
                     Transposition.entries.map { Triple(it.label, it.instruments) { change(settings.copy(transposition = it)) } },
                 )
             }
-            Stepper("Pitch of A", a, SettingsStore.TUNINGS, { vm.setTuningHz(a + it) }, vm::setTuningHz, "$a Hz", "Hz")
+            Stepper("Pitch of A", a, SettingsStore.TUNINGS, { vm.setTuningHz(a + it, retune = false) }, { vm.setTuningHz(it, retune = false) }, "$a Hz", "Hz")
         }
     }
     val header = @Composable {
@@ -326,7 +356,7 @@ private fun Dial(reading: Reading?, name: String?, details: String, waiting: Str
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(name.takeIf { reading != null } ?: "–", style = MaterialTheme.typography.displayLarge, fontSize = if (large) 160.sp else 96.sp, lineHeight = if (large) 172.sp else 104.sp, color = tint, maxLines = 1)
+        Text(name ?: "–", style = MaterialTheme.typography.displayLarge, fontSize = if (large) 160.sp else 96.sp, lineHeight = if (large) 172.sp else 104.sp, color = tint, maxLines = 1)
         Text(details, style = MaterialTheme.typography.bodyMedium, color = colours.onSurfaceVariant)
         Canvas(Modifier.padding(vertical = 16.dp).widthIn(max = 480.dp).fillMaxWidth().height(56.dp).clearAndSetSemantics {}) {
             fun x(cents: Float) = size.width / 2 + cents / SCALE_CENTS.toFloat() * (size.width / 2 - 14.dp.toPx())
@@ -354,7 +384,7 @@ private fun Dial(reading: Reading?, name: String?, details: String, waiting: Str
 
 /** The strings, from the lowest. The one being tuned is outlined, and ones that have been in tune have a tick. */
 @Composable
-private fun Strings(tuning: Tuning, current: Int?, pinned: Int?, tuned: List<Int>, onTap: (Int) -> Unit) {
+private fun Strings(tuning: Tuning, current: Int?, pinned: Int?, sounding: Int?, tuned: List<Int>, onTap: (Int) -> Unit) {
     val colours = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(16.dp)
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -366,7 +396,7 @@ private fun Strings(tuning: Tuning, current: Int?, pinned: Int?, tuned: List<Int
                     .clip(shape)
                     .background(if (i == pinned) colours.secondaryContainer else colours.surfaceContainer)
                     .then(if (on) Modifier.border(2.dp, colours.secondary, shape) else Modifier)
-                    .clickable(onClickLabel = if (i == pinned) "Go by what's heard" else "Tune only this string", role = Role.Button) { onTap(i) }
+                    .clickable(onClickLabel = if (i == sounding) "Stop the note" else if (sounding != null) "Hear this string" else if (i == pinned) "Go by what's heard" else "Tune only this string", role = Role.Button) { onTap(i) }
                     .semantics(mergeDescendants = true) {
                         selected = i == pinned
                         contentDescription = "String ${tuning.strings.size - i}, $name"
@@ -385,7 +415,8 @@ private fun Strings(tuning: Tuning, current: Int?, pinned: Int?, tuned: List<Int
         }
     }
     Text(
-        if (pinned == null) "Tap a string to tune only that one" else "Tap it again to go by what's heard",
+        if (sounding != null) "Tap another string to hear it, or this one to stop"
+        else if (pinned == null) "Tap a string to tune only that one" else "Tap it again to go by what's heard",
         Modifier.fillMaxWidth().padding(top = 6.dp),
         style = MaterialTheme.typography.bodySmall,
         color = colours.onSurfaceVariant,
@@ -394,6 +425,7 @@ private fun Strings(tuning: Tuning, current: Int?, pinned: Int?, tuned: List<Int
 }
 
 private const val MICROPHONE = Manifest.permission.RECORD_AUDIO
+private const val A = 69
 private const val SCALE_CENTS = 50.0
 
 /** Readings come about 20 times a second. */

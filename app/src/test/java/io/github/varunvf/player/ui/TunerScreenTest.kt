@@ -2,6 +2,7 @@ package io.github.varunvf.player.ui
 
 import android.Manifest
 import android.content.ComponentName
+import android.media.AudioTrack
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -40,6 +41,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadows.ShadowAudioTrack
 
 @RunWith(AndroidJUnit4::class)
 @Config(qualifiers = "w400dp-h900dp")
@@ -126,6 +130,31 @@ class TunerScreenTest {
     }
 
     @Test
+    @Config(shadows = [SilentAudioTrack::class])
+    fun thePlayingNoteFollowsTheStringThatsTapped() {
+        val tone = app.referenceTone
+        fun string(name: String) = compose.onNodeWithContentDescription(name).performScrollTo().performClick()
+        runBlocking { app.database.tuningDao().save(SongTuning(1, Tuning.Standard.toString())) }
+        open(songId = 1)
+        waitFor(hasText("Play a string"))
+        string("String 6, E")
+        compose.waitForIdle()
+        assertEquals(false, tone.playing.value) // Picking a string makes no sound by itself.
+        compose.onNodeWithText("Hear the E string").performScrollTo().performClick()
+        waitFor(hasText("Playing the E string"))
+        compose.onNodeWithText("82.4 Hz").assertExists()
+
+        string("String 5, A")
+        waitFor(hasText("Playing the A string"))
+        compose.onNodeWithText("110.0 Hz").assertExists()
+        assertEquals(true, tone.playing.value)
+
+        string("String 5, A")
+        waitFor(hasText("Play the A string"))
+        assertEquals(false, tone.playing.value)
+    }
+
+    @Test
     fun explainsItselfWithoutTheMicrophone() {
         open(allowed = false)
         waitFor(hasText("The tuner needs the microphone"))
@@ -144,4 +173,11 @@ class TunerScreenTest {
         assertEquals("Capo 3", SongTuning(1, capo = 3).toString())
         assertEquals("Standard tuning", SongTuning(1, Tuning.Standard.toString()).toString())
     }
+}
+
+/** Robolectric can't play a sound that's all written beforehand, so this only says that it does. */
+@Implements(AudioTrack::class)
+class SilentAudioTrack : ShadowAudioTrack() {
+    @Implementation
+    public override fun play() = Unit
 }
