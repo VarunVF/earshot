@@ -1,0 +1,9 @@
+Lyrics and their timing are now edited in one place.
+
+- Tap Edit lyrics, then a line, to change its words or time, add a line, or remove it
+- The other lines always keep their times. A new line says No time until you give it one
+- Gaps in the song can be moved, added and removed too
+- To time part of a song again, clear the times from a line on, and tap along
+- To swap all the words, choose Type or paste new ones. You can undo that
+
+Earshot still has no internet access. Updating keeps your library and lyrics.

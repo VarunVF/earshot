@@ -24,62 +24,12 @@ object TypedLyrics {
         },
     ).takeIf { it.hasWords }
 
-    /**
-     * Makes lyrics from what the user entered. Lines that are still as they were in [before], or nearly, keep their
-     * times. Null if there are no words.
-     */
-    fun enter(text: String, before: Lyrics? = null): Lyrics? {
-        val entered = Lyrics.parse(text, keepUntimed = true) ?: return null
-        val old = before?.lines ?: return entered
-        val lines = entered.lines.toMutableList()
-        for ((now, then) in match(old.map { it.text }, lines.map { it.text })) {
-            val time = old[then].timeMs ?: continue
-            if (lines[now].timeMs == null && time in Lyrics(lines).roomFor(now)) lines[now] = lines[now].copy(timeMs = time)
-        }
-        return Lyrics(lines)
-    }
+    /** Makes lyrics from what the user typed or pasted. Null if there are no words. */
+    fun enter(text: String): Lyrics? = Lyrics.parse(text, keepUntimed = true)?.takeIf { it.hasWords }
 
-    /** Which line of [old] each line of [new] was, for those that were there. Both go up. */
-    private fun match(old: List<String>, new: List<String>): List<Pair<Int, Int>> {
-        // Nobody's lyrics are this long, and comparing would take too much memory.
-        if (old.size.toLong() * new.size > MOST_COMPARED) return emptyList()
-        // How many lines the rest of the two have in common, from each place in both.
-        val common = Array(new.size + 1) { IntArray(old.size + 1) }
-        for (n in new.indices.reversed()) for (o in old.indices.reversed()) {
-            common[n][o] = if (new[n] == old[o]) common[n + 1][o + 1] + 1 else maxOf(common[n + 1][o], common[n][o + 1])
-        }
-        val found = ArrayList<Pair<Int, Int>>()
-        var n = 0
-        var o = 0
-        var changedNew = 0
-        var changedOld = 0
-        /** Lines that were changed where they are, such as to put a spelling right. */
-        fun changed() {
-            if (n - changedNew != o - changedOld) return
-            for (i in 0 until n - changedNew) if (isLike(new[changedNew + i], old[changedOld + i])) found += changedNew + i to changedOld + i
-        }
-        while (n < new.size && o < old.size) {
-            if (new[n] == old[o]) {
-                changed()
-                found += n++ to o++
-                changedNew = n
-                changedOld = o
-            } else if (common[n + 1][o] >= common[n][o + 1]) n++ else o++
-        }
-        n = new.size
-        o = old.size
-        changed()
-        return found
-    }
+    /** The lines of what the user typed for one place in the lyrics. A line without words is a gap in the song. */
+    fun words(text: String): List<String> = enter(text)?.lines?.map { it.text } ?: listOf("")
 
-    /** Whether at least half of the longer line is the start and end of the other. */
-    private fun isLike(a: String, b: String): Boolean {
-        val start = a.commonPrefixWith(b, ignoreCase = true).length
-        val end = a.drop(start).commonSuffixWith(b.drop(start), ignoreCase = true).length
-        return (start + end) * 2 >= maxOf(a.length, b.length) && start + end > 0
-    }
-
-    private const val MOST_COMPARED = 4_000_000L
     private val lineBreaks = Regex("[\r\n]+")
 }
 
@@ -117,4 +67,16 @@ fun Lyrics.shifted(byMs: Long): Lyrics {
     return Lyrics(lines.map { it.copy(timeMs = it.timeMs?.plus(by)) })
 }
 
-fun Lyrics.withoutTimes() = Lyrics(lines.map { it.copy(timeMs = null) })
+
+/** Changes a line's words. It keeps its time, and any further lines go after it without one. */
+fun Lyrics.withWords(index: Int, words: List<String>) =
+    Lyrics(lines.take(index) + lines[index].copy(text = words.first()) + words.drop(1).map { LyricLine(null, it) } + lines.drop(index + 1))
+
+/** Puts lines in before the one at [index]. They have no times, and every other line keeps its own. */
+fun Lyrics.withLines(index: Int, words: List<String>) = Lyrics(lines.take(index) + words.map { LyricLine(null, it) } + lines.drop(index))
+
+fun Lyrics.without(index: Int) = Lyrics(lines.filterIndexed { i, _ -> i != index })
+
+/** Takes the times away from lines [from] to [to]. */
+fun Lyrics.withoutTimes(from: Int, to: Int = lines.lastIndex) =
+    Lyrics(lines.mapIndexed { i, line -> if (i in from..to) line.copy(timeMs = null) else line })
