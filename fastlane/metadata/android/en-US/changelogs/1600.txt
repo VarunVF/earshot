@@ -1,0 +1,8 @@
+Use pictures as scores, such as screenshots of a tab from a video.
+
+- Tap Score, then Choose pictures. To change their order, add more or take some out, open the menu and tap Pictures
+- Play the song once and tap as it reaches each one, and they follow the song from then on
+- Lines of tab stack one under another, so you can see what's next. Tap one to go there
+- Backups include them, up to 10 MB for a song
+
+Earshot shows pictures but can't play their notes. Updating keeps your library.

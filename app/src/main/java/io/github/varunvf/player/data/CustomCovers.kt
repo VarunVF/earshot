@@ -5,14 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ImageDecoder
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
-import android.media.ExifInterface
 import android.net.Uri
-import android.os.Build
-import androidx.annotation.RequiresApi
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -36,7 +31,7 @@ class CustomCovers(
 
     /** Makes [image] the song's cover, and returns the song as it is now. Null if the song has gone. */
     suspend fun set(trackId: Long, image: Uri): Track? = change {
-        val picture = read(image) ?: throw IOException("Couldn't read the image")
+        val picture = readPicture(context, image) { width, height -> CoverLoader.sampleSize(minOf(width, height), MAX_PX) } ?: throw IOException("Couldn't read the image")
         tracks.setCover(trackId, save(toJpeg(square(picture))))
         tracks.get(trackId)
     }
@@ -100,35 +95,8 @@ class CustomCovers(
         return result
     }
 
-    private fun read(image: Uri): Bitmap? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) decode(image) else decodeAndTurn(image)
-
-    @RequiresApi(Build.VERSION_CODES.P)
-    private fun decode(image: Uri): Bitmap =
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(context.contentResolver, image)) { decoder, info, _ ->
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-            decoder.setTargetSampleSize(CoverLoader.sampleSize(minOf(info.size.width, info.size.height), MAX_PX))
-        }
-
-    /** Before Android 9, photos taken with the phone on its side have to be turned by hand. */
-    private fun decodeAndTurn(image: Uri): Bitmap? {
-        val bytes = context.contentResolver.openInputStream(image)?.use { it.readUpTo(MAX_IMAGE_BYTES) } ?: return null
-        val picture = CoverLoader.decode(bytes, MAX_PX) ?: return null
-        val degrees = when (
-            runCatching { ExifInterface(bytes.inputStream()) }.getOrNull()
-                ?.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-        ) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> return picture
-        }
-        return Bitmap.createBitmap(picture, 0, 0, picture.width, picture.height, Matrix().apply { postRotate(degrees) }, true)
-    }
-
     private companion object {
         /** As big as the player shows covers. */
         val MAX_PX = CoverLoader.CoverSize.Full.px
-        const val MAX_IMAGE_BYTES = 64 * 1024 * 1024
     }
 }

@@ -14,27 +14,33 @@ import kotlin.math.sqrt
 /** The file is a PDF that can't be opened without its password. */
 class LockedPdfException : IOException("The PDF has a password")
 
-/** The pages of a PDF, drawn by Android itself. */
-interface PdfPages : Closeable {
+/** A score that Earshot can only show, a page at a time: a PDF, or pictures. */
+interface ScorePages : Closeable {
     /** How big each page is. Only their shapes matter. */
     val sizes: List<Size>
 
-    /** Null if the page can't be drawn, or the PDF has been closed. */
+    val arePictures: Boolean get() = false
+
+    /** Null if the page can't be drawn, or the file has been closed. */
     fun draw(page: Int, widthPx: Int): Bitmap?
 
     companion object {
         /** Throws if it isn't a PDF that can be shown. Replaced in tests, which have no PDF reader. */
-        var open: (File) -> PdfPages = ::AndroidPdf
+        var openPdf: (File) -> ScorePages = ::AndroidPdf
 
         /** Whether [start] is how a PDF begins. A few have something else before the mark. */
         fun isPdf(start: ByteArray): Boolean = String(start, Charsets.ISO_8859_1).contains("%PDF-")
 
         /** The most of a file that [isPdf] needs. */
         const val START_BYTES = 1024
+
+        /** The most to draw for one page, which takes 64 MB of memory. */
+        const val MOST_PIXELS = 16_000_000.0
     }
 }
 
-private class AndroidPdf(file: File) : PdfPages {
+/** Drawn by Android itself. */
+private class AndroidPdf(file: File) : ScorePages {
     private val renderer: PdfRenderer
     override val sizes: List<Size>
     private var closed = false
@@ -61,7 +67,7 @@ private class AndroidPdf(file: File) : PdfPages {
     override fun draw(page: Int, widthPx: Int): Bitmap? {
         if (closed || page !in sizes.indices || widthPx <= 0) return null
         val shape = sizes[page].height.toDouble() / sizes[page].width
-        val width = widthPx.toDouble().coerceAtMost(sqrt(MOST_PIXELS / shape))
+        val width = widthPx.toDouble().coerceAtMost(sqrt(ScorePages.MOST_PIXELS / shape))
         val picture = Bitmap.createBitmap(width.roundToInt().coerceAtLeast(1), (width * shape).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         // Pages don't come with their paper.
         picture.eraseColor(Color.WHITE)
@@ -74,10 +80,5 @@ private class AndroidPdf(file: File) : PdfPages {
         if (closed) return
         closed = true
         renderer.close()
-    }
-
-    private companion object {
-        /** 64 MB of memory. */
-        const val MOST_PIXELS = 16_000_000.0
     }
 }

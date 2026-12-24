@@ -96,4 +96,20 @@ class PageTurnsTest {
         assertEquals(Spread(0, 1, onLeft = false), first.turn(1, null))
         assertEquals(Spread(7, 8), second.turn(7, 8))
     }
+
+    @Test
+    fun `finds when a page is played, the nearest time if it repeats`() {
+        val turns = PageTurns(listOf(PageTurn(0, 0), PageTurn(1, 10_000), PageTurn(0, 20_000)))
+        assertEquals(PageTurn(0, 0), turns.nearest(0, 9_000))
+        assertEquals(PageTurn(0, 20_000), turns.nearest(0, 11_000))
+        assertEquals(null, turns.nearest(2, 0))
+    }
+
+    @Test
+    fun `turns stay with their pages in a new order`() {
+        val turns = PageTurns(listOf(PageTurn(0, 0), PageTurn(1, 10_000), PageTurn(2, 20_000), PageTurn(1, 30_000)))
+        assertEquals(PageTurns(listOf(PageTurn(2, 0), PageTurn(0, 10_000), PageTurn(1, 20_000), PageTurn(0, 30_000))), turns.reordered(listOf(1, 2, 0)))
+        // Page 2 is gone, and so are its turns.
+        assertEquals(PageTurns(listOf(PageTurn(0, 0), PageTurn(1, 20_000))), turns.reordered(listOf(0, 2)))
+    }
 }

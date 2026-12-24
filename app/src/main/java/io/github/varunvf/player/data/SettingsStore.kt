@@ -109,7 +109,7 @@ class SettingsStore(private val context: Context) {
     /** The pitch of the A in the reference tone. */
     val tuningHz: Flow<Int> = context.dataStore.data.map { it[tuningKey] ?: 440 }
 
-    /** How long before the music gets there the pages of a PDF turn. */
+    /** How long before the music gets there the pages of a score turn. */
     val turnEarlyMs: Flow<Int> = context.dataStore.data.map { it[turnEarlyKey] ?: TURN_EARLY_MS[1] }
 
     /** How the tuner was left. */

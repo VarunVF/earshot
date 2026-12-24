@@ -7,7 +7,7 @@ import java.io.File
 import java.io.IOException
 
 /** Stands in for Android's PDF reader, which only phones have. The file says how many pages it has. */
-class FakePdf(file: File) : PdfPages {
+class FakePdf(file: File) : ScorePages {
     override val sizes: List<Size>
     var closed = false
 
@@ -25,7 +25,7 @@ class FakePdf(file: File) : PdfPages {
 
     companion object {
         fun use() {
-            PdfPages.open = ::FakePdf
+            ScorePages.openPdf = ::FakePdf
         }
 
         fun file(context: Context, name: String, pages: Int, padding: Int = 0) =

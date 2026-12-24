@@ -263,14 +263,14 @@ fun SettingsScreen(
             ShareBackup(vm)
             SettingRow(EarshotIcons.Restore, "Restore", "Adds what's in a backup. Nothing is removed", restore)
 
-            val leftOut by produceState(0) { value = vm.pdfsLeftOut() }
+            val leftOut by produceState(0) { value = vm.scoresLeftOut() }
             if (leftOut > 0) {
                 ListItem(
                     leadingContent = { Icon(EarshotIcons.Info, contentDescription = null) },
                     supportingContent = {
-                        Text("Backups hold PDFs of up to 10 MB each, and 50 MB in all. Page turns always go in, so keep a copy of the PDF to add again.")
+                        Text("Backups hold PDFs, and pictures for a song, of up to 10 MB each, and 50 MB in all. Page turns always go in, so keep a copy of the rest to add again.")
                     },
-                ) { Text(if (leftOut == 1) "1 PDF score is too big for backups" else "$leftOut PDF scores are too big for backups") }
+                ) { Text(if (leftOut == 1) "1 score is too big for backups" else "$leftOut scores are too big for backups") }
             }
 
             SettingSection("Background playback")

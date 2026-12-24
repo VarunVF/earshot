@@ -3,6 +3,7 @@ package io.github.varunvf.player.data
 import android.content.Context
 import android.graphics.Color
 import android.net.Uri
+import android.util.Size
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -12,8 +13,9 @@ import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.score.BarMark
 import io.github.varunvf.player.score.FakePdf
+import io.github.varunvf.player.score.FakePictures
 import io.github.varunvf.player.score.Notation
-import io.github.varunvf.player.score.OpenPdf
+import io.github.varunvf.player.score.OpenPages
 import io.github.varunvf.player.score.OpenSheet
 import io.github.varunvf.player.score.PageTurn
 import io.github.varunvf.player.score.PageTurns
@@ -254,7 +256,7 @@ class BackupTest {
         val score = File(context.cacheDir, "boats").apply { writeBytes(bytes) }
         fillOldPhone()
         val tide = checkNotNull(oldPhone.trackDao().get(11))
-        oldScores.add(tide, Uri.fromFile(score))
+        oldScores.add(tide, listOf(Uri.fromFile(score)))
         oldScores.saveMarks(11, listOf(BarMark(0, 2400.0), BarMark(8, 15_730.5)))
         oldScores.saveShown(11, 1, Notation.Notes)
         BackupRepository(context, oldPhone, settings, oldCovers, oldScores).backUp(uri)
@@ -276,40 +278,62 @@ class BackupTest {
         fillOldPhone()
         val turns = PageTurns(listOf(PageTurn(0, 0), PageTurn(1, 48_000), PageTurn(0, 90_000)))
         val small = FakePdf.file(context, "small", pages = 2)
-        val big = FakePdf.file(context, "big", pages = 2, padding = BackupRepository.MAX_PDF_BYTES.toInt())
+        val big = FakePdf.file(context, "big", pages = 2, padding = BackupRepository.MAX_PAGED_BYTES.toInt())
         for ((id, file) in listOf(11L to small, 12L to big)) {
-            oldScores.add(checkNotNull(oldPhone.trackDao().get(id)), Uri.fromFile(file))
+            oldScores.add(checkNotNull(oldPhone.trackDao().get(id)), listOf(Uri.fromFile(file)))
             oldScores.saveTurns(id, turns)
         }
         val backup = BackupRepository(context, oldPhone, settings, oldCovers, oldScores)
-        assertEquals(1, backup.pdfsLeftOut())
+        assertEquals(1, backup.scoresLeftOut())
         backup.backUp(uri)
 
         val there = BackupRepository(context, newPhone, settings, newCovers, newScores)
         repeat(2) { there.restore(uri) }
         val songs = newPhone.trackDao().getAll().associateBy { it.title }
-        val tide = newScores.open(songs.getValue("Tide")) as OpenPdf
+        val tide = newScores.open(songs.getValue("Tide")) as OpenPages
         assertEquals(2, tide.pages?.sizes?.size)
         assertEquals(turns, PageTurns.read(tide.saved.marks))
-        assertArrayEquals(small.readBytes(), newScores.pdf(tide.saved.file))
+        assertArrayEquals(small.readBytes(), newScores.paged(tide.saved.file))
 
         // The other needs its PDF again, and then turns as it did.
         val lune = songs.getValue("Lune")
-        assertNull((newScores.open(lune) as OpenPdf).pages)
-        val again = newScores.add(lune, Uri.fromFile(big)) as OpenPdf
+        assertNull((newScores.open(lune) as OpenPages).pages)
+        val again = newScores.add(lune, listOf(Uri.fromFile(big))) as OpenPages
         assertEquals(turns, PageTurns.read(again.saved.marks))
         // Another edition with as many pages keeps them too. One with more doesn't.
-        assertEquals(turns, PageTurns.read(newScores.add(lune, Uri.fromFile(FakePdf.file(context, "second", 2))).saved.marks))
-        assertEquals("", newScores.add(lune, Uri.fromFile(FakePdf.file(context, "third", 3))).saved.marks)
+        assertEquals(turns, PageTurns.read(newScores.add(lune, listOf(Uri.fromFile(FakePdf.file(context, "second", 2)))).saved.marks))
+        assertEquals("", newScores.add(lune, listOf(Uri.fromFile(FakePdf.file(context, "third", 3)))).saved.marks)
         // Files that no song uses are gone.
         assertEquals(2, File(context.filesDir, "new-scores").list()?.size)
+    }
+
+    @Test
+    fun keepsPicturesAndTheirTurns() = runBlocking {
+        fillOldPhone()
+        val turns = PageTurns(listOf(PageTurn(0, 0), PageTurn(1, 48_000)))
+        oldScores.add(checkNotNull(oldPhone.trackDao().get(11)), listOf(FakePictures.file(context, "one", 800, 160), FakePictures.file(context, "two", 800, 200)))
+        oldScores.saveTurns(11, turns)
+        BackupRepository(context, oldPhone, settings, oldCovers, oldScores).backUp(uri)
+
+        val there = BackupRepository(context, newPhone, settings, newCovers, newScores)
+        repeat(2) { there.restore(uri) }
+        val tide = newScores.open(newPhone.trackDao().getAll().single { it.title == "Tide" }) as OpenPages
+        assertEquals(listOf(Size(800, 160), Size(800, 200)), tide.pages?.sizes)
+        assertEquals(turns, PageTurns.read(tide.saved.marks))
+
+        // Before 0.16.0, a score without a file was passed over, and so was a line that isn't an image.
+        val lines = GZIPInputStream(file.inputStream()).bufferedReader().readLines()
+        val score = JSONObject(lines.first()).getJSONArray("scores").getJSONObject(0)
+        assertFalse(score.has("file") || score.has("pdf"))
+        val pictures = lines.single { it.startsWith("pictures ") }
+        assertNull(newCovers.add(android.util.Base64.decode(pictures.substringAfter(' '), android.util.Base64.NO_WRAP)))
     }
 
     @Test
     fun anOlderVersionSkipsThePdfs() = runBlocking {
         FakePdf.use()
         fillOldPhone()
-        oldScores.add(checkNotNull(oldPhone.trackDao().get(11)), Uri.fromFile(FakePdf.file(context, "small", pages = 2)))
+        oldScores.add(checkNotNull(oldPhone.trackDao().get(11)), listOf(Uri.fromFile(FakePdf.file(context, "small", pages = 2))))
         BackupRepository(context, oldPhone, settings, oldCovers, oldScores).backUp(uri)
         val lines = GZIPInputStream(file.inputStream()).bufferedReader().readLines()
         // Before 0.12.0, every line after the first was a cover, and one that isn't an image was passed over.

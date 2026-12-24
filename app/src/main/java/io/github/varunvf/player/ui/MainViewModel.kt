@@ -673,8 +673,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { settings.setTurnEarlyMs(ms) }
     }
 
-    /** How many PDF scores are too big for backups. */
-    suspend fun pdfsLeftOut(): Int = earshot.backup.pdfsLeftOut()
+    /** How many PDF and picture scores are too big for backups. */
+    suspend fun scoresLeftOut(): Int = earshot.backup.scoresLeftOut()
 
     val tuner: StateFlow<TunerSettings?> = settings.tuner.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
