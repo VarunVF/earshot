@@ -33,11 +33,14 @@ import io.github.varunvf.player.score.Sheet
 import io.github.varunvf.player.score.SheetColours
 import io.github.varunvf.player.score.SheetLayout
 import io.github.varunvf.player.score.SheetPiece
+import io.github.varunvf.player.score.TabTuning
 import io.github.varunvf.player.score.TextTab
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -78,6 +81,10 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
 
     /** What the score was read from, if it's a text tab. */
     var text by mutableStateOf<String?>(null)
+        private set
+
+    /** How a text tab is tuned. */
+    var tuning by mutableStateOf<TabTuning?>(null)
         private set
     var opened by mutableStateOf(false)
         private set
@@ -122,6 +129,34 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
                 opened = true
             }
         }
+        followingTuning?.cancel()
+        followingTuning = viewModelScope.launch { earshot.database.tuningDao().observe(track.id).distinctUntilChanged().drop(1).collect { retune() } }
+    }
+
+    private var followingTuning: Job? = null
+
+    /** Whether to play a text tab in the song's tuning, rather than the one that its letters say. */
+    fun preferSongTuning(prefer: Boolean) {
+        val track = track ?: return
+        viewModelScope.launch {
+            shelf.savePrefersSongTuning(track.id, prefer)
+            retune()
+        }
+    }
+
+    /** Reads a text tab again once its tuning has changed. Everything else about it stays as it was. */
+    private suspend fun retune() {
+        val track = track ?: return
+        val before = sheet
+        if (text == null) return
+        val score = shelf.open(track) as? OpenSheet ?: return
+        // Another tab may have taken its place meanwhile.
+        if (this.track?.id != track.id || sheet !== before) return
+        sheet = score.sheet
+        tuning = score.tuning
+        timing = ScoreTiming(score.sheet.bars, timing?.marks.orEmpty())
+        layOut()
+        hearing?.let(::hear)
     }
 
     /** Whether the same song is open as when its score began to load. If not, the score isn't needed. */
@@ -209,6 +244,7 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
         val sheet = score?.sheet
         this.sheet = sheet
         text = score?.text
+        tuning = score?.tuning
         skipped = emptyList()
         layout = null
         byHand = false

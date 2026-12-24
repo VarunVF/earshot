@@ -381,6 +381,9 @@ interface ScoreDao {
     @Query("UPDATE scores SET part = :part, notation = :notation WHERE trackId = :trackId")
     suspend fun setShown(trackId: Long, part: Int, notation: String)
 
+    @Query("UPDATE scores SET prefersSongTuning = :prefers WHERE trackId = :trackId")
+    suspend fun setPrefersSongTuning(trackId: Long, prefers: Boolean)
+
     @Query("DELETE FROM scores WHERE trackId = :trackId")
     suspend fun delete(trackId: Long)
 
@@ -392,6 +395,9 @@ interface ScoreDao {
 interface TuningDao {
     @Query("SELECT * FROM song_tunings WHERE trackId = :trackId")
     fun observe(trackId: Long): Flow<SongTuning?>
+
+    @Query("SELECT * FROM song_tunings WHERE trackId = :trackId")
+    suspend fun get(trackId: Long): SongTuning?
 
     @Query("SELECT * FROM song_tunings")
     suspend fun getAll(): List<SongTuning>

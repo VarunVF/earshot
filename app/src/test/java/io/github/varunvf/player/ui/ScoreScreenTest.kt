@@ -35,6 +35,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.EarshotApp
+import io.github.varunvf.player.data.SongTuning
 import io.github.varunvf.player.data.allowManyTagReads
 import io.github.varunvf.player.data.track
 import io.github.varunvf.player.playback.PlaybackService
@@ -255,5 +256,34 @@ class ScoreScreenTest {
         compose.onNodeWithText("Save").performClick()
         until { scores.sheet?.bars?.size == 4 }
         assertEquals(emptyList<Any>(), scores.skipped)
+    }
+
+    @Test
+    fun `says when a tab isn't in the song's tuning, and can change either`() {
+        val tab = listOf("e", "B", "G", "D", "A", "D").joinToString("\n") { "$it|0---0---3---2---|" }
+        fun lowest() = scores.sheet?.notes?.minOf { it.key ?: 99 }
+        fun keep(tuning: SongTuning) = runBlocking { app.database.tuningDao().save(tuning) }
+        scores.add(tab)
+        until { lowest() == 38 }
+        compose.onNodeWithText("Song uses", substring = true).assertDoesNotExist()
+        keep(SongTuning(song.id, "40 45 50 55 59 64", capo = 2))
+        // It hears about the capo, but plays what the letters say.
+        until { lowest() == 40 }
+        until { compose.onAllNodesWithText("Song uses Standard. This tab is in Drop D.").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Use Standard").performClick()
+        until { lowest() == 42 }
+        compose.onNodeWithText("Song uses", substring = true).assertDoesNotExist()
+        // Still so after its words change.
+        scores.add("Intro\n$tab")
+        until { scores.text?.startsWith("Intro") == true }
+        assertEquals(42, lowest())
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Use the tab's Drop D").performClick()
+        until { lowest() == 40 }
+        until { compose.onAllNodesWithText("Save Drop D").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Save Drop D").performClick()
+        until { runBlocking { app.database.tuningDao().get(song.id) } == SongTuning(song.id, "38 45 50 55 59 64", capo = 2) }
+        until { compose.onAllNodesWithText("Save Drop D").fetchSemanticsNodes().isEmpty() }
+        assertEquals(40, lowest())
     }
 }

@@ -68,6 +68,6 @@ class EarshotApp : Application() {
     val songFiles: SongFile by lazy { SongFile(this) }
     val waveforms: WaveformLoader by lazy { WaveformLoader(this) }
     val covers: CoverLoader by lazy { CoverLoader(this, customCovers) }
-    val scores: ScoreShelf by lazy { ScoreShelf(this, database.scoreDao()) }
+    val scores: ScoreShelf by lazy { ScoreShelf(this, database.scoreDao(), database.tuningDao()) }
     val customCovers: CustomCovers by lazy { CustomCovers(this, database.trackDao()) }
 }

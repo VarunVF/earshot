@@ -27,7 +27,7 @@ class PicturePagesTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
     private val folder = File(context.filesDir, "test-scores")
-    private val shelf = ScoreShelf(context, database.scoreDao(), folder)
+    private val shelf = ScoreShelf(context, database.scoreDao(), database.tuningDao(), folder)
     private val song = track(1, "Harbour Steps", "Earshot")
 
     @After

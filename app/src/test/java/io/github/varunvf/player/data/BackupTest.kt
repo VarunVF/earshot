@@ -47,8 +47,8 @@ class BackupTest {
     private val newPhone = database()
     private val oldCovers = CustomCovers(context, oldPhone.trackDao(), File(context.filesDir, "old-covers"))
     private val newCovers = CustomCovers(context, newPhone.trackDao(), File(context.filesDir, "new-covers"))
-    private val oldScores = ScoreShelf(context, oldPhone.scoreDao(), File(context.filesDir, "old-scores"))
-    private val newScores = ScoreShelf(context, newPhone.scoreDao(), File(context.filesDir, "new-scores"))
+    private val oldScores = ScoreShelf(context, oldPhone.scoreDao(), oldPhone.tuningDao(), File(context.filesDir, "old-scores"))
+    private val newScores = ScoreShelf(context, newPhone.scoreDao(), newPhone.tuningDao(), File(context.filesDir, "new-scores"))
     private val file = File(context.cacheDir, "earshot.backup")
     private val uri = Uri.fromFile(file)
 

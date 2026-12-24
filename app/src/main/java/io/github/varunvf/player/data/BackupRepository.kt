@@ -223,6 +223,7 @@ class BackupRepository(
                 "scores",
                 database.scoreDao().getAll().mapNotNull { score ->
                     val saved = JSONObject().put("song", score.trackId).put("marks", score.marks).putOpt("part", score.part).putOpt("notation", score.notation)
+                    if (score.prefersSongTuning) saved.put("prefersSongTuning", true)
                     // PDFs and pictures come later in the file, if they aren't too big.
                     if (score.isPaged) saved.put(if (score.arePictures) "pictures" else "pdf", score.file)
                     else scores.packed(score.file)?.let { saved.put("file", Base64.encodeToString(it, Base64.NO_WRAP)) }
@@ -428,7 +429,9 @@ class BackupRepository(
             }
             val packed = runCatching { Base64.decode(saved.getString("file"), Base64.NO_WRAP) }.getOrNull() ?: continue
             val file = scores.unpack(packed) ?: continue
-            dao.save(SavedScore(trackId, file, saved.optString("marks"), saved.longOrNull("part")?.toInt(), saved.textOrNull("notation")))
+            dao.save(
+                SavedScore(trackId, file, saved.optString("marks"), saved.longOrNull("part")?.toInt(), saved.textOrNull("notation"), saved.optBoolean("prefersSongTuning")),
+            )
             present += trackId
         }
     }

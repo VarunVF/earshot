@@ -30,7 +30,7 @@ class AutoBackupTest {
         database,
         settings,
         CustomCovers(context, database.trackDao(), File(context.filesDir, "test-covers")),
-        ScoreShelf(context, database.scoreDao(), File(context.filesDir, "test-scores")),
+        ScoreShelf(context, database.scoreDao(), database.tuningDao(), File(context.filesDir, "test-scores")),
     )
     private val storage = FolderProvider(File(context.filesDir, "Earshot"))
     private var time = 1_800_000_000_000
