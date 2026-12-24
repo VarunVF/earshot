@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 class TypedLyricsTest {
     private fun lyrics(vararg lines: Pair<Long?, String>) = Lyrics(lines.map { (time, text) -> LyricLine(time, text) })
 
-    private fun enter(text: String, before: Lyrics? = null) = TypedLyrics.enter(text, before)!!
+    private fun enter(text: String) = TypedLyrics.enter(text)!!
 
     @Test
     fun keepsPlainWordsAsTheyAre() {
@@ -47,19 +47,17 @@ class TypedLyricsTest {
     }
 
     @Test
-    fun editingKeepsTheTimesOfOtherLines() {
-        val before = lyrics(1000L to "Down by the harbor", 2000L to "Lights go out", null to "", 3000L to "We wait", 4000L to "Lights go out")
-        // One put right, one added, one taken out and one that's something else now.
-        assertEquals(
-            lyrics(1000L to "Down by the harbour", 2000L to "Lights go out", null to "Oh", null to "", 4000L to "Lights go out"),
-            enter("Down by the harbour\nLights go out\nOh\n\nLights go out", before),
-        )
-        assertEquals(lyrics(null to "Another", null to "song", null to "", null to "entirely", null to "here"), enter("Another\nsong\n\nentirely\nhere", before))
-        // Times that were typed win over ones that can't be right any more.
-        assertEquals(
-            lyrics(1000L to "Down by the harbor", 3500L to "Lights go out", null to "", null to "We wait", 4000L to "Lights go out"),
-            enter("Down by the harbor\n[00:03.5]Lights go out\n\nWe wait\nLights go out", before),
-        )
+    fun changingALineKeepsTheTimesOfTheOthers() {
+        val before = lyrics(1000L to "One", 2000L to "", 3000L to "Three")
+        assertEquals(lyrics(1000L to "Uno", null to "dos", 2000L to "", 3000L to "Three"), before.withWords(0, TypedLyrics.words("Uno\ndos")))
+        assertEquals(lyrics(null to "Zero", 1000L to "One", 2000L to "", 3000L to "Three"), before.withLines(0, listOf("Zero")))
+        assertEquals(lyrics(1000L to "One", 2000L to "", 3000L to "Three", null to "Four"), before.withLines(3, listOf("Four")))
+        assertEquals(lyrics(1000L to "One", 3000L to "Three"), before.without(1))
+        assertEquals(lyrics(1000L to "One", null to "", null to "Three"), before.withoutTimes(1))
+        assertEquals(lyrics(1000L to "One", null to "", 3000L to "Three"), before.withoutTimes(1, 1))
+        // Nothing typed is a gap, and times don't count as words.
+        assertEquals(listOf(""), TypedLyrics.words(" "))
+        assertEquals(listOf("One"), TypedLyrics.words("[00:01.234]One"))
     }
 
     @Test
@@ -77,7 +75,7 @@ class TypedLyricsTest {
         assertEquals(lyrics(null to "[Verse]", 2500L to "One", null to "", null to "Two", 3000L to "Three"), timed.withTime(1, 2500))
         assertEquals(lyrics(null to "[Verse]", 1000L to "One", null to "", null to "Two", 1500L to "Three"), timed.withTime(4, 1500))
         assertEquals(listOf(null, 0L, null, 1000L, 2000L), timed.shifted(-5000).lines.map { it.timeMs })
-        assertEquals(words, timed.withoutTimes())
+        assertEquals(words, timed.withoutTimes(0))
     }
 
     @Test

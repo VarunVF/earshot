@@ -26,6 +26,7 @@ object EarshotIcons {
     val Down by lined("M6 9l6 6 6-6")
     val Up by lined("M6 15l6-6 6 6")
     val Edit by lined("M4 20l1-4.5L16 4.5l3.5 3.5L8.5 19zM13.5 7l3.5 3.5")
+    val Bin by lined("M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13")
     val Note by lined("M5 4h10l4 4v12H5zM9 12h6M9 16h4")
     val NoteAdd by lined("M19 11V8l-4-4H5v16h6M9 12h4M17 14v6M14 17h6")
     val Lyrics by lined("M4 5h16v11h-9l-4 4v-4H4zM8 9h8M8 12h5")
