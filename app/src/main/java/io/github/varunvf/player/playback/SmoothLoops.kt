@@ -8,6 +8,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.Log
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -40,21 +41,39 @@ class SmoothLoops(
     /** From [endMs], or the end of the song if that's null, to [startMs], which plays on until [untilMs]. */
     data class Jump(val endMs: Long?, val startMs: Long, val untilMs: Long?, val next: PlaybackParameters? = null)
 
+    /** Makes a jump that the player didn't make by itself, for whatever reason. */
+    var onMissed: (Jump) -> Unit = {}
+
     private var item: MediaItem? = null
     private var jumps = emptyList<Jump>()
     private val heads = HashMap<Long, LoopHead?>()
     private var recording: Job? = null
     private var wanted = emptySet<Long>()
 
-    fun set(new: List<Jump>) {
+    /** Set once a jump has been missed. The rest of them are ordinary seeks then. */
+    private var hasFailed = false
+
+    /** Whether the music was paused when the sink last reported a miss. */
+    private var wasPaused = false
+
+    /** Goes up with each jump. */
+    private var made = 0
+
+    init {
+        sink.onMissed = { seam, report -> scope.launch { checkMissed(seam, report) } }
+    }
+
+    fun set(jumps: List<Jump>) {
         val current = player.currentMediaItem
+        if (current?.mediaId != item?.mediaId || jumps.isEmpty()) hasFailed = false
+        val new = if (hasFailed) emptyList() else jumps
         if (current?.mediaId != item?.mediaId || new.isEmpty()) {
             heads.clear()
             recording?.cancel()
         }
         item = current
-        if (new != jumps) {
-            jumps = new
+        if (new != this.jumps) {
+            this.jumps = new
             heads.keys.retainAll(new.map { it.startMs }.toSet())
         }
         send()
@@ -89,9 +108,37 @@ class SmoothLoops(
 
     /** Seeks to the start of a loop, without a pause if the sound for it has been written. */
     fun jumpTo(positionMs: Long) {
+        made++
+        if (hasFailed) {
+            player.seekTo(positionMs)
+            return
+        }
         onPlayerThread { sink.jump(positionMs * 1000) }
         player.seekTo(positionMs)
         onPlayerThread { sink.jumped() }
+    }
+
+    /** The jump may be on its way after all, so this only acts if it hasn't been made by the time the player looks. */
+    private fun checkMissed(seam: LoopSeam, report: String) {
+        val isPaused = !player.playWhenReady || player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE
+        // Music that was paused gets a moment to start.
+        val waits = isPaused || wasPaused
+        wasPaused = isPaused
+        if (waits) return
+        val before = made
+        val jump = jumps.find { it.endMs?.times(1000) == seam.endUs && it.startMs * 1000 == seam.startUs }
+        onPlayerThread {
+            val isLate = jump != null && sink.isLateFor(seam)
+            if (isLate || sink.isStuckAfter(seam)) scope.launch {
+                if (made != before) return@launch
+                Log.w("SmoothLoops", "Going back to ordinary seeks: $report")
+                hasFailed = true
+                // The player thinks it's at the start by then, and seeking to where it is already does nothing.
+                if (isLate) onMissed(jump) else player.seekTo(seam.startUs / 1000 + 1)
+                jumps = emptyList()
+                send()
+            }
+        }
     }
 
     /** The music has to stop now. */

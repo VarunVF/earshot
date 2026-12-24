@@ -75,6 +75,9 @@ class PracticeController(
     private val handler = Handler(looper)
     private var player: ExoPlayer? = null
     private var smooth: SmoothLoops? = null
+
+    /** The jump that makes a repeat, rather than going on to the next part. */
+    private var jumpBack: SmoothLoops.Jump? = null
     private val partEnds = ArrayList<PlayerMessage>()
     private var heard: Onsets? = null
     private var listening: Job? = null
@@ -90,6 +93,7 @@ class PracticeController(
     fun attach(player: ExoPlayer, smooth: SmoothLoops? = null) {
         this.player = player
         this.smooth = smooth
+        smooth?.onMissed = { if (it == jumpBack) repeat() else jumpTo(it.startMs) }
         player.addListener(this)
     }
 
@@ -352,6 +356,7 @@ class PracticeController(
         val pauses = practice.gapMs > 0 || practice.countInBeats > 0
         val last = end(parts.last())
         val back = SmoothLoops.Jump(last, parts.first().first, end(parts.first()), parametersFor(practice, practice.speedAfter(state.repeatsDone + 1)))
+        jumpBack = back
         // The sleep timer may want to stop at the end of the song.
         smooth.set(if (pauses || last == null && stopAfterSong) jumps else jumps + back)
     }

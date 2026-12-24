@@ -87,6 +87,10 @@ class SmoothLoopsTest {
         private var lastWritten = -1
         private var parameters = PlaybackParameters.DEFAULT
 
+        /** How many frames it takes from a place that doesn't follow on from the last one, unless it's flushed first. */
+        var takesAfterJump = Int.MAX_VALUE
+        private var sinceJump: Int? = null
+
         @Synchronized
         private fun catchUp() {
             val now = clock.elapsedRealtime()
@@ -106,11 +110,16 @@ class SmoothLoopsTest {
 
         override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
             catchUp()
-            if (waiting.size > BUFFER_MS * RATE / 1000) return false
             if (startUs == C.TIME_UNSET) startUs = presentationTimeUs
             isEnding = false
             while (buffer.hasRemaining()) {
-                lastWritten = buffer.getShort().toInt() + (buffer.getShort().toInt() shl 14)
+                if (waiting.size >= BUFFER_MS * RATE / 1000) return false
+                val at = buffer.position()
+                val frame = buffer.getShort(at).toInt() + (buffer.getShort(at + 2).toInt() shl 14)
+                if (played + waiting.size > 0 && abs(frame - lastWritten) > 100) sinceJump = 0
+                sinceJump?.let { if (it >= takesAfterJump) return false else sinceJump = it + 1 }
+                buffer.position(at + 4)
+                lastWritten = frame
                 waiting += lastWritten
             }
             return true
@@ -129,6 +138,7 @@ class SmoothLoopsTest {
         override fun flush() {
             catchUp()
             waiting.clear()
+            sinceJump = null
             startUs = C.TIME_UNSET
             played = 0
         }
@@ -169,13 +179,21 @@ class SmoothLoopsTest {
 
     private fun until(condition: () -> Boolean) = runMainLooperUntil { player.playerError?.let { throw it }; condition() }
 
+    private fun pause() {
+        player.pause()
+        until { !player.isPlaying }
+        player.createMessage { _, _ -> }.send() // By now the player's own thread has heard of it.
+        shadowOf(Looper.getMainLooper()).idle()
+        Thread.sleep(200)
+    }
+
     /** Loads a song, sets it up with [edit] and waits until the sound at each of [heads] is ready. */
-    private fun load(vararg heads: Long, isSmooth: Boolean = true, edit: (Practice) -> Practice) {
+    private fun load(vararg heads: Long, isSmooth: Boolean = true, change: (LoopHead) -> LoopHead? = { it }, edit: (Practice) -> Practice) {
         player.setMediaItem(MediaItem.Builder().setUri(song(6)).setMediaId("1").build())
         player.prepare()
         until { player.duration != C.TIME_UNSET }
         val recorder = HeadRecorder(context)
-        val smooth = SmoothLoops(player, renderers.loopSink!!, scope) { item, at -> recorder.record(item, at).also { recorded += at } }
+        val smooth = SmoothLoops(player, renderers.loopSink!!, scope) { item, at -> recorder.record(item, at)?.let(change).also { recorded += at } }
         practice.attach(player, smooth.takeIf { isSmooth })
         practice.start()
         until { practice.state.value != null }
@@ -307,11 +325,7 @@ class SmoothLoopsTest {
         load(1000) { it.copy(loopStartMs = 1000, loopEndMs = 2000) }
         practice.play()
         until { practice.state.value!!.repeatsDone == 1 }
-        player.pause()
-        until { !player.isPlaying }
-        player.createMessage { _, _ -> }.send() // By now the player's own thread has heard of it.
-        shadowOf(Looper.getMainLooper()).idle()
-        Thread.sleep(200)
+        pause()
         val before = speaker.heard.count { it != SILENCE }
         clock.advanceTime(2_000)
         speaker.hasPendingData()
@@ -410,6 +424,100 @@ class SmoothLoopsTest {
     private fun frames(range: IntRange) = ByteBuffer.allocateDirect(range.count() * 4).order(ByteOrder.LITTLE_ENDIAN).apply {
         for (frame in range) putShort((frame and 0x3fff).toShort()).putShort((frame shr 14).toShort())
         flip()
+    }
+
+    /** Plays a loop of one second whose start was decoded wrong or can't be written, which must not stop it. */
+    private fun repeatsAnyway(change: (LoopHead) -> LoopHead?) {
+        load(1000, change = change) { it.copy(loopStartMs = 1000, loopEndMs = 2000) }
+        practice.play()
+        until { practice.state.value!!.repeatsDone == 3 }
+        // Each time round is heard, and without a long wait.
+        assertEquals(3, speaker.heard.count { it == 1500 * RATE / 1000 })
+        assertTrue("${speaker.heard.size}", speaker.heard.size < 6 * RATE)
+        assertTrue(player.playWhenReady)
+    }
+
+    @Test
+    fun repeatsWithoutTheSoundOfTheStart() = repeatsAnyway { null }
+
+    @Test
+    fun repeatsWhenTheSoundOfTheStartIsEmpty() = repeatsAnyway { LoopHead(it.format, it.firstUs, frames(0 until 0)) }
+
+    @Test
+    fun repeatsWhenTheSoundOfTheStartIsFromElsewhere() = repeatsAnyway { LoopHead(it.format, it.firstUs - 5_000_000, it.pcm) }
+
+    @Test
+    fun repeatsWhenTheSoundOfTheStartIsRefused() {
+        speaker.takesAfterJump = 0
+        repeatsAnyway { it }
+    }
+
+    @Test
+    fun repeatsWhenTheSoundOfTheStartIsRefusedHalfway() {
+        speaker.takesAfterJump = 2_000
+        repeatsAnyway { it }
+    }
+
+    @Test
+    fun repeatsTheWholeSongWhenItsStartIsRefused() = repeatsTheWholeSongAnyway(0)
+
+    @Test
+    fun repeatsTheWholeSongWhenItsStartIsRefusedHalfway() = repeatsTheWholeSongAnyway(2_000)
+
+    private fun repeatsTheWholeSongAnyway(taken: Int) {
+        speaker.takesAfterJump = taken
+        load(0) { it }
+        practice.play()
+        until { practice.state.value!!.repeatsDone == 2 }
+        assertEquals(2, speaker.heard.count { it == 5 * RATE })
+        assertTrue(speaker.heard.size < 16 * RATE)
+        assertTrue(player.playWhenReady)
+    }
+
+    @Test
+    fun repeatsSeveralPartsWhenTheirSoundIsRefused() {
+        speaker.takesAfterJump = 0
+        load(500, 4000) { it.withParts(listOf(500L..1500L, 4000L..4700L)) }
+        practice.play()
+        until { practice.state.value!!.repeatsDone == 2 }
+        assertEquals(2, speaker.heard.count { it == 4 * RATE + 2_000 })
+    }
+
+    /** While it's paused there, the sound stands still, but nothing is wrong. */
+    @Test
+    fun aPauseBeforeTheEndOfTheLoopIsNotAMiss() {
+        load(1000) { it.copy(loopStartMs = 1000, loopEndMs = 2000) }
+        practice.play()
+        until { player.currentPosition > 1800 }
+        pause()
+        repeat(30) {
+            clock.advanceTime(200)
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertEquals(0, practice.state.value!!.repeatsDone)
+        speaker.heard.clear()
+        player.play()
+        until { practice.state.value!!.repeatsDone == 2 }
+        val heard = speaker.heard.dropWhile { it == SILENCE }.dropLast(1)
+        assertTrue("${heard.count { it == SILENCE }} silent at ${heard.indexOf(SILENCE)} of ${heard.size}, after ${heard.getOrNull(heard.indexOf(SILENCE) - 1)}", SILENCE !in heard)
+    }
+
+    /** The end of the loop is already in the buffer that waits for room when the loop goes away. */
+    @Test
+    fun aLoopThatIsRemovedInTimeIsNotMade() {
+        val format = Util.getPcmFormat(C.ENCODING_PCM_16BIT, 2, RATE)
+        val sink = LoopSink(speaker)
+        sink.configure(AudioSink.AudioSinkConfig.Builder(format).build())
+        val head = LoopHead(format, 0, frames(0 until 8_000))
+        sink.setSeams(listOf(LoopSeam(endUs = 1_000_000, startUs = 0, untilUs = null, head = head, next = null)))
+        val buffer = frames(0 until 16_000)
+        assertFalse(sink.handleBuffer(buffer, 0, 1))
+        assertFalse(sink.setSeams(emptyList()))
+        sink.play()
+        repeat(300) { clock.advanceTime(10); if (buffer.hasRemaining()) sink.handleBuffer(buffer, 0, 1) }
+        sink.hasPendingData()
+        assertEquals((0 until 16_000).toList(), speaker.heard.filter { it != SILENCE })
     }
 
     private companion object {
