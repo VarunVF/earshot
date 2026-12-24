@@ -329,7 +329,7 @@ private fun AutoBackupSettings(vm: MainViewModel) {
         else -> SettingRow(
             EarshotIcons.Clock,
             last,
-            if (on.savedAt != on.checkedAt && on.checkedAt != null) {
+            if (on.checkedAt != null && on.checkedAt - (on.savedAt ?: 0) > DateUtils.HOUR_IN_MILLIS) {
                 "Nothing new to save when Earshot checked ${ago(on.checkedAt)}. Tap to back up now"
             } else {
                 "Tap to back up now"

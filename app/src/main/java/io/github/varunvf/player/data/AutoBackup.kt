@@ -214,7 +214,12 @@ class AutoBackup(
     private fun nameOf(folder: Uri): String {
         val id = DocumentsContract.getTreeDocumentId(folder)
         // Phone storage and SD card ids look like "primary:Documents/Earshot". Others mean nothing to people.
-        val path = if (folder.authority == PHONE_STORAGE) id.substringAfter(':', "").trim('/') else ""
+        // Some versions of Android call the Documents folder "home:".
+        val path = when {
+            folder.authority != PHONE_STORAGE -> ""
+            id.startsWith("home:") -> "Documents/${id.substringAfter(':')}".trim('/')
+            else -> id.substringAfter(':', "").trim('/')
+        }
         if (path.isNotEmpty()) return path
         return runCatching {
             val top = DocumentsContract.buildDocumentUriUsingTree(folder, id)
