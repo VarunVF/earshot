@@ -2,7 +2,7 @@ Adds tabs and scores that follow your songs.
 
 - While practising, tap Tab or score to add a Guitar Pro or MusicXML file, or paste a tab. A line moves along it as your recording plays
 - Earshot lines it up with the song by listening, and you can correct it by hand
-- Hear just one instrument, or everything but yours, in time with the recording
+- Tick the instruments you want to hear, from one to all of them, in time with the recording
 - Tap a bar to go there, or loop it
 - Your practice sections are named on the tab or score
 - Tabs and scores are kept in backups

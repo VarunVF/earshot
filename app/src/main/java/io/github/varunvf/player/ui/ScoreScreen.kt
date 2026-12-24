@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -88,6 +89,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.playback.SongClock
@@ -264,13 +266,13 @@ private fun Choices(scores: ScoreViewModel) {
         if (part.hasTab) {
             Choice(label(scores.notation), Notation.entries.map { label(it) to { scores.pickNotation(it) } }, "Notation")
         }
-        Hear(scores, sheet.parts, part)
+        Hear(scores, sheet.parts)
     }
 }
 
 /** The recording, or any mix of the score's instruments. Stays open so that several can be picked. */
 @Composable
-private fun Hear(scores: ScoreViewModel, parts: List<Part>, mine: Part) {
+private fun Hear(scores: ScoreViewModel, parts: List<Part>) {
     var open by remember { mutableStateOf(false) }
     val heard = scores.hearing
     val shown = "Hear: ${hearingLabel(heard, parts)}"
@@ -288,18 +290,19 @@ private fun Hear(scores: ScoreViewModel, parts: List<Part>, mine: Part) {
                 onClick = { scores.hear(null); open = false },
             )
             HorizontalDivider()
+            if (parts.size > 1) {
+                val all = parts.map { it.index }.toSet()
+                DropdownMenuItem(
+                    text = { Text("All instruments") },
+                    leadingIcon = { Checkbox(heard == all, onCheckedChange = null) },
+                    onClick = { scores.hear(if (heard == all) null else all) },
+                )
+            }
             for (part in parts) {
                 DropdownMenuItem(
                     text = { Text(part.name) },
                     leadingIcon = { Checkbox(heard != null && part.index in heard, onCheckedChange = null) },
                     onClick = { scores.toggleHearing(part.index) },
-                )
-            }
-            if (parts.size > 1) {
-                HorizontalDivider()
-                DropdownMenuItem(
-                    text = { Text("Everything but ${mine.name}") },
-                    onClick = { scores.hear(parts.map { it.index }.toSet() - mine.index); open = false },
                 )
             }
         }
@@ -347,7 +350,7 @@ private fun Choice(shown: String, items: List<Pair<String, () -> Unit>>, descrip
 private fun Page(vm: MainViewModel, scores: ScoreViewModel, song: Track) {
     val sections by remember(song.id) { vm.sectionsFor(song.id) }.collectAsStateWithLifecycle(null)
     val colours = MaterialTheme.colorScheme.run { SheetColours(onSurface.toArgb(), outline.toArgb(), onSurfaceVariant.toArgb()) }
-    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
         val density = LocalDensity.current.density
         val width = constraints.maxWidth
         val labelled = sections?.isNotEmpty() ?: return@BoxWithConstraints
@@ -472,43 +475,51 @@ private fun ScoreControls(vm: MainViewModel, scores: ScoreViewModel, liningUp: B
     val practice = state?.practice ?: return
     val timing = scores.timing ?: return
     val change = vm.practice::change
-    Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp)) {
+    Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp)) {
         if (liningUp) LiningUp(vm, scores, timing, onDone)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            FilledIconButton(onClick = vm.player::togglePlay) {
-                val playing = player.isPlaying || state?.countingIn == true
-                Icon(if (playing) EarshotIcons.Pause else EarshotIcons.Play, contentDescription = if (playing) "Pause" else "Play")
+        // On a narrow screen, or with large text, the loop goes below so that every button keeps its size.
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FilledIconButton(onClick = vm.player::togglePlay) {
+                    val playing = player.isPlaying || state?.countingIn == true
+                    Icon(if (playing) EarshotIcons.Pause else EarshotIcons.Play, contentDescription = if (playing) "Pause" else "Play")
+                }
+                StepButton("Speed", more = false, enabled = practice.speed > PracticeController.SPEEDS.first) { change { it.copy(speed = it.speed - SPEED_STEP) } }
+                Text("${state?.speed}%", style = MaterialTheme.typography.labelLarge)
+                StepButton("Speed", more = true, enabled = practice.speed < PracticeController.SPEEDS.last) { change { it.copy(speed = it.speed + SPEED_STEP) } }
             }
-            StepButton("Speed", more = false, enabled = practice.speed > PracticeController.SPEEDS.first) { change { it.copy(speed = it.speed - SPEED_STEP) } }
-            Text("${state?.speed}%", style = MaterialTheme.typography.labelLarge)
-            StepButton("Speed", more = true, enabled = practice.speed < PracticeController.SPEEDS.last) { change { it.copy(speed = it.speed + SPEED_STEP) } }
-            Box(Modifier.weight(1f))
-            /** Loops from the start of one bar to the end of another, counting bars as they're played. */
-            fun loop(from: Int, to: Int) {
-                val start = timing.songMs(timing.bars[from].startMs).toLong().coerceAtLeast(0)
-                val end = timing.songMs(timing.bars[to].endMs).toLong()
-                change { it.withParts(listOf(start..end)) }
-            }
-            val start = practice.loopStartMs
-            val end = practice.loopEndMs
-            if (start == null || end == null) {
-                TextButton(onClick = { timing.barAt(vm.exactPosition().toDouble()).let { loop(it, it) } }) { Text("Loop this bar") }
-            } else {
-                val looped = timing.barsIn(start, end)
-                val from = looped.first
-                val to = looped.last
-                StepButton("Bars in the loop", more = false, enabled = to > from) { loop(from, to - 1) }
-                Text(if (to == from) "1 bar" else "${to - from + 1} bars", style = MaterialTheme.typography.labelLarge)
-                StepButton("Bars in the loop", more = true, enabled = to < timing.bars.lastIndex) { loop(from, to + 1) }
-                IconButton(onClick = { change { it.withParts(emptyList()) } }) { Icon(EarshotIcons.Close, contentDescription = "Stop looping") }
-            }
+            Row(verticalAlignment = Alignment.CenterVertically) { LoopedBars(vm, timing, practice) }
         }
     }
 }
 
+@Composable
+private fun LoopedBars(vm: MainViewModel, timing: ScoreTiming, practice: Practice) {
+    val change = vm.practice::change
+    /** Loops from the start of one bar to the end of another, counting bars as they're played. */
+    fun loop(from: Int, to: Int) {
+        val start = timing.songMs(timing.bars[from].startMs).toLong().coerceAtLeast(0)
+        val end = timing.songMs(timing.bars[to].endMs).toLong()
+        change { it.withParts(listOf(start..end)) }
+    }
+    val start = practice.loopStartMs
+    val end = practice.loopEndMs
+    if (start == null || end == null) {
+        TextButton(onClick = { timing.barAt(vm.exactPosition().toDouble()).let { loop(it, it) } }) { Text("Loop this bar") }
+        return
+    }
+    val looped = timing.barsIn(start, end)
+    val from = looped.first
+    val to = looped.last
+    StepButton("Bars in the loop", more = false, enabled = to > from) { loop(from, to - 1) }
+    Text(if (to == from) "1 bar" else "${to - from + 1} bars", style = MaterialTheme.typography.labelLarge)
+    StepButton("Bars in the loop", more = true, enabled = to < timing.bars.lastIndex) { loop(from, to + 1) }
+    IconButton(onClick = { change { it.withParts(emptyList()) } }) { Icon(EarshotIcons.Close, contentDescription = "Stop looping") }
+}
+
 /** For when Earshot can't match the score to the song by itself, or gets it wrong. */
 @Composable
-private fun LiningUp(vm: MainViewModel, scores: ScoreViewModel, timing: ScoreTiming, onDone: () -> Unit) {
+private fun LiningUp(vm: MainViewModel, scores: ScoreViewModel, timing: ScoreTiming, onDone: () -> Unit) = Column(Modifier.padding(horizontal = 8.dp)) {
     var bar by rememberSaveable { mutableIntStateOf(1) }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Row(verticalAlignment = Alignment.CenterVertically) {

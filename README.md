@@ -37,7 +37,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 - **Practice mode.** Loop part of a song on its waveform, slow it down, change its key, and get a gap or a count-in before each repeat. Tap any number to type it, and pick up where you left off next time.
 - **Sections and speed trainer.** Mark parts of a song as it plays, loop several in a row, and let the speed go up as you repeat.
 - **Tabs and scores that follow the song.** Add a Guitar Pro or MusicXML file, or paste a tab, and a line moves along it as the recording plays. Your sections are named on it, and you can loop it by the bar.
-- **Hear one part.** Play just your instrument, or everyone but you, in time with the recording and at any speed.
+- **Hear the parts you want.** Tick any of the instruments, just yours or all but yours, and they play in time with the recording at any speed.
 - **The beat.** Earshot reads the tempo from the song's file, or works it out by listening, and a light flashes on each beat.
 - **Tuning.** Fine-tune a song in cents, or play a tuning note at the A you choose.
 - **Notes** on a song or on a moment in it, marked on the seek bar. Tap one to go there.

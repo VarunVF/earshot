@@ -109,7 +109,8 @@ class Sheet private constructor(private val score: Score) {
         settings.display.layoutMode = LayoutMode.Page
         settings.display.scale = density.toDouble()
         settings.display.barCountPerPartial = 4.0
-        settings.display.padding = DoubleList(8.0, 8.0, 8.0, 24.0)
+        // In pixels, unlike the rest. A line's bar number is centred on its left end, so it needs room beside it.
+        settings.display.padding = DoubleList(NUMBER_ROOM * density, 4.0 * density, 8.0 * density, 8.0 * density)
         if (labelled) {
             settings.display.firstSystemPaddingTop += LABEL_ROOM
             settings.display.systemPaddingTop += LABEL_ROOM
@@ -241,6 +242,7 @@ class Sheet private constructor(private val score: Score) {
 
         /** How much is left above a line for names, in dp. */
         const val LABEL_ROOM = 22.0
+        private const val NUMBER_ROOM = 12.0
         private const val TICKS_PER_BEAT = 960
 
         /** GeneralUser GS by S. Christian Collins, cut down to the usual instruments by alphaTab. It isn't in alphaTab 1.9 itself. */

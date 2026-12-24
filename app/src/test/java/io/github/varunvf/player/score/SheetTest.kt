@@ -87,6 +87,18 @@ class SheetTest {
     }
 
     @Test
+    fun `leaves room for bar numbers`() {
+        val strings = listOf("e", "B", "G", "D", "A", "E").joinToString("\n") { "$it|" + "0---0---0---0---|".repeat(120) }
+        val long = Sheet.read(strings.toByteArray()) { TextTab.toAlphaTex(strings, "Long", 100) }
+        assertEquals(120, long.bars.size)
+        val layout = long.layOut(0, Notation.Tab)
+        for (piece in layout.pieces.takeLast(4)) {
+            val drawn = checkNotNull(layout.draw(piece))
+            assertTrue((0 until drawn.height).all { drawn.getPixel(0, it) == 0 })
+        }
+    }
+
+    @Test
     fun `finds the score in a recording that drifts`() {
         for (sheet in listOf(guitarPro, musicXml)) {
             val timing = performance(sheet)

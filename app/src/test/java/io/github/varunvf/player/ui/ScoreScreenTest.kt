@@ -6,6 +6,7 @@ import android.content.ComponentName
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -117,8 +119,10 @@ class ScoreScreenTest {
         compose.onNodeWithText("Bass").performClick()
         compose.onNodeWithText("Hear: all but Drums").assertExists()
         until { scores.making == null && playing?.scheme == "file" && playing?.path != part.path }
-        compose.onNodeWithText("Everything but Guitar").performClick()
-        compose.onNodeWithText("Hear: all but Guitar").assertIsDisplayed()
+        compose.onNodeWithText("All instruments").performClick()
+        compose.onNodeWithText("Hear: all instruments").assertExists()
+        compose.onNode(hasText("Guitar") and hasAnyAncestor(isPopup())).performClick()
+        compose.onNodeWithText("Hear: all but Guitar").assertExists()
 
         compose.onNodeWithContentDescription("Back").performClick()
         assertTrue(left)
@@ -134,7 +138,8 @@ class ScoreScreenTest {
         compose.onNodeWithContentDescription("Bars in the loop: more").performClick()
         compose.onNodeWithText("2 bars").assertIsDisplayed()
         assertEquals(5_068L to 9_206L, loop)
-        compose.onNodeWithContentDescription("Stop looping").performClick()
+        // It has to keep its size beside everything else.
+        compose.onNodeWithContentDescription("Stop looping").assertWidthIsAtLeast(40.dp).performClick()
         compose.onNodeWithText("Loop this bar").assertIsDisplayed()
     }
 
