@@ -11,14 +11,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -39,6 +40,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
@@ -48,6 +50,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -476,33 +479,61 @@ private fun TurnPages(list: LazyListState, layout: SheetLayout, cursor: State<Cu
     }
 }
 
+/** How much room the loop's controls have. [words] is whether it's enough to say what the number of bars is. */
+class LoopRoom(val words: Boolean)
+
 /** Playing, the speed and the loop, with [above] over them while something is being set up. */
 @Composable
-fun PractiseControls(vm: MainViewModel, above: @Composable () -> Unit, loop: @Composable (Practice) -> Unit) {
+fun PractiseControls(vm: MainViewModel, above: @Composable () -> Unit, loop: @Composable LoopRoom.(Practice) -> Unit) {
     val player by vm.player.state.collectAsStateWithLifecycle()
     val state by vm.practice.state.collectAsStateWithLifecycle()
     val practice = state?.practice ?: return
     val change = vm.practice::change
-    Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding().padding(horizontal = 8.dp, vertical = 8.dp)) {
+    val play = @Composable {
+        FilledIconButton(onClick = vm.player::togglePlay) {
+            val playing = player.isPlaying || state?.countingIn == true
+            Icon(if (playing) EarshotIcons.Pause else EarshotIcons.Play, contentDescription = if (playing) "Pause" else "Play")
+        }
+    }
+    val speed = @Composable {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            StepButton("Speed", more = false, enabled = practice.speed > PracticeController.SPEEDS.first) { change { it.copy(speed = it.speed - SPEED_STEP) } }
+            Text("${state?.speed}%", style = MaterialTheme.typography.labelLarge)
+            StepButton("Speed", more = true, enabled = practice.speed < PracticeController.SPEEDS.last) { change { it.copy(speed = it.speed + SPEED_STEP) } }
+        }
+    }
+    Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding().padding(8.dp)) {
         above()
-        // On a narrow screen, or with large text, the loop goes below so that every button keeps its size.
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                FilledIconButton(onClick = vm.player::togglePlay) {
-                    val playing = player.isPlaying || state?.countingIn == true
-                    Icon(if (playing) EarshotIcons.Pause else EarshotIcons.Play, contentDescription = if (playing) "Pause" else "Play")
+        // The buttons sit closer than usual, so that they all fit beside each other on a phone.
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 40.dp) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val textSize = LocalDensity.current.fontScale
+                val room = LoopRoom(words = maxWidth >= ROOM_FOR_BUTTONS + ROOM_FOR_WORDS * textSize)
+                val across = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                val loopTools = @Composable { Row(verticalAlignment = Alignment.CenterVertically) { room.loop(practice) } }
+                if (maxWidth >= ROOM_FOR_BUTTONS + ROOM_FOR_NUMBERS * textSize) {
+                    Row(across, Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                        play()
+                        speed()
+                        loopTools()
+                    }
+                } else {
+                    // Very large text needs two rows, each spread over the whole width.
+                    Column {
+                        Row(across, Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                            play()
+                            speed()
+                        }
+                        Row(across, Arrangement.End, Alignment.CenterVertically) { LoopRoom(words = true).loop(practice) }
+                    }
                 }
-                StepButton("Speed", more = false, enabled = practice.speed > PracticeController.SPEEDS.first) { change { it.copy(speed = it.speed - SPEED_STEP) } }
-                Text("${state?.speed}%", style = MaterialTheme.typography.labelLarge)
-                StepButton("Speed", more = true, enabled = practice.speed < PracticeController.SPEEDS.last) { change { it.copy(speed = it.speed + SPEED_STEP) } }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) { loop(practice) }
         }
     }
 }
 
 @Composable
-private fun LoopedBars(vm: MainViewModel, timing: ScoreTiming, practice: Practice) {
+private fun LoopRoom.LoopedBars(vm: MainViewModel, timing: ScoreTiming, practice: Practice) {
     val change = vm.practice::change
     /** Loops from the start of one bar to the end of another, counting bars as they're played. */
     fun loop(from: Int, to: Int) {
@@ -519,8 +550,16 @@ private fun LoopedBars(vm: MainViewModel, timing: ScoreTiming, practice: Practic
     val looped = timing.barsIn(start, end)
     val from = looped.first
     val to = looped.last
+    val count = to - from + 1
+    val bars = if (count == 1) "1 bar" else "$count bars"
     StepButton("Bars in the loop", more = false, enabled = to > from) { loop(from, to - 1) }
-    Text(if (to == from) "1 bar" else "${to - from + 1} bars", style = MaterialTheme.typography.labelLarge)
+    Icon(EarshotIcons.Repeat, contentDescription = null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(
+        if (words) bars else "$count",
+        Modifier.padding(start = 4.dp).semantics { contentDescription = "Looping $bars" },
+        style = MaterialTheme.typography.labelLarge,
+        maxLines = 1,
+    )
     StepButton("Bars in the loop", more = true, enabled = to < timing.bars.lastIndex) { loop(from, to + 1) }
     IconButton(onClick = { change { it.withParts(emptyList()) } }) { Icon(EarshotIcons.Close, contentDescription = "Stop looping") }
 }
@@ -552,6 +591,11 @@ A|-----------------|
 E|-0---------------|"""
 /** From here there's room beside the song's name for more buttons. */
 const val WIDE_DP = 600
+
+/** What the buttons under a score take up beside each other, and then the text between them at its usual size. */
+private val ROOM_FOR_BUTTONS = 262.dp
+private val ROOM_FOR_WORDS = 98.dp
+private val ROOM_FOR_NUMBERS = 66.dp
 private const val SPEED_STEP = 5
 private const val LOOSE_MS = 20.0
 private const val PAUSED_MS = 100L

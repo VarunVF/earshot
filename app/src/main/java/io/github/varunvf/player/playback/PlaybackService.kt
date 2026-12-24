@@ -178,6 +178,7 @@ class PlaybackService : MediaLibraryService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        app.practice.close() // Its screen has gone too.
         // Swiping the app away keeps music going; stop only if nothing is playing.
         if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
     }

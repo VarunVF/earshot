@@ -174,6 +174,33 @@ class PlaybackTest {
     }
 
     @Test
+    fun theSongCarriesOnWhenPracticeCloses() {
+        load(songs[1])
+        startPractice()
+        practice.change { it.copy(speed = 50, loopStartMs = 2000, loopEndMs = 4000, countInBeats = 4) }
+        practice.close()
+        assertFalse(player.playWhenReady) // It was paused.
+
+        startPractice()
+        practice.play()
+        assertEquals(true to false, practice.state.value!!.countingIn to player.playWhenReady)
+        practice.close()
+        assertTrue(player.playWhenReady)
+        assertEquals(1f, player.playbackParameters.speed)
+        until { player.currentPosition > 5_000 }
+    }
+
+    @Test
+    fun closingPracticeStopsItFromComingOn() {
+        load(songs[0])
+        practice.attach(player)
+        val coming = checkNotNull(practice.start())
+        practice.close()
+        until { coming.isCompleted }
+        assertNull(practice.state.value)
+    }
+
+    @Test
     fun repeatsTheLastSongToo() {
         load(songs[0])
         startPractice()
@@ -217,7 +244,11 @@ class PlaybackTest {
 
         startPractice()
         assertEquals(90 to 2, practice.state.value!!.let { it.speed to it.repeatsDone })
-        assertEquals(2000L, player.currentPosition)
+        // The song stays where it is, and gets back to the loop from its end.
+        assertEquals(8_000L to false, player.currentPosition to player.playWhenReady)
+        practice.play()
+        until { practice.state.value?.repeatsDone == 3 }
+        assertTrue("${player.currentPosition}", player.currentPosition < 4_000)
         practice.restartTrainer()
         assertEquals(80 to 0, practice.state.value!!.let { it.speed to it.repeatsDone })
     }

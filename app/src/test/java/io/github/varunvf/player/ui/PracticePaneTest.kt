@@ -60,7 +60,7 @@ class PracticePaneTest {
         player = ExoPlayer.Builder(app).build()
         player.setMediaItem(MediaItem.Builder().setMediaId("1").setUri("asset:///none").build())
         app.practice.attach(player)
-        app.practice.start()
+        app.livePlayer = player
         val vm = MainViewModel(app)
         compose.setContent { EarshotTheme { PracticePane(vm, song) { position } } }
         waitFor(hasText("Solo"))
@@ -68,6 +68,7 @@ class PracticePaneTest {
 
     @After
     fun release() {
+        app.livePlayer = null
         app.practice.detach()
         player.release()
     }
@@ -152,20 +153,13 @@ class PracticePaneTest {
     }
 
     @Test
-    fun carriesOnOrStartsFromScratch() {
+    fun startsFromScratch() {
+        compose.onNodeWithText("Start from scratch").assertDoesNotExist()
         compose.runOnIdle { app.practice.change { it.withParts(listOf(10_000L..20_000L)).copy(speed = 70) } }
-        compose.onNodeWithText("Stop practising").performClick()
-        compose.onNodeWithText("Stop practising").assertDoesNotExist()
-        waitFor(hasText("Last time: looping Verse, 70% speed."))
-        compose.onNodeWithText("Carry on practising").performClick()
-        waitFor(hasText("Looping Verse"))
-        assertEquals(70, practice.speed)
-        compose.runOnIdle { assertEquals(10_000L, player.currentPosition) }
-        compose.runOnIdle { app.practice.stop() }
-        waitFor(hasText("Start from scratch"))
-        compose.onNodeWithText("Start from scratch").performClick()
+        tap("Start from scratch")
         waitFor(hasText("Repeating the whole song"))
         assertEquals(100 to null, practice.speed to practice.loopStartMs)
+        compose.onNodeWithText("Start from scratch").assertDoesNotExist()
     }
 
     @Test
