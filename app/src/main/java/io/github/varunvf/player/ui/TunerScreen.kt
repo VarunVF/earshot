@@ -12,10 +12,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -27,11 +31,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -45,11 +51,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +70,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.varunvf.player.data.SettingsStore
+import io.github.varunvf.player.data.SongTuning
 import io.github.varunvf.player.tuner.Heard
 import io.github.varunvf.player.tuner.Instrument
 import io.github.varunvf.player.tuner.Microphone
@@ -106,7 +115,7 @@ fun TunerScreen(vm: MainViewModel, songId: Long?, onBack: () -> Unit, listen: ((
     val saved by vm.tuner.collectAsStateWithLifecycle()
 
     val settings = saved
-    if (allowed && settings != null) Tuner(vm, songId, settings, onBack) { listen?.invoke() ?: Microphone(context).listen() }
+    if (allowed && settings != null) Tuner(vm, songId, settings, onBack) { strings, a -> listen?.invoke() ?: Microphone(context).listen(strings, a) }
     else TunerPage(onBack) { if (refused && !allowed) MicrophoneRefused { launcher.launch(MICROPHONE) } }
 }
 
@@ -143,15 +152,16 @@ private fun MicrophoneRefused(onAsk: () -> Unit) {
 }
 
 @Composable
-private fun Tuner(vm: MainViewModel, songId: Long?, saved: TunerSettings, onBack: () -> Unit, listen: () -> Flow<Heard>) {
+private fun Tuner(vm: MainViewModel, songId: Long?, saved: TunerSettings, onBack: () -> Unit, listen: (Tuning?, Int) -> Flow<Heard>) {
     val tracks by vm.tracks.collectAsStateWithLifecycle()
     val song = songId?.let { id -> tracks.firstOrNull { it.id == id } }
     val songTuning by remember(songId) { vm.tuningFor(songId ?: 0) }.collectAsStateWithLifecycle(null)
-    // The song's tuning comes first, until the user picks something else.
-    var changed by rememberSaveable { mutableStateOf(false) }
-    val settings = songTuning?.tuning?.takeIf { !changed }?.let { saved.copy(guitar = true, tuning = it) } ?: saved
+    // The song's tuning comes first, until the user picks something else. This is the one it had then, so that giving the
+    // song another brings that one in.
+    var changedFrom by rememberSaveable { mutableStateOf<String?>(null) }
+    val settings = songTuning?.tuning?.takeIf { changedFrom != songTuning?.strings }?.let { saved.copy(guitar = true, tuning = it) } ?: saved
     fun change(new: TunerSettings) {
-        changed = true
+        changedFrom = songTuning?.strings
         vm.setTuner(new)
     }
     val a by vm.tuningHz.collectAsStateWithLifecycle()
@@ -196,14 +206,14 @@ private fun Tuner(vm: MainViewModel, songId: Long?, saved: TunerSettings, onBack
             val smoother = PitchSmoother()
             var quietFor = 0
             var lastString = -1
-            listen().collect { heard ->
+            listen(settings.tuning.takeIf { settings.guitar }, a).collect { heard ->
                 blocked = heard == Heard.Blocked
                 val note = smoother.next((heard as? Heard.Pitch)?.let { Notes.fromHz(it.hz, a) })
                 fresh = note != null
                 if (note == null) {
                     if (trail.isNotEmpty()) trail = (listOf(null) + trail).take(TRAIL_READINGS).takeIf { it.any { cents -> cents != null } }.orEmpty()
                     if (++quietFor > KEPT_READINGS) pitch = null
-                    held = 0
+                    held = (held - 3).coerceAtLeast(0)
                     return@collect
                 }
                 quietFor = 0
@@ -309,6 +319,8 @@ private fun Tuner(vm: MainViewModel, songId: Long?, saved: TunerSettings, onBack
             Stepper("Pitch of A", a, SettingsStore.TUNINGS, { vm.setTuningHz(a + it, retune = false) }, { vm.setTuningHz(it, retune = false) }, "$a Hz", "Hz")
         }
     }
+    var settingSong by rememberSaveable { mutableStateOf(false) }
+    if (settingSong && song != null) SongTuningDialog(vm, song, songTuning) { settingSong = false }
     val header = @Composable {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val instrument = settings.tuning.instrument.takeIf { settings.guitar }
@@ -317,21 +329,13 @@ private fun Tuner(vm: MainViewModel, songId: Long?, saved: TunerSettings, onBack
                 change(settings.copy(guitar = it != null, tuning = tuning))
             })
             if (song != null) {
-                Text(
-                    listOfNotNull(song.title, songTuning?.toString()).joinToString(" · "),
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.secondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if ((songTuning?.capo ?: 0) > 0) {
-                Text(
-                    "Tune first, then put the capo on",
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                SongRow(
+                    song.title,
+                    songTuning,
+                    settings.tuning.takeIf { settings.guitar },
+                    onChange = { settingSong = true },
+                    onBack = { changedFrom = null },
+                    onSave = { vm.setSongTuning(SongTuning(song.id, settings.tuning.toString(), songTuning?.capo ?: 0)) },
                 )
             }
         }
@@ -367,6 +371,53 @@ private fun Tuner(vm: MainViewModel, songId: Long?, saved: TunerSettings, onBack
                     dial(Modifier.fillMaxWidth().height(if (settings.guitar) (room * 0.34f).coerceAtLeast(220.dp) else (room * 0.45f).coerceAtLeast(260.dp)))
                     controls()
                 }
+            }
+        }
+    }
+}
+
+/**
+ * The song that the tuner was opened from, and what it's [saved] to be tuned to. While the tuner is set to something
+ * else, [now], it says so and offers to go back or to keep that for the song.
+ */
+@Composable
+private fun SongRow(title: String, saved: SongTuning?, now: Tuning?, onChange: () -> Unit, onBack: () -> Unit, onSave: () -> Unit) {
+    val colours = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(16.dp)
+    val songs = saved?.tuning
+    val differs = songs != null && now != null && now != songs
+    Column(
+        Modifier
+            .widthIn(max = 560.dp)
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(shape)
+            .background(colours.surfaceContainer)
+            .then(if (differs) Modifier else Modifier.clickable(role = Role.Button, onClick = onChange))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    when {
+                        differs -> "Song uses ${songs.name}. You're in ${now.name}."
+                        saved == null -> "No tuning set"
+                        else -> listOfNotNull(songs?.name, "Capo ${saved.capo}".takeIf { saved.capo > 0 }).joinToString(" · ")
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (differs) colours.secondary else if (saved == null) colours.onSurfaceVariant else colours.onSurface,
+                )
+                if ((saved?.capo ?: 0) > 0) {
+                    Text("Tune first, then put the capo on", style = MaterialTheme.typography.bodySmall, color = colours.onSurfaceVariant)
+                }
+            }
+            if (!differs) Text(if (saved == null) "Set tuning" else "Change", style = MaterialTheme.typography.titleSmall, color = colours.primary)
+        }
+        if (differs) {
+            FlowRow {
+                TextButton(onClick = onBack, contentPadding = PaddingValues(end = 16.dp)) { Text("Back to ${songs.name}") }
+                TextButton(onClick = onSave, contentPadding = PaddingValues(end = 16.dp)) { Text("Save ${now.name}") }
             }
         }
     }
