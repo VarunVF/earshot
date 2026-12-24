@@ -86,6 +86,7 @@ fun NowPlayingScreen(
     onOpenQueue: () -> Unit,
     onOpenScore: (Track) -> Unit,
     onOpenTuner: (Track) -> Unit,
+    lyricsActions: LyricsActions,
     /** Whether to start with the practice tools rather than the cover. */
     practising: Boolean = false,
 ) {
@@ -149,7 +150,7 @@ fun NowPlayingScreen(
             // Side by side when there isn't room for both on top of each other, as in landscape.
             if (maxHeight < 480.dp) {
                 Row(Modifier.fillMaxSize()) {
-                    Pane(vm, track, pane, { pane = it }, { position }, onOpenScore, onOpenTuner, Modifier.weight(1f).fillMaxHeight())
+                    Pane(vm, track, pane, { pane = it }, { position }, onOpenScore, onOpenTuner, lyricsActions, Modifier.weight(1f).fillMaxHeight())
                     Column(
                         Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                         verticalArrangement = Arrangement.Center,
@@ -157,7 +158,7 @@ fun NowPlayingScreen(
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    Pane(vm, track, pane, { pane = it }, { position }, onOpenScore, onOpenTuner, Modifier.weight(1f).fillMaxWidth())
+                    Pane(vm, track, pane, { pane = it }, { position }, onOpenScore, onOpenTuner, lyricsActions, Modifier.weight(1f).fillMaxWidth())
                     val apart = pane.scrolls && track != null
                     if (apart) PaneLine()
                     Column(Modifier.padding(start = 28.dp, end = 28.dp, top = if (apart) 14.dp else 0.dp, bottom = 16.dp)) { controls() }
@@ -180,6 +181,7 @@ private fun Pane(
     position: () -> Long,
     onOpenScore: (Track) -> Unit,
     onOpenTuner: (Track) -> Unit,
+    lyricsActions: LyricsActions,
     modifier: Modifier,
 ) {
     Column(modifier) {
@@ -192,11 +194,16 @@ private fun Pane(
             }
             return@Column
         }
+        // A new song starts afresh, so the last one's lyrics don't linger while its file is read.
+        val lyrics = if (pane != PlayerPane.Lyrics) null else key(track.id) {
+            remember { vm.lyricsFor(track) }.collectAsStateWithLifecycle(null).value
+        }
         val edge = if (pane == PlayerPane.Practice) 16.dp else 28.dp
         Row(Modifier.fillMaxWidth().padding(start = edge, end = edge - 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(pane.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
             Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterEnd) {
                 if (pane == PlayerPane.Notes) AddNoteButton(vm, track, position)
+                if (pane == PlayerPane.Lyrics) key(track.id) { LyricsTools(vm, track, lyrics, lyricsActions) }
             }
             IconButton(onClick = { onPick(PlayerPane.Cover) }) {
                 Icon(EarshotIcons.Close, contentDescription = "Show the cover")
@@ -206,10 +213,9 @@ private fun Pane(
             Spacer(Modifier.height(6.dp))
             PaneLine()
         }
-        // A new song starts afresh, so the last one's lyrics don't linger while its file is read.
         key(track.id) {
             when (pane) {
-                PlayerPane.Lyrics -> LyricsPane(vm, track, position)
+                PlayerPane.Lyrics -> LyricsPane(vm, track, lyrics, position, lyricsActions)
                 PlayerPane.Practice -> PracticePane(vm, track, { onOpenScore(track) }, { onOpenTuner(track) }, position)
                 else -> NotesList(vm, track, position, onSeek = vm.player::seekTo, modifier = Modifier.padding(horizontal = 12.dp))
             }

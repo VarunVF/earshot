@@ -51,7 +51,14 @@ class FolderProvider(val folder: File) : DocumentsProvider() {
     private fun list(ids: List<String>, projection: Array<String>?): Cursor {
         val columns = projection ?: arrayOf(Document.COLUMN_DOCUMENT_ID)
         return MatrixCursor(columns).apply {
-            for (id in ids) addRow(columns.map { if (it == Document.COLUMN_DOCUMENT_ID) id else file(id).name })
+            for (id in ids) addRow(columns.map {
+                when (it) {
+                    Document.COLUMN_DOCUMENT_ID -> id
+                    Document.COLUMN_SIZE -> file(id).length()
+                    Document.COLUMN_MIME_TYPE -> if (file(id).isDirectory) Document.MIME_TYPE_DIR else "application/octet-stream"
+                    else -> file(id).name
+                }
+            })
         }
     }
 

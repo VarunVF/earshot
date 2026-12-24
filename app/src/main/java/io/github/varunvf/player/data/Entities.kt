@@ -116,15 +116,20 @@ data class Note(
     val createdAt: Long,
 )
 
-/** Lyrics the user added from a file. Lyrics inside the song itself are read when needed. */
+/** Lyrics the user added, from a file or by typing. Lyrics inside the song itself are read when needed. */
 @Entity(
     tableName = "lyrics",
     foreignKeys = [ForeignKey(Track::class, ["id"], ["trackId"], onDelete = ForeignKey.CASCADE)],
 )
 data class SavedLyrics(
     @PrimaryKey val trackId: Long,
+    /** A file's text as it was, or else what [TypedLyrics] writes. */
     val text: String,
-)
+    /** Whether the user typed, pasted or timed these, rather than just adding a file. */
+    @ColumnInfo(defaultValue = "0") val typed: Boolean = false,
+) {
+    fun read(): Lyrics? = if (typed) TypedLyrics.read(text) else Lyrics.parse(text)
+}
 
 /** A tab, score or PDF to follow while practising a song. */
 @Entity(

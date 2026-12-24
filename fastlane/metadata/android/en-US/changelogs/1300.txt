@@ -1,0 +1,10 @@
+Type or paste lyrics, and make them follow the song.
+
+- Tap Lyrics in the player, then Type or paste lyrics
+- Tap Sync with song, and tap as each line begins. Slow the song down if it's fast
+- Missed one? Go back a line and tap again, nudge its time, or undo
+- Pasted lyrics that already have times follow the song straight away
+- Lyrics that came with a song can be edited and timed too. The file isn't changed
+- They show in Stage mode, and backups include them
+
+Earshot still has no internet access. Updating keeps your library.

@@ -212,4 +212,21 @@ class MigrationTest {
         assertTrue(db.tuningDao().getAll().isEmpty())
         db.close()
     }
+
+    @Test
+    fun updatingFrom0120KeepsLyricsFromFiles() = runBlocking {
+        createOldDatabase(15).use { old ->
+            old.execSQL(
+                "INSERT INTO tracks (id, uri, source, title, durationMs, folder, sizeBytes, dateAddedSec, favourite, playCount) " +
+                    "VALUES (7, 'content://media/7', 'mediastore', 'Tide', 185000, 'Music', 4000000, 1700000000, 1, 12)",
+            )
+            old.execSQL("INSERT INTO lyrics VALUES (7, '[ar:Kavi]\n[00:01.5]One\nTwo')")
+        }
+
+        val db = AppDatabase.build(context)
+        val lyrics = db.lyricsDao().getAll().single()
+        assertEquals(SavedLyrics(7, "[ar:Kavi]\n[00:01.5]One\nTwo", typed = false), lyrics)
+        assertEquals(listOf(LyricLine(1500, "One")), lyrics.read()?.lines)
+        db.close()
+    }
 }

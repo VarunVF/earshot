@@ -35,7 +35,7 @@ object DocumentTree {
             val (folder, path) = folders.removeFirst()
             val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folder)
             val listed = try {
-                context.contentResolver.query(children, columns, null, null, null)
+                context.contentResolver.query(children, columns, null, null)
             } catch (e: Exception) {
                 if (folder == top) throw e
                 null

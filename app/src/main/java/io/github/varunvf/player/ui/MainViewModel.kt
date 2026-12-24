@@ -27,6 +27,7 @@ import io.github.varunvf.player.data.PlaylistRepository
 import io.github.varunvf.player.data.PlaylistSummary
 import io.github.varunvf.player.data.PlaylistTrack
 import io.github.varunvf.player.data.QueueSummary
+import io.github.varunvf.player.data.SavedLyrics
 import io.github.varunvf.player.data.ScanReview
 import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.Section
@@ -55,6 +56,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -524,15 +526,44 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun addLyrics(track: Track, uri: Uri) {
         viewModelScope.launch {
+            val before = earshot.notes.lyricsAdded(track.id)
             message = runCatching { earshot.notes.addLyrics(track.id, uri) }.fold(
-                { if (it) "Added lyrics to ${track.title}" else "That file has no lyrics in it" },
+                { if (it) undoingLyrics("Added lyrics to ${track.title}", before) else "That file has no lyrics in it" },
                 { "Couldn't read that file" },
             )
         }
     }
 
     fun removeLyrics(track: Track) {
-        viewModelScope.launch { earshot.notes.removeLyrics(track.id) }
+        viewModelScope.launch {
+            val before = earshot.notes.removeLyrics(track.id)
+            message = undoingLyrics("Removed the lyrics you added to ${track.title}", before)
+        }
+    }
+
+    /** Lets the user go back from what [text] says to the lyrics they'd added [before], if there were any. */
+    private fun undoingLyrics(text: String, before: SavedLyrics?): String {
+        undo = before?.let { text to { viewModelScope.launch { earshot.notes.putBackLyrics(it) } } }
+        return text
+    }
+
+    private var savingLyrics: Job? = null
+
+    /** Keeps lyrics that the user typed or timed. Changes are saved in turn, even if the user leaves the app. */
+    fun saveLyrics(track: Track, lyrics: Lyrics) {
+        val before = savingLyrics
+        savingLyrics = earshot.scope.launch {
+            before?.join()
+            earshot.notes.saveTypedLyrics(track.id, lyrics)
+        }
+        // The player shows them, unless the song ended while the user was typing.
+        if (currentTrack.value?.id != track.id) message = "Saved the lyrics of ${track.title}"
+    }
+
+    /** The song's lyrics as they are, with what the user has just changed. */
+    suspend fun lyricsNow(track: Track): Lyrics? {
+        savingLyrics?.join()
+        return lyricsFor(track).first().lyrics
     }
 
     fun addLyricsFolder(tree: Uri) {

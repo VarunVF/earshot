@@ -25,9 +25,18 @@ class NotesRepository(private val context: Context, database: AppDatabase) {
 
     suspend fun delete(note: Note) = notes.delete(note.id)
 
-    fun savedLyrics(trackId: Long): Flow<Lyrics?> = lyrics.observe(trackId).map { it?.let(Lyrics::parse) }
+    fun savedLyrics(trackId: Long): Flow<Lyrics?> = lyrics.observe(trackId).map { it?.read() }
 
-    suspend fun removeLyrics(trackId: Long) = lyrics.delete(trackId)
+    /** Takes away what the user added, and returns it. */
+    suspend fun removeLyrics(trackId: Long): SavedLyrics? = lyrics.get(trackId).also { lyrics.delete(trackId) }
+
+    suspend fun lyricsAdded(trackId: Long): SavedLyrics? = lyrics.get(trackId)
+
+    suspend fun putBackLyrics(before: SavedLyrics) = lyrics.saveAll(listOf(before))
+
+    /** Keeps lyrics that the user typed or timed. The song's file, and any lyrics in it, stay as they are. */
+    suspend fun saveTypedLyrics(trackId: Long, typed: Lyrics) =
+        lyrics.saveAll(listOf(SavedLyrics(trackId, TypedLyrics.write(typed), typed = true)))
 
     /** Returns false if the file has no lyrics in it. */
     suspend fun addLyrics(trackId: Long, uri: Uri): Boolean = withContext(Dispatchers.IO) {
@@ -38,10 +47,11 @@ class NotesRepository(private val context: Context, database: AppDatabase) {
 
     /**
      * Finds the .lrc files in a folder and those inside it, and adds each to the song with the
-     * same file name. Returns how many songs got lyrics.
+     * same file name. Lyrics that the user typed or timed stay. Returns how many songs got lyrics.
      */
     suspend fun addLyricsFolder(tree: Uri): Int = withContext(Dispatchers.IO) {
-        val songs = tracks.getLibrary().filter { it.path != null }.groupBy { baseName(it.path!!) }
+        val typed = lyrics.getAll().filter { it.typed }.mapTo(HashSet()) { it.trackId }
+        val songs = tracks.getLibrary().filter { it.path != null && it.id !in typed }.groupBy { baseName(it.path!!) }
         val found = ArrayList<SavedLyrics>()
         for (file in DocumentTree.files(context, tree)) {
             if (!file.name.endsWith(".lrc", ignoreCase = true)) continue

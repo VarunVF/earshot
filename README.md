@@ -46,7 +46,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 - **The beat.** Earshot reads the tempo from the song's file, or works it out by listening, and a light flashes on each beat.
 - **Tuning.** Fine-tune a song in cents, or play a tuning note at the A you choose.
 - **Notes** on a song or on a moment in it, marked on the seek bar. Tap one to go there.
-- **Lyrics** from the song's file or an `.lrc` file, following along if they're timed.
+- **Lyrics** from the song's file, an `.lrc` file, or typed or pasted by you. To make them follow the song, play it and tap as each line begins. You can go back a line, nudge a time, or slow the song down.
 - **Stage mode.** Tap Stage mode in a playlist you made to turn it into a setlist, in large type, that works with a foot pedal or headset buttons. It shows the lyrics and your notes, and each song can have its own start and volume.
 
 ### For listening

@@ -17,16 +17,25 @@ data class Lyrics(val lines: List<LyricLine>) {
     companion object {
         private val timeTag = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
         private val infoTag = Regex("""^\[([a-zA-Z#]+):(.*)]$""")
+        private val infoNames = setOf("ar", "ti", "al", "au", "by", "re", "ve", "offset", "length", "la", "lr", "tool", "encoding", "id", "#")
         private val wordTag = Regex("""<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>""")
 
-        /** Reads an .lrc file or plain lyrics. Null if there's no text in it. */
-        fun parse(text: String): Lyrics? {
+        /**
+         * Reads an .lrc file or plain lyrics. Null if there's no text in it. If only some lines have times, the
+         * others are left out, unless [keepUntimed] says to leave them where they are.
+         */
+        fun parse(text: String, keepUntimed: Boolean = false): Lyrics? {
             val timed = ArrayList<LyricLine>()
             val plain = ArrayList<LyricLine>()
+            /** Every line, with its time. One without goes by the line before it. */
+            val all = ArrayList<Pair<Long, LyricLine>>()
+            var after = -1L
             var offset = 0L
+            // In plain lyrics, something like "[Chorus: both]" is a heading and not information about the file.
+            val hasTimes = !keepUntimed || text.lineSequence().any { timeTag.matchesAt(it.trimStart(), 0) }
             for (raw in text.lineSequence()) {
                 var line = raw.trim()
-                val info = infoTag.find(line)
+                val info = if (hasTimes) infoTag.find(line)?.takeIf { !keepUntimed || it.groupValues[1].lowercase() in infoNames } else null
                 if (info != null) {
                     // A positive offset means the lyrics should come up sooner.
                     if (info.groupValues[1].equals("offset", ignoreCase = true)) {
@@ -42,13 +51,26 @@ data class Lyrics(val lines: List<LyricLine>) {
                     line = line.substring(tag.value.length).trimStart()
                 }
                 val words = line.replace(wordTag, "").replace(Regex(" {2,}"), " ").trim()
-                if (times.isEmpty()) plain += LyricLine(null, words) else times.mapTo(timed) { LyricLine(it, words) }
+                if (times.isEmpty()) {
+                    plain += LyricLine(null, words)
+                    all += after to plain.last()
+                } else {
+                    times.mapTo(timed) { LyricLine(it, words) }
+                    times.mapTo(all) { it to LyricLine(it, words) }
+                    after = times.first()
+                }
             }
             if (timed.any { it.text.isNotEmpty() }) {
-                return Lyrics(timed.map { it.copy(timeMs = (it.timeMs!! - offset).coerceAtLeast(0)) }.sortedBy { it.timeMs })
+                val lines = if (keepUntimed) all.sortedBy { it.first }.map { it.second }.trimmed() else timed.sortedBy { it.timeMs }
+                return Lyrics(lines.map { line -> line.copy(timeMs = line.timeMs?.let { (it - offset).coerceAtLeast(0) }) })
             }
-            val trimmed = plain.dropWhile { it.text.isEmpty() }.dropLastWhile { it.text.isEmpty() }
+            val trimmed = plain.trimmed()
             return if (trimmed.isEmpty()) null else Lyrics(trimmed)
+        }
+
+        private fun List<LyricLine>.trimmed(): List<LyricLine> {
+            fun LyricLine.isBlank() = timeMs == null && text.isEmpty()
+            return dropWhile { it.isBlank() }.dropLastWhile { it.isBlank() }
         }
     }
 }

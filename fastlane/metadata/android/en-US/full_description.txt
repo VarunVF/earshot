@@ -19,7 +19,7 @@ Earshot plays the music files on your phone. It has no internet permission, so A
 - Hear just your part, or everyone but you
 - See the beat, at a tempo worked out from the song
 - Notes on a song or on a moment in it, shown on the seek bar
-- Lyrics from the song's file or an .lrc file
+- Lyrics from the song's file, an .lrc file, or typed by you, and timed by tapping along
 - Stage mode: a setlist in large type that works with a foot pedal
 
 <b>For listening</b>
