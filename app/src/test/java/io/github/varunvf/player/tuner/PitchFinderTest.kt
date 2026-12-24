@@ -2,6 +2,7 @@ package io.github.varunvf.player.tuner
 
 import java.util.Random
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
@@ -24,7 +25,7 @@ class PitchFinderTest {
     }
 
     private fun centsOff(hz: Double, sound: FloatArray): Double =
-        100 * (Notes.fromHz(checkNotNull(finder.find(sound)) { "No note at $hz Hz" }, 440) - Notes.fromHz(hz, 440))
+        100 * (Notes.fromHz(checkNotNull(finder.find(sound)) { "No note at $hz Hz" }.hz, 440) - Notes.fromHz(hz, 440))
 
     @Test
     fun findsEveryNoteFromABassToAPiccolo() {
@@ -55,6 +56,41 @@ class PitchFinderTest {
         assertNull(finder.find(sound(440.0, 1.0, level = 0.0, noise = 0.1)))
     }
 
+    /** What's heard in a string played softly, [level] loud, near noise that's [noise] loud. */
+    private fun follow(level: Double, noise: Double, hum: Double = 0.0): List<Double?> {
+        val random = Random(2)
+        val follower = NoteFollower(RATE, Tuning.Standard)
+        var rumble = 0.0
+        return List(120) { step ->
+            follower.next(FloatArray(STEP) {
+                val t = (step * STEP + it) / RATE.toDouble()
+                // It's plucked after a second.
+                val string = if (t < 1) 0.0 else exp(-0.5 * (t - 1)) * listOf(0.6, 1.0, 0.5, 0.3).withIndex().sumOf { (n, loud) -> loud * sin(2 * PI * 110 * (n + 1) * t + n) }
+                // Rooms are louder at the bottom.
+                rumble = 0.98 * rumble + 0.2 * random.nextGaussian()
+                (level * string + noise * rumble + hum * sin(2 * PI * 100 * t)).toFloat()
+            })
+        }
+    }
+
+    @Test
+    fun hearsSoftPlayingInARoomWithNoise() {
+        for ((level, noise) in listOf(0.002 to 0.0005, 0.0002 to 0.00005)) {
+            val heard = follow(level, noise)
+            assertTrue("Before it's played: $heard", heard.take(20).all { it == null })
+            val notes = heard.subList(28, 60).filterNotNull()
+            assertTrue("Heard ${notes.size} of 32", notes.size > 24)
+            assertTrue("$notes", notes.all { abs(Notes.fromHz(it, 440) - 45) < 0.3 })
+        }
+    }
+
+    @Test
+    fun leavesOutTheRoom() {
+        assertEquals("Noise", 0, follow(level = 0.0, noise = 0.01).count { it != null })
+        // Soft enough that a string would have to stand out from it.
+        assertEquals("A hum", 0, follow(level = 0.0, noise = 0.00001, hum = 0.0003).count { it != null })
+    }
+
     @Test
     fun steadiesTheNoteAndLeavesOutASingleWrongOne() {
         val smoother = PitchSmoother()
@@ -67,5 +103,6 @@ class PitchFinderTest {
 
     private companion object {
         const val RATE = 44_100
+        const val STEP = 2048
     }
 }

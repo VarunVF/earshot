@@ -1,10 +1,12 @@
 package io.github.varunvf.player.ui
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -13,7 +15,9 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -74,6 +78,37 @@ class NumberEntryTest {
         seconds("12.5")
         compose.onNodeWithText("Set").performClick()
         assertEquals(72_500L, time)
+    }
+
+    @Test
+    fun goingIntoAFieldSelectsItsNumber() {
+        compose.setContent { TimeDialog("Start", 70_050, 0L..79_540L, {}, {}) }
+        fun selected(field: String) = compose.onNodeWithText(field).fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+        assertEquals(TextRange(0, 1), selected("Minutes"))
+        compose.onNodeWithText("Seconds").performClick()
+        compose.waitForIdle()
+        assertEquals(TextRange(0, 4), selected("Seconds"))
+        // Typing replaces it.
+        compose.onNodeWithText("Seconds").performTextInput("9")
+        compose.onNodeWithText("9").assertExists()
+        compose.onNodeWithText("Minutes").performClick()
+        compose.waitForIdle()
+        assertEquals(TextRange(0, 1), selected("Minutes"))
+    }
+
+    @Test
+    fun plainTextFieldsForNumbersSelectThemToo() {
+        var year by mutableStateOf("1999")
+        compose.setContent {
+            NumberSelected(year, { year = it.filter(Char::isDigit) }) { value, onChange, entry -> BasicTextField(value, onChange, entry) }
+        }
+        val field = compose.onNode(hasSetTextAction())
+        field.performClick()
+        compose.waitForIdle()
+        field.performTextInput("2x0")
+        assertEquals("20", year)
+        field.performTextInput("5")
+        assertEquals("205", year)
     }
 
     @Test
