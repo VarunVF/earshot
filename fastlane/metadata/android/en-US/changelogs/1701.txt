@@ -1,0 +1,6 @@
+Fixes the back button on the Score screen.
+
+- Going back from a score returns to the player or the practice tools, wherever you opened it. It used to skip them and go to your library
+- The same goes for editing or timing lyrics
+
+Updating keeps your library.

@@ -2,6 +2,7 @@ package io.github.varunvf.player.ui
 
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -14,6 +15,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.EarshotApp
+import io.github.varunvf.player.data.LyricLine
+import io.github.varunvf.player.data.Lyrics
 import io.github.varunvf.player.data.allowManyTagReads
 import io.github.varunvf.player.data.track
 import io.github.varunvf.player.playback.PlaybackService
@@ -41,6 +44,9 @@ class PracticeViewTest {
     private lateinit var player: ExoPlayer
     private lateinit var shown: MutableStateFlow<PlayerUiState>
 
+    /** Whether restoring the screen is after Android closed the whole app, which ends practice mode too. */
+    private var appCloses = false
+
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
     private val restoring by lazy { StateRestorationTester(compose) }
@@ -64,7 +70,10 @@ class PracticeViewTest {
         @Suppress("UNCHECKED_CAST")
         shown = vm.player.javaClass.getDeclaredField("_state").apply { isAccessible = true }.get(vm.player) as MutableStateFlow<PlayerUiState>
         show(0)
-        restoring.setContent { EarshotTheme { EarshotRoot(vm) } }
+        restoring.setContent {
+            DisposableEffect(Unit) { onDispose { if (appCloses) app.practice.close() } }
+            EarshotTheme { EarshotRoot(vm) }
+        }
         openPractice()
     }
 
@@ -153,5 +162,90 @@ class PracticeViewTest {
         waitForPractice(2)
         compose.runOnIdle { assertEquals(100, app.practice.state.value!!.speed) }
         compose.onNodeWithText("Repeating the whole song").assertExists()
+    }
+
+    private fun pressBack() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+
+    private fun tapArrow() {
+        compose.onNodeWithContentDescription("Back").performClick()
+    }
+
+    private fun openScore() {
+        compose.onNodeWithText("Score").performClick()
+        waitFor(hasText("Choose pictures"))
+        waitForPractice(1)
+    }
+
+    /** The player says so at its top, whether it shows the cover or its practice tools. */
+    private fun assertInPlayer() {
+        compose.waitForIdle()
+        compose.onNodeWithText("Now playing").assertExists()
+    }
+
+    @Test
+    fun scoreGoesBackToTheCover() {
+        compose.onNodeWithContentDescription("Show the cover").performClick()
+        for (goBack in listOf(::pressBack, ::tapArrow)) {
+            openScore()
+            goBack()
+            assertInPlayer()
+            compose.onNodeWithContentDescription("Shuffle").assertExists()
+            assertOff()
+        }
+
+        openScore()
+        appCloses = true
+        restoring.emulateSavedInstanceStateRestore()
+        waitFor(hasText("Choose pictures"))
+        waitForPractice(1)
+        pressBack()
+        assertInPlayer()
+        assertOff()
+    }
+
+    @Test
+    fun scoreGoesBackToThePracticeTools() {
+        loopAndSlowDown()
+        for (goBack in listOf(::pressBack, ::tapArrow)) {
+            openScore()
+            goBack()
+            assertInPlayer()
+            compose.onNodeWithText("Looping your part").assertExists()
+        }
+
+        openScore()
+        appCloses = true
+        restoring.emulateSavedInstanceStateRestore()
+        waitFor(hasText("Choose pictures"))
+        waitForPractice(1)
+        pressBack()
+        assertInPlayer()
+        waitForPractice(1)
+        compose.onNodeWithText("Looping your part").assertExists()
+    }
+
+    @Test
+    fun editingLyricsGoesBackToThePlayer() {
+        runBlocking { app.notes.saveTypedLyrics(1, Lyrics(listOf(LyricLine(null, "Out on the tide")))) }
+        compose.onNodeWithContentDescription("Show the cover").performClick()
+        compose.onNodeWithText("Lyrics").performClick()
+        for (goBack in listOf(::pressBack, ::tapArrow)) {
+            waitFor(hasText("Sync", substring = true))
+            compose.onNodeWithText("Sync", substring = true).performClick()
+            waitFor(hasText("This line starts now"))
+            waitForPractice(1)
+            goBack()
+            assertInPlayer()
+        }
+    }
+
+    @Test
+    fun tunerGoesBackToThePlayer() {
+        for (goBack in listOf(::pressBack, ::tapArrow)) {
+            compose.onNodeWithText("Tune").performClick()
+            waitFor(hasText("Tuner"))
+            goBack()
+            assertInPlayer()
+        }
     }
 }
