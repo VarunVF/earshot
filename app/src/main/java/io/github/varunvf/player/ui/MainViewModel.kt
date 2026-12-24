@@ -616,9 +616,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val referenceTone = earshot.referenceTone
     val tuningHz: StateFlow<Int> = settings.tuningHz.stateIn(viewModelScope, SharingStarted.Eagerly, 440)
 
-    fun setTuningHz(hz: Int) {
+    /** With [retune], a tuning note that's playing changes to the new A. */
+    fun setTuningHz(hz: Int, retune: Boolean = true) {
         val allowed = hz.coerceIn(SettingsStore.TUNINGS)
-        if (referenceTone.playing.value) referenceTone.start(allowed)
+        if (retune && referenceTone.playing.value) referenceTone.start(allowed)
         viewModelScope.launch { settings.setTuningHz(allowed) }
     }
 
