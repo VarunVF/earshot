@@ -211,7 +211,7 @@ private fun EntryDialog(
         title = { Text(title) },
         text = {
             field(focus, save)
-            //X LaunchedEffect(Unit) { focus.requestFocus() }
+            LaunchedEffect(Unit) { focus.requestFocus() }
         },
         confirmButton = { TextButton(onClick = save, enabled = canSave) { Text("Set") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

@@ -1,0 +1,5 @@
+Quicker typing of numbers and times.
+
+- Tap a number or a time, such as the speed or when a line starts, and the keyboard opens by itself
+
+Earshot still has no internet access. Updating keeps your library.
