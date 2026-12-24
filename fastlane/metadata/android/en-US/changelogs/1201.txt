@@ -1,0 +1,7 @@
+Tuning by ear takes fewer taps.
+
+- While the tuner plays a string's note, tap another string to switch to it. Tap the same string to stop
+- The tuner shows the name of the note it's playing
+- Changing the pitch of A while a string's note plays keeps that string's note
+
+Updating keeps your library.
