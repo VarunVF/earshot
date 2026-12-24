@@ -490,15 +490,17 @@ class SmoothLoopsTest {
         practice.play()
         until { player.currentPosition > 1800 }
         pause()
+        // On a slow machine the song may have gone round before the pause.
+        val before = practice.state.value!!.repeatsDone
         repeat(30) {
             clock.advanceTime(200)
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(5)
         }
-        assertEquals(0, practice.state.value!!.repeatsDone)
+        assertEquals(before, practice.state.value!!.repeatsDone)
         speaker.heard.clear()
         player.play()
-        until { practice.state.value!!.repeatsDone == 2 }
+        until { practice.state.value!!.repeatsDone == before + 2 }
         val heard = speaker.heard.dropWhile { it == SILENCE }.dropLast(1)
         assertTrue("${heard.count { it == SILENCE }} silent at ${heard.indexOf(SILENCE)} of ${heard.size}, after ${heard.getOrNull(heard.indexOf(SILENCE) - 1)}", SILENCE !in heard)
     }
