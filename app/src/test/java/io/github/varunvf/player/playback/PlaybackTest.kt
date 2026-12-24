@@ -227,12 +227,19 @@ class PlaybackTest {
         load(songs[0], songs[1])
         startPractice()
         practice.change { it.copy(speed = 50, loopStartMs = 1000, loopEndMs = 2000, countInBeats = 4, bpm = 120) }
+        // The player's clock can leap ahead to the end of the loop before this looks, so note that it started.
+        val changes = ArrayList<Boolean>()
+        player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                changes += playWhenReady
+            }
+        })
         practice.play()
         assertEquals(listOf(4 to 1000L), clicks) // Half speed, so the beats are twice as long.
         assertTrue(practice.state.value!!.countingIn)
         assertFalse(player.playWhenReady)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(4100))
-        assertTrue(player.playWhenReady)
+        assertEquals(true, changes.firstOrNull())
         until { practice.state.value!!.repeatsDone == 1 }
         assertFalse(player.playWhenReady)
         assertEquals(2, clicks.size)

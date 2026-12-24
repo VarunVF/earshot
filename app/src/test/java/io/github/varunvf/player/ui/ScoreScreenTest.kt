@@ -5,6 +5,10 @@ import android.content.ClipboardManager
 import android.content.ComponentName
 import android.net.Uri
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
@@ -51,6 +55,7 @@ class ScoreScreenTest {
     private lateinit var player: ExoPlayer
     private lateinit var scores: ScoreViewModel
     private var left = false
+    private var opened by mutableIntStateOf(0)
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
@@ -78,7 +83,9 @@ class ScoreScreenTest {
         @Suppress("UNCHECKED_CAST")
         (state.get(vm.player) as MutableStateFlow<PlayerUiState>).value = PlayerUiState(mediaId = "1", title = song.title, durationMs = song.durationMs)
         scores = ScoreViewModel(app)
-        compose.setContent { EarshotTheme { ScoreScreen(vm, { left = true }, scores) } }
+        compose.setContent { EarshotTheme { key(opened) { if (opened > 0) ScoreScreen(vm, song.id, { left = true }, scores) } } }
+        until { app.practice.state.value != null }
+        opened++
         until { scores.layout != null }
     }
 
@@ -127,6 +134,28 @@ class ScoreScreenTest {
         compose.onNodeWithContentDescription("Back").performClick()
         assertTrue(left)
         assertEquals(Uri.parse(song.uri), playing)
+    }
+
+    @Test
+    fun `practises only while it's open`() {
+        app.practice.stop()
+        until { left }
+        opened++
+        until { app.practice.state.value != null }
+        compose.onNodeWithText("Loop this bar").performClick()
+        compose.onNodeWithText("1 bar").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").performClick()
+        assertEquals(null, app.practice.state.value)
+        // The loop is there again next time.
+        opened++
+        until { app.practice.state.value != null }
+        assertEquals(5_068L to 7_137L, loop)
+    }
+
+    @Test
+    fun `stays in practice mode if it was on before`() {
+        compose.onNodeWithContentDescription("Back").performClick()
+        assertTrue(left && app.practice.state.value != null)
     }
 
     @Test

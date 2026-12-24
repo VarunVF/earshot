@@ -300,6 +300,15 @@ class LibraryFlowTest {
     }
 
     @Test
+    fun opensPracticeFromASongsMenu() {
+        waitFor("Tide")
+        compose.onNodeWithContentDescription("Options for Tide").performClick()
+        compose.onNodeWithText("Score").assertIsDisplayed()
+        tap("Practice")
+        waitFor("Now playing")
+    }
+
+    @Test
     fun ticksSeveralSongsAtOnce() {
         waitFor("Tide")
         compose.onNodeWithText("Tide").performTouchInput { longClick() }

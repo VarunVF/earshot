@@ -103,18 +103,27 @@ import io.github.varunvf.player.score.TextTab
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** A tab or score that follows the song being practised. */
+/** A tab or score that follows a song. Practice mode is on meanwhile, set up as the song was last left. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScoreScreen(vm: MainViewModel, onBack: () -> Unit, scores: ScoreViewModel = viewModel()) {
+fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: ScoreViewModel = viewModel()) {
     val track by vm.currentTrack.collectAsStateWithLifecycle()
     val practice by vm.practice.state.collectAsStateWithLifecycle()
-    val song = track
+    val song = track?.takeIf { it.id == trackId }
     // Practice mode ends when the next song starts, and this is for the song that was practised.
     val over = song == null || practice == null
     val shown = remember { mutableStateOf(false) }
+    // Leaving goes back to playing normally, unless the song was being practised before.
+    var started by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (vm.practice.state.value?.practice?.trackId != trackId) {
+            started = true
+            vm.startPractising(trackId)
+        }
+    }
     val back = {
         scores.hear(null)
+        if (started) vm.practice.stop()
         onBack()
     }
     BackHandler { back() }
@@ -173,7 +182,7 @@ fun ScoreScreen(vm: MainViewModel, onBack: () -> Unit, scores: ScoreViewModel = 
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             when {
-                !scores.opened -> Unit
+                !scores.opened -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 sheet == null -> NoScore(choose) { typing = true }
                 else -> {
                     Choices(scores)

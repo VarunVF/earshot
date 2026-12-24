@@ -68,6 +68,7 @@ import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.formatDuration
 import io.github.varunvf.player.playback.PlayerUiState
+import io.github.varunvf.player.playback.SleepState
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 
@@ -79,11 +80,18 @@ private enum class PlayerPane {
 }
 
 @Composable
-fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onOpenQueue: () -> Unit, onOpenScore: () -> Unit) {
+fun NowPlayingScreen(
+    vm: MainViewModel,
+    onBack: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onOpenScore: (Track) -> Unit,
+    /** Whether to start with the practice tools rather than the cover. */
+    practising: Boolean = false,
+) {
     val state by vm.player.state.collectAsStateWithLifecycle()
     val track by vm.currentTrack.collectAsStateWithLifecycle()
     val queues by vm.queues.collectAsStateWithLifecycle()
-    var pane by rememberSaveable { mutableStateOf(PlayerPane.Cover) }
+    var pane by rememberSaveable { mutableStateOf(if (practising) PlayerPane.Practice else PlayerPane.Cover) }
     var position by remember { mutableLongStateOf(0L) }
 
     LaunchedEffect(state.mediaId, state.isPlaying) {
@@ -92,6 +100,10 @@ fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onOpenQueue: () -> U
             delay(250)
         }
     }
+
+    val sleep by vm.sleepTimer.state.collectAsStateWithLifecycle()
+    var settingSleep by remember { mutableStateOf(false) }
+    if (settingSleep) SleepTimerDialog(vm.sleepTimer) { settingSleep = false }
 
     BackHandler(enabled = pane != PlayerPane.Cover) { pane = PlayerPane.Cover }
 
@@ -111,7 +123,16 @@ fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onOpenQueue: () -> U
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(EarshotIcons.Down, contentDescription = "Back") }
                 },
-                actions = { track?.let { OverflowMenu(songMenu(vm, it)) } },
+                actions = {
+                    if (sleep != SleepState.Off) {
+                        IconButton(onClick = { settingSleep = true }) {
+                            Icon(EarshotIcons.Timer, contentDescription = "Sleep timer is on", tint = MaterialTheme.colorScheme.secondary)
+                        }
+                    }
+                    // Practice and Score have buttons of their own here.
+                    val menu = track?.let { songMenu(vm, it) }.orEmpty().filterNot { (label) -> label == "Practice" || label == "Score" }
+                    if (state.mediaId != null) OverflowMenu(listOf<Pair<String, () -> Unit>>("Sleep timer" to { settingSleep = true }) + menu)
+                },
             )
         },
         snackbarHost = { MessageHost(vm) },
@@ -123,7 +144,7 @@ fun NowPlayingScreen(vm: MainViewModel, onBack: () -> Unit, onOpenQueue: () -> U
             return@Scaffold
         }
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
-            val controls = @Composable { Controls(vm, state, track, position, pane, { pane = it }, onOpenQueue) }
+            val controls = @Composable { Controls(vm, state, track, position, pane, { pane = it }, onOpenQueue, onOpenScore) }
             // Side by side when there isn't room for both on top of each other, as in landscape.
             if (maxHeight < 480.dp) {
                 Row(Modifier.fillMaxSize()) {
@@ -156,7 +177,7 @@ private fun Pane(
     pane: PlayerPane,
     onPick: (PlayerPane) -> Unit,
     position: () -> Long,
-    onOpenScore: () -> Unit,
+    onOpenScore: (Track) -> Unit,
     modifier: Modifier,
 ) {
     Column(modifier) {
@@ -187,7 +208,7 @@ private fun Pane(
         key(track.id) {
             when (pane) {
                 PlayerPane.Lyrics -> LyricsPane(vm, track, position)
-                PlayerPane.Practice -> PracticePane(vm, track, onOpenScore, position)
+                PlayerPane.Practice -> PracticePane(vm, track, { onOpenScore(track) }, position)
                 else -> NotesList(vm, track, position, onSeek = vm.player::seekTo, modifier = Modifier.padding(horizontal = 12.dp))
             }
         }
@@ -203,6 +224,7 @@ private fun Controls(
     pane: PlayerPane,
     onPick: (PlayerPane) -> Unit,
     onOpenQueue: () -> Unit,
+    onOpenScore: (Track) -> Unit,
 ) {
     val practice by vm.practice.state.collectAsStateWithLifecycle()
     val playing = state.isPlaying || practice?.countingIn == true
@@ -285,7 +307,7 @@ private fun Controls(
             { toggle(PlayerPane.Practice) },
             each,
         )
-        SleepTimerTool(vm.sleepTimer, each)
+        PlayerTool("Score", EarshotIcons.Score, false, { track?.let(onOpenScore) }, each)
         PlayerTool("Queue", EarshotIcons.Queue, false, onOpenQueue, each)
     }
 }

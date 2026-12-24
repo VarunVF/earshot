@@ -35,7 +35,10 @@ private enum class Screen {
     Equaliser, Stats, YearReview, Intro, RemovedSongs, Score,
 }
 
-/** A screen and what it shows: a playlist's id, or the key of an album, artist or folder. */
+/** Opens the player with its practice tools. */
+private const val PRACTICE = "practice"
+
+/** A screen and what it shows: a song's or playlist's id, or the key of an album, artist or folder. */
 private data class Route(val screen: Screen, val arg: String = "")
 
 private val backStackSaver = listSaver<List<Route>, String>(
@@ -90,6 +93,14 @@ private fun MainFlow(vm: MainViewModel) {
         vm.openingInfo?.let { open(Route(Screen.SongInfo, it.toString())) }
         vm.openingInfo = null
     }
+    LaunchedEffect(vm.openingPractice) {
+        if (vm.openingPractice) open(Route(Screen.NowPlaying, PRACTICE))
+        vm.openingPractice = false
+    }
+    LaunchedEffect(vm.openingScore) {
+        vm.openingScore?.let { open(Route(Screen.Score, it.toString())) }
+        vm.openingScore = null
+    }
     LaunchedEffect(vm.findingRestoredSongs) {
         if (vm.findingRestoredSongs) open(Route(Screen.Review))
         vm.findingRestoredSongs = false
@@ -136,9 +147,15 @@ private fun MainFlow(vm: MainViewModel) {
                     onNewSmart = { open(Route(Screen.EditSmartPlaylist, "0")) },
                 )
                 Screen.Favourites -> FavouritesScreen(vm, bottomBar = bottomBar)
-                Screen.NowPlaying -> NowPlayingScreen(vm, onBack = back, onOpenQueue = { open(Route(Screen.Queue)) }, onOpenScore = { open(Route(Screen.Score)) })
+                Screen.NowPlaying -> NowPlayingScreen(
+                    vm,
+                    onBack = back,
+                    onOpenQueue = { open(Route(Screen.Queue)) },
+                    onOpenScore = { open(Route(Screen.Score, it.id.toString())) },
+                    practising = route.arg == PRACTICE,
+                )
                 Screen.Queue -> QueueScreen(vm, onBack = back)
-                Screen.Score -> ScoreScreen(vm, onBack = back)
+                Screen.Score -> ScoreScreen(vm, route.arg.toLong(), onBack = back)
                 Screen.Settings -> SettingsScreen(
                     vm,
                     bottomBar = bottomBar,

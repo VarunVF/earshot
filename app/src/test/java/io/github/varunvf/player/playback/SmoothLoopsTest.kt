@@ -81,6 +81,7 @@ class SmoothLoopsTest {
         private val waiting = ArrayDeque<Int>()
         private var startUs = C.TIME_UNSET
         private var played = 0L
+        private var silentFor = 0
         private var lastMs = C.TIME_UNSET
         private var isPlaying = false
         private var isEnding = false
@@ -99,7 +100,9 @@ class SmoothLoopsTest {
             repeat((passed * RATE / 1000).toInt()) {
                 val next = if (isPlaying) waiting.removeFirstOrNull() else null
                 if (next != null) played++
-                if (next != null || heard.isNotEmpty()) heard += next ?: SILENCE
+                silentFor = if (next == null) silentFor + 1 else 0
+                // While a file loads, the clock can leap ahead by minutes, and noting all of that would take too long.
+                if (next != null || heard.isNotEmpty() && silentFor <= LONGEST_SILENCE) heard += next ?: SILENCE
             }
         }
 
@@ -305,12 +308,12 @@ class SmoothLoopsTest {
     fun aLoopStartsWithTheSoundThatWasChosen() {
         load(1000) { it.copy(loopStartMs = 1000, loopEndMs = 2000) }
         practice.play()
-        until { practice.state.value!!.repeatsDone == 1 && player.currentPosition > 1300 }
+        until { practice.state.value!!.repeatsDone >= 1 && player.currentPosition > 1300 }
         recorded.clear()
         practice.hear(song(6, "part", first = PART))
         until { recorded.isNotEmpty() }
         val ready = practice.state.value!!.repeatsDone
-        until { practice.state.value!!.repeatsDone == ready + 4 }
+        until { practice.state.value!!.repeatsDone >= ready + 4 }
 
         val heard = speaker.heard.dropWhile { it < PART }
         assertTrue("the recording came back", heard.all { it == SILENCE || it >= PART })
@@ -573,6 +576,7 @@ class SmoothLoopsTest {
         const val RATE = 8_000
         const val BUFFER_MS = 500
         const val SILENCE = -1
+        const val LONGEST_SILENCE = 3 * RATE
         const val PART = 1 shl 20
     }
 }

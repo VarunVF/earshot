@@ -263,6 +263,8 @@ fun songMenu(vm: MainViewModel, track: Track, vararg extra: Pair<String, () -> U
         "Play next" to { vm.enqueue(listOf(track), next = true) },
         "Add to queue" to { vm.enqueue(listOf(track), next = false) },
         "Add to playlist" to { vm.addingToPlaylist = listOf(track) },
+        "Practice" to { vm.player.prepareSong(track); vm.openingPractice = true },
+        "Score" to { vm.player.prepareSong(track); vm.openingScore = track.id },
     ) + extra + listOf(
         "Change cover" to { vm.changingCover = track },
         "Song info" to { vm.openingInfo = track.id },
