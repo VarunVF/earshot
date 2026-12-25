@@ -46,6 +46,7 @@ nav a:not(.brand):hover{text-decoration:underline}
 .ink{background:var(--night);color:#f4f2f0}
 .black{background:#000;color:#f4f2f0}
 .cream{background:var(--cream)}
+.peach{background:#ffb27a}
 .lilac{background:var(--lilac)}
 .coral{background:var(--coral)}
 .ink .lead,.black .lead,.ink dd,.black .text p,.three p{color:#c3c0c9}
