@@ -36,7 +36,7 @@ object EarshotIcons {
     val Timer by lined("M5 13a7 7 0 1 0 14 0a7 7 0 1 0-14 0M12 9v4l2 2M10 3h4")
     val Queue by lined("M4 6h16M4 12h16M4 18h10")
     val Metronome by lined("M9 4h6l4 16H5zM6.4 14.5h11.2M12 14.5L20 6.5")
-    val Practice by lined("M7.5 4H4v16h3.5M16.5 4H20v16h-3.5M8.5 10.5v3M12 8v8M15.5 10v4")
+    val Practice by lined("M2.5 17.5h2.5M9 17.5h6M19 17.5h2.5M5 17.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 17.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M17 11a5 5 0 0 0-10 0M4.5 8.5L7 11l2.5-2.5")
     val Folder by lined("M3 6h6l2 2h10v11H3z")
     val File by lined("M6 3h8l4 4v14H6zM12 11v6M9 14h6")
     val Star by lined("M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z")
