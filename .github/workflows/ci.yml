@@ -35,6 +35,7 @@ jobs:
           lintDebug
           testDebugUnitTest
           assembleDebug
+          assembleRelease
           checkDebugNoNetworkPermissions
           checkReleaseNoNetworkPermissions
 
@@ -48,6 +49,21 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
 
+      # The release build, as that's the one people install. It's shrunk, which can break things that work in a debug build.
+      - name: Sign a release build for the phone tests
+        run: |
+          mkdir for-phones
+          apksigner="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)"
+          "$apksigner" sign --ks ~/.android/debug.keystore --ks-pass pass:android --out for-phones/earshot.apk \
+            app/build/outputs/apk/release/app-release-unsigned.apk
+          cp phone-tests/build/outputs/apk/release/phone-tests-release.apk for-phones/phone-tests.apk
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: for-phones
+          path: for-phones
+          retention-days: 14
+
       - name: Upload lint and test reports
         if: always()
         uses: actions/upload-artifact@v7
@@ -55,3 +71,8 @@ jobs:
           name: reports
           path: app/build/reports
           retention-days: 14
+
+  phones:
+    name: Simulated phones
+    needs: build
+    uses: ./.github/workflows/phone-tests.yml

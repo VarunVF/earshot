@@ -1,0 +1,230 @@
+package io.github.varunvf.player.phone
+
+import android.content.Intent
+import android.media.MediaScannerConnection
+import android.os.SystemClock
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.StaleObjectException
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+
+/**
+ * Earshot on a phone, as a person would use it. Everything is found by its words, or by what a screen reader calls it,
+ * and never by its place, so moving things around on a screen doesn't break the tests.
+ *
+ * Each test starts with Earshot as it is when it's just been installed, and fails if Earshot crashed or froze.
+ */
+class Phone : TestWatcher() {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val app = InstrumentationRegistry.getArguments().getString("app") ?: "io.github.varunvf.player"
+    private val out = checkNotNull(instrumentation.context.getExternalFilesDir(null))
+    private var test = ""
+    val device: UiDevice = UiDevice.getInstance(instrumentation)
+
+    override fun starting(description: Description) {
+        test = description.methodName
+        device.wakeUp()
+        shell("wm dismiss-keyguard")
+        shell("logcat -b all -c")
+        shell("pm clear $app")
+        device.setOrientationPortrait()
+    }
+
+    override fun succeeded(description: Description) = checkRunning()
+
+    override fun failed(e: Throwable, description: Description) {
+        picture("failed")
+        runCatching { device.dumpWindowHierarchy(File(out, "$test-failed.xml")) }
+        File(out, "$test-log.txt").writeText(shell("logcat -d -t 3000"))
+        // The crash says more than what was missing from the screen because of it.
+        problem()?.let { throw AssertionError(it, e) }
+    }
+
+    override fun finished(description: Description) {
+        shell("am force-stop $app")
+    }
+
+    /** What went wrong with the app itself, or null. */
+    private fun problem(): String? {
+        val crash = shell("logcat -d -b crash")
+        if (app in crash) return "Earshot crashed:\n$crash"
+        val frozen = shell("logcat -d -b system,main -s ActivityManager:E").lines().dropWhile { "ANR in $app" !in it }
+        return if (frozen.isEmpty()) null else "Earshot froze:\n${frozen.take(40).joinToString("\n")}"
+    }
+
+    fun checkRunning() {
+        problem()?.let { throw AssertionError(it) }
+    }
+
+    fun shell(command: String): String = device.executeShellCommand(command)
+
+    /** Keeps a picture of the screen, to look at after the tests. */
+    fun picture(name: String) {
+        runCatching { device.takeScreenshot(File(out, "$test-$name.png")) }
+    }
+
+    // Opening it
+
+    fun open() {
+        val intent = checkNotNull(instrumentation.context.packageManager.getLaunchIntentForPackage(app)) { "$app isn't installed" }
+        instrumentation.context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        check(device.wait({ it.hasObject(By.pkg(app)) }, LONG_MS)) { "Earshot didn't open" }
+    }
+
+    /** Opens Earshot with two songs in its library, going through the screens of a first run. */
+    fun openWithSongs() {
+        put("paper-boats.mp3", MUSIC)
+        put("night-ferry.mp3", MUSIC)
+        open()
+        tap("Continue")
+        tap("Yes, show me what's there")
+        allow()
+        see("Audio found in these folders", LONG_MS)
+        see(MUSIC)
+        tap("Import 2 songs")
+        see("Paper Boats", LONG_MS)
+        see("Night Ferry")
+    }
+
+    /** Opens the player with a song playing. */
+    fun openPlayer(song: String = "Paper Boats") {
+        tap(song)
+        see("Pause")
+        // The small player is below the list, which has the song too.
+        tap(song) { found -> found.maxBy { it.visibleBounds.top } }
+        see("Position in the song")
+    }
+
+    /** Says yes to Android's question about a permission. Older versions word it in another way. */
+    fun allow() {
+        val yes = By.res(Pattern.compile(".*:id/permission_allow(_foreground_only)?_button"))
+        checkNotNull(waitFor(LONG_MS) { device.findObject(yes) }) { "Android didn't ask for permission" }.click()
+        check(device.wait({ !it.hasObject(yes) }, LONG_MS)) { "Android's question stayed" }
+    }
+
+    /** Copies one of the tests' own files to the phone's storage. */
+    fun put(name: String, folder: String) {
+        val copy = File(out, name)
+        instrumentation.context.assets.open(name).use { from -> copy.outputStream().use { from.copyTo(it) } }
+        shell("mkdir -p /sdcard/$folder")
+        shell("cp $copy /sdcard/$folder/$name")
+        copy.delete()
+        val listed = CountDownLatch(1)
+        MediaScannerConnection.scanFile(instrumentation.context, arrayOf("/sdcard/$folder/$name"), null) { _, _ -> listed.countDown() }
+        check(listed.await(20, TimeUnit.SECONDS)) { "Android didn't list $name" }
+    }
+
+    /** Picks a file from Downloads in Android's own file picker. */
+    fun pickDownload(name: String) {
+        val file = By.text(name)
+        if (waitFor(SHORT_MS) { device.findObject(file) } == null) {
+            tapIn(By.desc("Show roots"))
+            tapIn(By.text(Pattern.compile("Downloads?")))
+        }
+        tapIn(file)
+    }
+
+    private fun tapIn(what: BySelector) = checkNotNull(waitFor(LONG_MS) { device.findObject(what) }) { "$what isn't there" }.click()
+
+    // Looking
+
+    private fun all(words: Pattern): List<UiObject2> =
+        device.findObjects(By.pkg(app).text(words)) + device.findObjects(By.pkg(app).desc(words))
+
+    private fun <T : Any> waitFor(ms: Long, look: () -> T?): T? {
+        val until = SystemClock.uptimeMillis() + ms
+        while (true) {
+            // Things can go while they're being looked at.
+            val found = try { look() } catch (_: StaleObjectException) { null }
+            if (found != null || SystemClock.uptimeMillis() > until) return found
+            SystemClock.sleep(100)
+        }
+    }
+
+    fun isShown(words: String): Boolean = all(exactly(words)).isNotEmpty()
+
+    /** Waits for something with exactly these [words]. */
+    fun see(words: String, ms: Long = USUAL_MS) = see(exactly(words), ms)
+
+    fun see(words: Pattern, ms: Long = USUAL_MS) {
+        waitFor(ms) { all(words).firstOrNull() } ?: throw AssertionError("“$words” isn't on the screen")
+    }
+
+    fun seeNo(words: String, ms: Long = USUAL_MS) {
+        waitFor(ms) { if (isShown(words)) null else true } ?: throw AssertionError("“$words” is still on the screen")
+    }
+
+    // Touching
+
+    /** Taps what has these [words], scrolling to it if it's further down or up. */
+    fun tap(words: String) = tap(words) { it.first() }
+
+    private fun tap(words: String, pick: (List<UiObject2>) -> UiObject2) {
+        val done = waitFor(USUAL_MS) {
+            all(exactly(words)).takeIf { it.isNotEmpty() }?.let(pick)?.takeIf { it.isEnabled }?.click()
+        }
+        if (done != null) return
+        scrollTo(words)
+        waitFor(USUAL_MS) { all(exactly(words)).takeIf { it.isNotEmpty() }?.let(pick)?.click() }
+            ?: throw AssertionError("“$words” isn't on the screen")
+    }
+
+    /** Scrolls down, and then up, until something has these [words]. */
+    fun scrollTo(words: String) {
+        for (direction in listOf(Direction.DOWN, Direction.UP)) {
+            repeat(MOST_SCROLLS) {
+                if (isShown(words)) return
+                val list = device.findObjects(By.pkg(app).scrollable(true)).maxByOrNull { it.visibleBounds.height() } ?: return
+                try { list.scroll(direction, 0.6f) } catch (_: StaleObjectException) { }
+            }
+        }
+    }
+
+    /** Fills in the box called [label], or the only one there is. */
+    fun type(text: String, label: String? = null) {
+        val box = By.pkg(app).clazz("android.widget.EditText").let { if (label == null) it else it.desc(label) }
+        waitFor(USUAL_MS) { device.findObject(box)?.also { it.text = text } } ?: throw AssertionError("There's no box to type in")
+    }
+
+    fun menu(of: String, item: String) {
+        tap(of)
+        tap(item)
+    }
+
+    fun back() {
+        device.waitForIdle()
+        device.pressBack()
+        device.waitForIdle()
+    }
+
+    fun turnSideways() = device.setOrientationLandscape()
+
+    fun turnBack() = device.setOrientationPortrait()
+
+    /** Lets the app carry on, for things that show nothing on the screen when they're done. */
+    fun pause(ms: Long) = SystemClock.sleep(ms)
+
+    companion object {
+        const val MUSIC = "Music/Earshot"
+        const val DOWNLOADS = "Download"
+        const val SHORT_MS = 4_000L
+        const val USUAL_MS = 10_000L
+
+        /** The simulated phones are slow, above all the first time that something's opened. */
+        const val LONG_MS = 40_000L
+        private const val MOST_SCROLLS = 12
+
+        fun exactly(words: String): Pattern = Pattern.compile(Pattern.quote(words))
+
+        fun containing(words: String): Pattern = Pattern.compile(".*" + Pattern.quote(words) + ".*", Pattern.DOTALL)
+    }
+}
