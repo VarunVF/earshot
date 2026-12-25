@@ -1,0 +1,8 @@
+Fixes a crash when adding a chord sheet.
+
+- Paste a chord sheet opens again, as does changing one
+- Lines that were cut in two by the website they came from are put back together
+- Chords such as [ Em ] are read as chords, and (whispered) isn't a line to sing
+- More of the ways people write chords are read, and lines Earshot is unsure of stay as text
+
+Updating keeps your library.

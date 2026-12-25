@@ -23,7 +23,7 @@ data class Chord(
         private val letters = mapOf('C' to 0, 'D' to 2, 'E' to 4, 'F' to 5, 'G' to 7, 'A' to 9, 'B' to 11)
 
         private const val NOTE = "[A-G][#♯b♭]?"
-        private const val KIND = "maj|Maj|ma|M|min|mi|m|-|dim|°|aug|\\+|ø|Δ"
+        private const val KIND = "maj|Maj|ma|M|min|mi|m|-|dim|°|º|aug|\\+|ø|Δ"
         private const val EXTRA = "\\(?(?:(?:maj|Maj|M)7|sus[24]?|add(?:2|4|9|11|13)|no[35]|[#♯b♭+-](?:5|9|11|13)|alt)\\)?"
         // The order matters: "6/9" isn't a chord over another note.
         private val name = Regex("^($NOTE)((?:$KIND)?(?:6/9|69|13|11|9|7|6|5|4|2)?(?:$EXTRA)*)(?:/($NOTE))?$")
@@ -53,7 +53,7 @@ data class Chord(
         /** People write the same kind of chord in many ways. This is the one that [kinds] has. */
         private fun usual(kind: String): String {
             var text = kind.replace('♯', '#').replace('♭', 'b').replace("(", "").replace(")", "").replace("6/9", "69")
-                .replace("Δ7", "maj7").replace("Δ", "maj7").replace("ø7", "m7b5").replace("ø", "m7b5").replace("°", "dim")
+                .replace("Δ7", "maj7").replace("Δ", "maj7").replace("ø7", "m7b5").replace("ø", "m7b5").replace("°", "dim").replace("º", "dim")
             text = text.replace(Regex("^(min|mi|-)"), "m").replace(Regex("Maj|M|^ma(?![jd])"), "maj").replace("^\\+".toRegex(), "aug")
                 .replace(Regex("[+](?=\\d)"), "#").replace(Regex("-(?=\\d)"), "b").replace(Regex("sus$"), "sus4")
             return when (text) {

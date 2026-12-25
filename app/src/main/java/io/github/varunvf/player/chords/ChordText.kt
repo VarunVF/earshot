@@ -17,10 +17,14 @@ object ChordText {
 
     private val inBrackets = Regex("""\[([^\[\]]+)]""")
     private val siteTags = Regex("""\[/?(?:ch|tab)]""", RegexOption.IGNORE_CASE)
-    private val directive = Regex("""^\{\s*([a-zA-Z_]+)\s*(?::\s*(.*?))?\s*}$""")
+    private val directive = Regex("""^\{\s*([a-zA-Z_]+)\s*(?::\s*(.*?))?\s*\}$""")
     private const val PART = "(?:pre-?\\s?chorus|intro|verse|chorus|bridge|outro|solo|interlude|instrumental|refrain|coda|ending)(?:\\s*\\d+)?"
     private val heading = Regex("^(?:$PART)\\s*:?$", RegexOption.IGNORE_CASE)
     private val headingFirst = Regex("""^\s*(?:\[([^\[\]]+)]\s*:?|($PART)\s*:)(?=\s+\S)""", RegexOption.IGNORE_CASE)
+    /** How to sing the words, not words to sing. */
+    private val note = Regex("""^\((spoken|whispered|shouted|softly|quietly|hummed|humming|clapping)\)$""", RegexOption.IGNORE_CASE)
+    /** Such as "(hold)" after the chords. */
+    private val remark = Regex("""\s\(([^()]*[a-zA-Z]{2,}[^()]*)\)$""")
     private val token = Regex("""[^\s|]+""")
     /** What people put between chords to show beats and repeats. */
     private val filler = Regex("""^(?:[-–—/.:%*~,]+|\(?[xX]\s?\d{1,2}\)?|\(?\d{1,2}\s?[xX]\)?)$""")
@@ -39,30 +43,49 @@ object ChordText {
             waiting = null
         }
 
-        for (raw in unspaced(text.replace(siteTags, "").replace("\u200B", "").replace('\u00A0', ' ').lines())) {
-            var line = expandTabs(raw).trimEnd()
+        val all = unspaced(text.replace(siteTags, "").replace("\u200B", "").replace('\u00A0', ' ').lines()).map(::expandTabs)
+        val startsWithCapitals = startWithCapitals(all)
+        /** Whether the last line of words had a space after it. */
+        var spaceAfter = false
+
+        fun add(words: String, chords: List<Found>, raw: String) {
+            val line = place(words, chords)
+            val before = lines.lastOrNull()
+            if (startsWithCapitals && before != null && (spaceAfter || words.startsWith(' ')) && goesOn(before.text, line.text)) {
+                val moved = line.chords.map { it.copy(word = it.word + before.words.size) }
+                lines[lines.lastIndex] = ChordLine(null, "${before.text} ${line.text}", before.chords + moved)
+            } else {
+                lines += line
+            }
+            spaceAfter = raw.endsWith(' ')
+        }
+
+        all.forEachIndexed { index, raw ->
+            var line = raw.trimEnd()
             val trimmed = line.trim()
             if (trimmed.isEmpty()) {
                 letGo()
                 if (lines.isNotEmpty() && lines.last() != blank) lines += blank
-                continue
+                return@forEachIndexed
             }
             val told = directive.find(trimmed)
             if (told != null) {
                 letGo()
                 nameOf(told.groupValues[1].lowercase(), told.groupValues[2])?.let { lines += ChordLine(null, "[$it]") }
-                continue
+                return@forEachIndexed
             }
             if (isTab(trimmed)) {
                 letGo()
                 tabLines++
-                continue
+                return@forEachIndexed
             }
-            val part = inBrackets.matchEntire(trimmed)?.groupValues?.get(1)?.takeUnless(Chord::isName) ?: trimmed.takeIf(heading::matches)
+            val part = inBrackets.matchEntire(trimmed)?.groupValues?.get(1)?.trim()?.takeUnless(Chord::isName)
+                ?: note.matchEntire(trimmed)?.groupValues?.get(1)
+                ?: trimmed.takeIf(heading::matches)
             if (part != null) {
                 letGo()
                 lines += ChordLine(null, "[${part.trim().removeSuffix(":").trim()}]")
-                continue
+                return@forEachIndexed
             }
             // Such as "Intro: G D Em C". The chords keep their places, as there can be words below.
             headingFirst.find(line)?.let { found ->
@@ -74,28 +97,47 @@ object ChordText {
                     line = rest
                 }
             }
+            remark.find(line)?.let { found ->
+                val rest = line.take(found.range.first).trimEnd()
+                if (!Chord.isName(found.groupValues[1]) && chordsAlone(rest) != null) {
+                    letGo()
+                    lines += ChordLine(null, "[${found.groupValues[1].trim()}]")
+                    line = rest
+                }
+            }
             val alone = chordsAlone(line)
             if (alone != null) {
                 letGo()
                 waiting = alone
                 waitingTimes = times.find(line)?.let { (it.groupValues[1] + it.groupValues[2]).toInt().coerceIn(1, MOST_TIMES) } ?: 1
-                // Bar lines mean that nobody sings.
-                if (line.trimStart().startsWith("|")) letGo()
-                continue
+                // Bar lines mean that nobody sings, unless the words below are set in from the edge to go under them.
+                if (line.trimStart().startsWith("|") && indent(all.getOrElse(index + 1) { "" }) < indent(line) + 2) letGo()
+                return@forEachIndexed
             }
             val (words, among) = takeOut(line)
             val above = waiting
             if (among.isEmpty() && above != null) {
                 waiting = null
-                lines += place(words, above)
+                add(words, above, raw)
             } else {
                 letGo()
-                lines += place(words, among)
+                add(words, among, raw)
             }
         }
         letGo()
         return Read(ChordSheet(lines.dropLastWhile { it == blank }), tabLines)
     }
+
+    private fun indent(line: String) = line.length - line.trimStart().length
+
+    /** Whether at least half the lines of words start with a capital, so that one that doesn't may belong to the line before. */
+    private fun startWithCapitals(lines: List<String>): Boolean {
+        val words = lines.filter { line -> chordsAlone(line) == null && !isTab(line.trim()) && !note.matches(line.trim()) }.mapNotNull { line -> takeOut(line).first.firstOrNull { it.isLetter() } }
+        return words.count { it.isUpperCase() } * 2 >= words.size
+    }
+
+    /** Whether [next] is the rest of a line that was too long for the screen it was copied from. */
+    private fun goesOn(before: String, next: String) = before.isNotEmpty() && !before.startsWith('[') && before.last() !in ".!?" && next.first().isLowerCase()
 
     /** Writes a sheet with the chords above the words, so that [read] gives the same again. */
     fun write(sheet: ChordSheet): String = sheet.lines.joinToString("\n") { line ->
@@ -134,7 +176,12 @@ object ChordText {
     /** The chords in a line that has nothing else, or null if it has words too. */
     private fun chordsAlone(line: String): List<Found>? {
         val found = ArrayList<Found>()
-        for (part in token.findAll(line)) {
+        // Such as "[ Em ]". The spaces move out of the brackets, so that the chord keeps its place.
+        val tight = inBrackets.replace(line) { match ->
+            val inside = match.groupValues[1]
+            if (Chord.isName(inside.trim())) " ".repeat(indent(inside)) + "[${inside.trim()}]" + " ".repeat(inside.length - inside.trimEnd().length) else match.value
+        }
+        for (part in token.findAll(tight)) {
             val name = bare(part.value)
             when {
                 Chord.isName(name) -> found += Found(name, part.range.first)
@@ -150,9 +197,9 @@ object ChordText {
         return found.ifEmpty { null }
     }
 
-    /** Without the brackets or star that some sheets put around a chord. Those in the chord's own name stay. */
+    /** Without the brackets, stars or such that some sheets put around a chord. Those in the chord's own name stay. */
     private fun bare(text: String): String {
-        val plain = text.trimEnd('*', ',')
+        val plain = text.trimStart('*').trimEnd('*', ',', '!')
         return when {
             Chord.isName(plain) -> plain
             plain.startsWith('(') && plain.endsWith(')') || plain.startsWith('[') && plain.endsWith(']') -> plain.substring(1, plain.length - 1)

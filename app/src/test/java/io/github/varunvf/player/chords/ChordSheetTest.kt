@@ -52,6 +52,41 @@ class ChordSheetTest {
     }
 
     @Test
+    fun `reads chords in brackets with spaces inside`() {
+        assertEquals(listOf("G:0 | One two", "Em:1 | Three four"), read("G\nOne two\n    [ Em ]\nThree four"))
+        assertEquals(listOf(" | One", "Em:0 | "), read("One\n\n[ Em ]").filter { it != " | " })
+        assertEquals(listOf(" | [Fade-out]"), read("[ Fade-out ]"))
+    }
+
+    @Test
+    fun `reads the many ways people write chords, and keeps what it can't`() {
+        assertEquals(listOf(" | [hold]", "G:0 D:1 | One two"), read("G   D   (hold)\nOne two"))
+        assertEquals(listOf("G:0 D:1 C#º:2 | One two three"), read("*G* D!  C#º\nOne two three"))
+        assertEquals(listOf("G:0 D:1 | One two"), read("G // D //\nOne two"))
+        assertEquals(listOf(" | Capo 2", " | G 320003", " | G D let ring", " | One (two)"), read("Capo 2\nG 320003\nG  D  let ring\nOne (two)"))
+    }
+
+    @Test
+    fun `puts wrapped lines back together`() {
+        val sheet = "D\n Paper boats in every single \n       [ Em ]\nharbour now\nA\nI said: \"Hello!\", and \nwaved\n (whispered)\nBm\nThe tide went out with\n all of them"
+        assertEquals(
+            listOf("D:0 Em:6 | Paper boats in every single harbour now", "A:0 | I said: \"Hello!\", and waved", " | [whispered]", "Bm:0 | The tide went out with all of them"),
+            read(sheet),
+        )
+        // Lines that end where they should stay as they are.
+        assertEquals(listOf(" | One two", " | three four", " | Five six"), read("One two\nthree four\nFive six"))
+        assertEquals(listOf(" | One two.", " | three four", " | Five six"), read("One two. \nthree four\nFive six"))
+        // Nor does it mean anything in a sheet without capitals.
+        assertEquals(listOf(" | one two", " | three four"), read("one two \nthree four"))
+    }
+
+    @Test
+    fun `reads words set in to go under bar lines`() {
+        assertEquals(listOf("D:0 Bm:1 | Sailing! Slowly ..."), read("|  D  |  %  | Bm | % |\n   Sailing!    Slowly ..."))
+        assertEquals(listOf("D:0 Bm:0 | ", " | Sailing"), read("| D | % | Bm | % |\n Sailing"))
+    }
+
+    @Test
     fun `puts chords past the end after the last word`() {
         assertEquals(listOf("G:0 C:2 D:2 | One two"), read("G         C  D\nOne two"))
     }
