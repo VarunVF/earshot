@@ -59,6 +59,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -108,6 +109,7 @@ import io.github.varunvf.player.score.SheetColours
 import io.github.varunvf.player.score.SheetLayout
 import io.github.varunvf.player.score.TabTuning
 import io.github.varunvf.player.score.TextTab
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -178,9 +180,9 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
         bottomBar = {
             val timing = scores.timing
             if (sheet != null && timing != null) {
-                PractiseControls(vm, { if (liningUp) LiningUp(vm, scores, timing) { liningUp = false } }) { LoopedBars(vm, timing, it) }
+                PractiseControls(vm, { if (liningUp) LiningUp(vm, scores, timing) { liningUp = false } }, moves = true) { LoopedBars(vm, timing, it) }
             } else if (pages != null) {
-                PractiseControls(vm, { if (liningUp) SetTurns(vm, scores, pages, wide) { liningUp = false } }) { LoopedPage(vm, scores.turns, song, it) }
+                PractiseControls(vm, { if (liningUp) SetTurns(vm, scores, pages, wide) { liningUp = false } }, moves = true) { LoopedPage(vm, scores.turns, song, it) }
             }
         },
     ) { pad ->
@@ -553,9 +555,9 @@ private fun TurnPages(list: LazyListState, layout: SheetLayout, cursor: State<Cu
 /** How much room the loop's controls have. [words] is whether it's enough to say what the number of bars is. */
 class LoopRoom(val words: Boolean)
 
-/** Playing, the speed and the loop, with [above] over them while something is being set up. */
+/** Playing, the speed and the loop, with [above] over them while something is being set up. With [moves], there are ways to move through the song too. */
 @Composable
-fun PractiseControls(vm: MainViewModel, above: @Composable () -> Unit, loop: @Composable LoopRoom.(Practice) -> Unit) {
+fun PractiseControls(vm: MainViewModel, above: @Composable () -> Unit, moves: Boolean = false, loop: @Composable LoopRoom.(Practice) -> Unit) {
     val player by vm.player.state.collectAsStateWithLifecycle()
     val state by vm.practice.state.collectAsStateWithLifecycle()
     val practice = state?.practice ?: return
@@ -581,16 +583,21 @@ fun PractiseControls(vm: MainViewModel, above: @Composable () -> Unit, loop: @Co
                 val textSize = LocalDensity.current.fontScale
                 val room = LoopRoom(words = maxWidth >= ROOM_FOR_BUTTONS + ROOM_FOR_WORDS * textSize)
                 val across = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                val besideEachOther = maxWidth >= ROOM_FOR_BUTTONS + ROOM_FOR_NUMBERS * textSize
+                val oneRow = maxWidth >= ROOM_FOR_BUTTONS + ROOM_FOR_WORDS * textSize + ROOM_FOR_MOVES
                 val loopTools = @Composable { Row(verticalAlignment = Alignment.CenterVertically) { room.loop(practice) } }
-                if (maxWidth >= ROOM_FOR_BUTTONS + ROOM_FOR_NUMBERS * textSize) {
-                    Row(across, Arrangement.SpaceBetween, Alignment.CenterVertically) {
-                        play()
-                        speed()
-                        loopTools()
-                    }
-                } else {
-                    // Very large text needs two rows, each spread over the whole width.
-                    Column {
+                Column {
+                    if (moves && !oneRow) MoveThrough(vm, player.durationMs, across)
+                    if (besideEachOther) {
+                        Row(across, Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                            play()
+                            // On a wide screen, which may not be high, it all goes in one row.
+                            if (moves && oneRow) MoveThrough(vm, player.durationMs, Modifier.weight(1f).padding(horizontal = 8.dp))
+                            speed()
+                            loopTools()
+                        }
+                    } else {
+                        // Very large text needs two rows, each spread over the whole width.
                         Row(across, Arrangement.SpaceBetween, Alignment.CenterVertically) {
                             play()
                             speed()
@@ -601,6 +608,32 @@ fun PractiseControls(vm: MainViewModel, above: @Composable () -> Unit, loop: @Co
             }
         }
     }
+}
+
+/** Moves through the song without leaving the screen, such as to hear a page turn or time a line again. */
+@Composable
+private fun MoveThrough(vm: MainViewModel, durationMs: Long, modifier: Modifier) {
+    var position by remember { mutableLongStateOf(vm.exactPosition()) }
+    var dragging by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(vm) {
+        while (true) {
+            position = vm.exactPosition()
+            delay(PAUSED_MS)
+        }
+    }
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { vm.player.seekTo(0) }) { Icon(EarshotIcons.Previous, contentDescription = "Go to the start") }
+        IconButton(onClick = { vm.player.seekTo(movedBy(-MOVE_MS, vm.exactPosition(), durationMs)) }) { Icon(EarshotIcons.Back5, contentDescription = "Back 5 seconds") }
+        SeekLine(durationMs, position, emptyList(), { dragging = it }, vm.player::seekTo, Modifier.weight(1f).padding(horizontal = 4.dp))
+        Text(formatPosition(dragging ?: position), Modifier.padding(horizontal = 4.dp), style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), maxLines = 1)
+        IconButton(onClick = { vm.player.seekTo(movedBy(MOVE_MS, vm.exactPosition(), durationMs)) }) { Icon(EarshotIcons.Forward5, contentDescription = "Forward 5 seconds") }
+    }
+}
+
+/** Where moving by [byMs] gets to. It stops just before the end, as reaching it would start the song again. */
+fun movedBy(byMs: Long, fromMs: Long, durationMs: Long): Long {
+    val to = (fromMs + byMs).coerceAtLeast(0)
+    return if (byMs < 0 || durationMs <= 0) to else to.coerceAtMost((durationMs - NEAR_END_MS).coerceAtLeast(fromMs))
 }
 
 @Composable
@@ -668,6 +701,10 @@ const val WIDE_DP = 600
 private val ROOM_FOR_BUTTONS = 262.dp
 private val ROOM_FOR_WORDS = 98.dp
 private val ROOM_FOR_NUMBERS = 66.dp
+/** Enough for moving through the song to go beside the rest. */
+private val ROOM_FOR_MOVES = 320.dp
+private const val MOVE_MS = 5_000L
+private const val NEAR_END_MS = 1_000L
 private const val SPEED_STEP = 5
 private const val LOOSE_MS = 20.0
 private const val PAUSED_MS = 100L

@@ -375,7 +375,7 @@ fun EditLyricsScreen(vm: MainViewModel, trackId: Long, tapAlong: Boolean, onBack
         bottomBar = {
             PractiseControls(vm, {
                 TapAlong(vm, timer, wide, "Tap a line to change its words or time, or to add or remove lines.", onTap = timer.tap { line, at -> lyrics.withTime(line, at) }, onDone = practised.leave)
-            }) { practice ->
+            }, moves = true) { practice ->
                 StopLooping(vm, practice)
             }
         },

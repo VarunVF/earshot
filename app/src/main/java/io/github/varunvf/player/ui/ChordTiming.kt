@@ -92,7 +92,7 @@ fun TimeChords(vm: MainViewModel, chords: ChordsViewModel, song: Track, tapAlong
                     onTap = timer.tap { line, at -> sheet.withTimes(lines.withTime(line, at)) },
                     onDone = onDone,
                 )
-            }) { StopLooping(vm, it) }
+            }, moves = true) { StopLooping(vm, it) }
         },
     ) { pad ->
         val sung by remember(lines) { derivedStateOf { lines.lineAt(timer.position) } }

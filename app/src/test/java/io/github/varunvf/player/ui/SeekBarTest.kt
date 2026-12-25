@@ -52,4 +52,19 @@ class SeekBarTest {
         bar.performTouchInput { swipe(Offset(width * 0.2f, centerY), center, durationMillis = 400) }
         assertNotEquals(50_500L, seeks.single())
     }
+
+    @Test
+    fun movingForwardStopsJustBeforeTheEnd() {
+        assertEquals(15_000L, movedBy(5_000, 10_000, 100_000))
+        assertEquals(99_000L, movedBy(5_000, 97_000, 100_000))
+        assertEquals(99_600L, movedBy(5_000, 99_600, 100_000))
+        assertEquals(15_000L, movedBy(5_000, 10_000, 0))
+    }
+
+    @Test
+    fun movingBackStopsAtTheStart() {
+        assertEquals(5_000L, movedBy(-5_000, 10_000, 100_000))
+        assertEquals(0L, movedBy(-5_000, 3_000, 100_000))
+        assertEquals(94_600L, movedBy(-5_000, 99_600, 100_000))
+    }
 }

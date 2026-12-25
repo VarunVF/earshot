@@ -5,6 +5,7 @@ Play along with chord sheets that follow the song.
 - See the chord to play now and the next two, with their shapes, for guitar and ukulele tunings
 - Tap a shape to pick another for that song, or hide them once you know it
 - Backups include them
+- Move through the song with buttons and a seek bar while you time lyrics
 - The Practice button has a new icon
 
 Updating keeps your library.

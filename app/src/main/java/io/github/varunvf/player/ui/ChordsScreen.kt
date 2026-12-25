@@ -130,7 +130,7 @@ fun ChordsScreen(vm: MainViewModel, trackId: Long, actions: ChordsActions, onBac
         },
         bottomBar = {
             if (sheet != null) {
-                PractiseControls(vm, {}) { practice ->
+                PractiseControls(vm, {}, moves = true) { practice ->
                     if (practice.loopStartMs != null || practice.loopEndMs != null) {
                         IconButton(onClick = { vm.practice.change { it.withParts(emptyList()) } }) {
                             Icon(EarshotIcons.Repeat, contentDescription = "Stop looping", tint = MaterialTheme.colorScheme.secondary)
