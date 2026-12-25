@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.varunvf.player.data.LibraryViews
 import io.github.varunvf.player.data.PlaylistTrack
 import io.github.varunvf.player.data.ReadyMade
 import io.github.varunvf.player.data.Track
@@ -268,7 +269,7 @@ fun PlaylistScreen(
         snackbarHost = { MessageHost(vm) },
     ) { pad ->
         if (shown == null) return@Scaffold
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = listState) {
+        LongList(Modifier.padding(pad).fillMaxSize(), state = listState) {
             item(key = "header") {
                 Column(
                     Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
@@ -408,7 +409,11 @@ fun AddSongsScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            LazyColumn(Modifier.fillMaxSize(), state = rememberTopListState(query)) {
+            LongList(
+                Modifier.fillMaxSize(),
+                state = rememberTopListState(query),
+                letterAt = { shown.getOrNull(it)?.let { song -> LibraryViews.letterOf(song, sorted.order.by) } },
+            ) {
                 items(shown, key = { it.id }) { track ->
                     val already = track.id in present
                     ListItem(
