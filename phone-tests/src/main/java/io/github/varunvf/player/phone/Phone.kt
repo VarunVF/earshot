@@ -176,6 +176,12 @@ class Phone : TestRule {
         waitFor(ms) { if (isShown(words)) null else true } ?: throw AssertionError("“$words” is still on the screen")
     }
 
+    /** Waits for the bar along the top that shows Earshot is working on something, such as lining a score up with its song. */
+    fun seeItsDone() {
+        waitFor(LONG_MS) { if (device.hasObject(By.pkg(app).clazz("android.widget.ProgressBar"))) null else true }
+            ?: throw AssertionError("Earshot is still working on something")
+    }
+
     // Touching
 
     /** Taps what has these [words], scrolling to it if it's further down or up. */

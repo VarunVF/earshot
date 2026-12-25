@@ -117,6 +117,7 @@ class PracticeSessionTest {
         tap("Add")
         see("Score", LONG_MS)
         see("Loop this bar", LONG_MS)
+        seeItsDone() // Lining the tab up moves its bars, and a loop stays where it is in the song.
         pause(2_000)
         picture("tab")
         tap("Loop this bar")
