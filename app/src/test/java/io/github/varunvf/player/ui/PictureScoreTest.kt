@@ -160,6 +160,15 @@ class PictureScoreTest {
     }
 
     @Test
+    fun `moves through the song while setting turns`() {
+        open()
+        compose.onNodeWithText("Set page turns").performClick()
+        for (control in listOf("Go to the start", "Back 5 seconds", "Position in the song", "Forward 5 seconds")) compose.onNodeWithContentDescription(control).assertIsDisplayed()
+        goTo(20_000)
+        compose.onNodeWithText("0:20").assertIsDisplayed()
+    }
+
+    @Test
     fun `changes the order and takes pictures out, and turns stay with theirs`() {
         open(set)
         compose.onNodeWithContentDescription("More options").performClick()

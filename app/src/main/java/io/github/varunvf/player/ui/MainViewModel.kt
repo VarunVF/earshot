@@ -715,9 +715,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             // Restoring a backup changes these too.
             settings.metronome.collect { saved ->
-                if (savingMetronome?.isActive == true) return@collect
-                metronomeSettings = saved
-                metronome.settings = saved
+                // A change that's on its way to being saved wins over what was there before it, but not over what comes after.
+                var latest = saved
+                while (savingMetronome?.isActive == true) {
+                    savingMetronome?.join()
+                    latest = settings.metronome.first()
+                }
+                metronomeSettings = latest
+                metronome.settings = latest
             }
         }
     }

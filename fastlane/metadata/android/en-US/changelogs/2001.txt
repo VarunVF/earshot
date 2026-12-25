@@ -1,0 +1,2 @@
+- Move through the song from any score: drag the seek bar, jump to the start, or go back or forward 5 seconds.
+- This works while you set page turns too, so you no longer need to go back to the player.
