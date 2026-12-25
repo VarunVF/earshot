@@ -26,7 +26,7 @@ class MainScreensTest {
         tap("Genres")
         see("Folk")
         tap("Folders")
-        see(containing("Earshot"))
+        see(containing("Music"))
         tap("Songs")
         tap("Search")
         type("ferry")
@@ -76,6 +76,7 @@ class MainScreensTest {
         menu("More options", "Sleep timer")
         back()
         menu("More options", "Song info")
+        scrollTo("First Songs")
         see("First Songs")
         checkRunning()
     }

@@ -95,13 +95,13 @@ class PracticeSessionTest {
         tap("Not set")
         tap("Drop D")
         tap("Save")
-        see(containing("Capo 1"))
+        see(containing("capo 1"))
         tap("Tune")
         allow()
         see("Tune first, then put the capo on")
         picture("tuner")
         back()
-        see(containing("Capo 1"))
+        see(containing("capo 1"))
     }
 
     @Test
@@ -130,6 +130,7 @@ class PracticeSessionTest {
         tapLowest("Guitar")
         pause(8_000)
         picture("hearing")
+        back() // The menu stays open, to pick more instruments.
         turnSideways()
         see("Score", LONG_MS)
         turnBack()
@@ -159,10 +160,8 @@ class PracticeSessionTest {
         menu("More options", "Line up with the song")
         pause(1_000)
         picture("lining-up")
-        checkRunning()
         back()
-        back()
-        see("Position in the song")
+        see("Queue")
     }
 
     @Test

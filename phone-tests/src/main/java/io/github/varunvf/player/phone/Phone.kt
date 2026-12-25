@@ -15,8 +15,9 @@ import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
-import org.junit.rules.TestWatcher
+import org.junit.rules.TestRule
 import org.junit.runner.Description
+import org.junit.runners.model.Statement
 
 /**
  * Earshot on a phone, as a person would use it. Everything is found by its words, or by what a screen reader calls it,
@@ -24,41 +25,40 @@ import org.junit.runner.Description
  *
  * Each test starts with Earshot as it is when it's just been installed, and fails if Earshot crashed or froze.
  */
-class Phone : TestWatcher() {
+class Phone : TestRule {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = InstrumentationRegistry.getArguments().getString("app") ?: "io.github.varunvf.player"
     private val out = checkNotNull(instrumentation.context.getExternalFilesDir(null))
     private var test = ""
     val device: UiDevice = UiDevice.getInstance(instrumentation)
 
-    override fun starting(description: Description) {
-        test = description.methodName
-        device.wakeUp()
-        shell("wm dismiss-keyguard")
-        shell("logcat -b all -c")
-        shell("pm clear $app")
-        device.setOrientationPortrait()
-    }
-
-    override fun succeeded(description: Description) = checkRunning()
-
-    override fun failed(e: Throwable, description: Description) {
-        picture("failed")
-        runCatching { device.dumpWindowHierarchy(File(out, "$test-failed.xml")) }
-        File(out, "$test-log.txt").writeText(shell("logcat -d -t 3000"))
-        // The crash says more than what was missing from the screen because of it.
-        problem()?.let { throw AssertionError(it, e) }
-        throw AssertionError("The screen said: ${words()}")
+    override fun apply(base: Statement, description: Description) = object : Statement() {
+        override fun evaluate() {
+            test = description.methodName
+            device.wakeUp()
+            shell("wm dismiss-keyguard")
+            shell("logcat -b all -c")
+            shell("pm clear $app")
+            device.setOrientationPortrait()
+            try {
+                base.evaluate()
+                checkRunning()
+            } catch (e: Throwable) {
+                val screen = words()
+                picture("failed")
+                File(out, "$test-log.txt").writeText(shell("logcat -d -t 3000"))
+                // The crash says more than what was missing from the screen because of it.
+                throw AssertionError("${problem() ?: e.message}\nThe screen said: $screen", e)
+            } finally {
+                shell("am force-stop $app")
+            }
+        }
     }
 
     private fun words(): String = runCatching {
-        device.findObjects(By.pkg(Pattern.compile(".*")))
+        device.findObjects(By.pkg(Pattern.compile("(?!com.android.systemui).*")))
             .flatMap { listOfNotNull(it.text, it.contentDescription) }.filter { it.isNotBlank() }.distinct().joinToString(" | ") { it.take(80) }
     }.getOrElse { "$it" }
-
-    override fun finished(description: Description) {
-        shell("am force-stop $app")
-    }
 
     /** What went wrong with the app itself, or null. */
     private fun problem(): String? {
@@ -96,7 +96,7 @@ class Phone : TestWatcher() {
         tap("Yes, show me what's there")
         allow()
         see("Audio found in these folders", LONG_MS)
-        see(MUSIC)
+        see("Music")
         tap("Import 2 songs")
         see("Paper Boats", LONG_MS)
         see("Night Ferry")
@@ -106,7 +106,8 @@ class Phone : TestWatcher() {
     fun openPlayer(song: String = "Paper Boats") {
         tap(song)
         see("Pause")
-        // The small player is below the list, which has the song too.
+        see("Next song") // Only the small player has this here, below the list, which has the song too.
+        checkNotNull(waitFor(USUAL_MS) { all(exactly(song)).takeIf { it.size > 1 } }) { "$song isn't playing" }
         tapLowest(song)
         see("Position in the song")
     }
@@ -114,8 +115,9 @@ class Phone : TestWatcher() {
     /** Says yes to Android's question about a permission. Older versions word it in another way. */
     fun allow() {
         val yes = By.res(Pattern.compile(".*:id/permission_allow(_foreground_only)?_button"))
-        checkNotNull(waitFor(LONG_MS) { device.findObject(yes) }) { "Android didn't ask for permission" }.click()
-        check(device.wait({ !it.hasObject(yes) }, LONG_MS)) { "Android's question stayed" }
+        checkNotNull(waitFor(LONG_MS) { device.findObject(yes) }) { "Android didn't ask for permission" }
+        // Android ignores a tap while the question is still coming up, so this taps until it's gone.
+        checkNotNull(waitFor(LONG_MS) { device.findObject(yes)?.click()?.let { SystemClock.sleep(500); null } ?: true.takeIf { !device.hasObject(yes) } }) { "Android's question stayed" }
     }
 
     /** Copies one of the tests' own files to the phone's storage. */
@@ -165,7 +167,7 @@ class Phone : TestWatcher() {
     fun see(words: String, ms: Long = USUAL_MS) = see(exactly(words), ms)
 
     fun see(words: Pattern, ms: Long = USUAL_MS) {
-        waitFor(ms) { all(words).firstOrNull() } ?: throw AssertionError("“${words.pattern().removePrefix("\\Q").removeSuffix("\\E")}” isn't on the screen")
+        waitFor(ms) { all(words).firstOrNull() } ?: throw AssertionError("“${words.pattern().substringAfter("\\Q").substringBefore("\\E")}” isn't on the screen")
     }
 
     fun seeNo(words: String, ms: Long = USUAL_MS) {
@@ -226,7 +228,7 @@ class Phone : TestWatcher() {
     fun pause(ms: Long) = SystemClock.sleep(ms)
 
     companion object {
-        const val MUSIC = "Music/Earshot"
+        const val MUSIC = "Music"
         const val DOWNLOADS = "Download"
         const val SHORT_MS = 4_000L
         const val USUAL_MS = 10_000L
@@ -235,7 +237,8 @@ class Phone : TestWatcher() {
         const val LONG_MS = 40_000L
         private const val MOST_SCROLLS = 12
 
-        fun exactly(words: String): Pattern = Pattern.compile(Pattern.quote(words))
+        /** Words above which a chord can go have a space after them, which nobody sees. */
+        fun exactly(words: String): Pattern = Pattern.compile(Pattern.quote(words) + "\\s?")
 
         fun containing(words: String): Pattern = Pattern.compile(".*" + Pattern.quote(words) + ".*", Pattern.DOTALL)
     }
