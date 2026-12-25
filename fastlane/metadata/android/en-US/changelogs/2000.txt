@@ -1,0 +1,8 @@
+Open songs from your file manager.
+
+- Tap an audio file and pick Earshot under "Open with"
+- A song that's in your library opens as that song, with its notes, lyrics and loops
+- Any other file just plays. For notes, lyrics and practice, add it to your library first
+- The queue you had is kept while a file from outside plays. Go back to it under Queue
+
+Updating keeps your library.

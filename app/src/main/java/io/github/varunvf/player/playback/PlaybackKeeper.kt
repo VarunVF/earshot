@@ -120,8 +120,7 @@ class PlaybackKeeper(
     fun save() {
         saveHearing()
         val item = player.currentMediaItem ?: return
-        val index = player.currentMediaItemIndex
-        val position = player.currentPosition
+        val (index, position) = player.placeInLibrary()
         val shuffle = player.shuffleModeEnabled
         val repeat = player.repeatMode
         queues.activeId?.let { queue -> scope.launch { queues.savePlace(queue, index, position, shuffle, repeat) } }

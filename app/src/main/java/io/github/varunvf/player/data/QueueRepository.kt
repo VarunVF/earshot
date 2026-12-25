@@ -20,7 +20,7 @@ class QueueRepository(private val dao: QueueDao) {
     /** Names of queues that were set aside because the user had put them together. */
     val kept: SharedFlow<String> = _kept.asSharedFlow()
 
-    /** The queue the player is using. Null until something is played. */
+    /** The queue the player is using. Null until something is played, and while a file from outside plays by itself. */
     @Volatile
     var activeId: Long? = null
         private set
@@ -47,6 +47,9 @@ class QueueRepository(private val dao: QueueDao) {
         activeId = id
         id
     }
+
+    /** Sets the current queue aside, as what's about to play isn't from the library and so can't be saved in one. */
+    suspend fun leave() = lock.withLock { activeId = null }
 
     /** Call when the user adds, moves or removes songs in the current queue. */
     suspend fun markEdited() = lock.withLock { activeId?.let { dao.setEdited(it, true) } }

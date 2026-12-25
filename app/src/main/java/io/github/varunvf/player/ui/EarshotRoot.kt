@@ -95,6 +95,10 @@ private fun MainFlow(vm: MainViewModel) {
         vm.openingInfo?.let { open(Route(Screen.SongInfo, it.toString())) }
         vm.openingInfo = null
     }
+    LaunchedEffect(vm.openingPlayer) {
+        if (vm.openingPlayer && stack.last().screen != Screen.NowPlaying) openPlayer()
+        vm.openingPlayer = false
+    }
     LaunchedEffect(vm.openingPractice) {
         if (vm.openingPractice) open(Route(Screen.NowPlaying, PRACTICE))
         vm.openingPractice = false

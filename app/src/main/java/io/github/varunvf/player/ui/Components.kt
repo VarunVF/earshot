@@ -557,7 +557,7 @@ fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit, atBottom: Boolean = 
                 .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CoverArt(track, size = 44.dp, corner = 10.dp)
+            CoverArt(track ?: state.outside, size = 44.dp, corner = 10.dp)
             Spacer(Modifier.width(4.dp))
             Column(Modifier.weight(1f)) {
                 ScrollingText(state.title.orEmpty(), MaterialTheme.typography.titleSmall, edge = 8.dp)

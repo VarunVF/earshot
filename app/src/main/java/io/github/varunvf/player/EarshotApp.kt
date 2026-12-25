@@ -1,6 +1,7 @@
 package io.github.varunvf.player
 
 import android.app.Application
+import android.net.Uri
 import androidx.media3.common.Player
 import io.github.varunvf.player.data.AppDatabase
 import io.github.varunvf.player.data.AutoBackup
@@ -64,6 +65,9 @@ class EarshotApp : Application() {
 
     /** What a voice assistant asked for, until it's playing. Empty means anything. */
     val playRequest = MutableStateFlow<String?>(null)
+
+    /** A file that another app has asked Earshot to open, until it's playing. */
+    val openRequest = MutableStateFlow<Uri?>(null)
 
     /** The player, while the playback service is running. Use it on the main thread. */
     var livePlayer: Player? = null
