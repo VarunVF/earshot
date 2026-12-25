@@ -114,6 +114,8 @@ jobs:
           mkdir for-phones
           cp "earshot-$VERSION.apk" for-phones/earshot.apk
           cp phone-tests/build/outputs/apk/release/phone-tests-release.apk for-phones/phone-tests.apk
+          # Says what the short names in a crash report stand for.
+          cp app/build/outputs/mapping/release/mapping.txt for-phones/
 
       - uses: actions/upload-artifact@v7
         with:

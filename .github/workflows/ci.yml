@@ -57,6 +57,8 @@ jobs:
           "$apksigner" sign --ks ~/.android/debug.keystore --ks-pass pass:android --out for-phones/earshot.apk \
             app/build/outputs/apk/release/app-release-unsigned.apk
           cp phone-tests/build/outputs/apk/release/phone-tests-release.apk for-phones/phone-tests.apk
+          # Says what the short names in a crash report stand for.
+          cp app/build/outputs/mapping/release/mapping.txt for-phones/
 
       - uses: actions/upload-artifact@v7
         with:
