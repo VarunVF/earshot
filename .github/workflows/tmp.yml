@@ -60,6 +60,8 @@ jobs:
 
       - name: Use Earshot on it
         timeout-minutes: 25
+        env:
+          ONLY: io.github.varunvf.player.phone.MainScreensTest#playsASong,io.github.varunvf.player.phone.PracticeSessionTest#followsAChordSheet,io.github.varunvf.player.phone.PracticeSessionTest#followsAPastedTab
         run: scripts/test-on-phone.sh for-phones/earshot.apk for-phones/phone-tests.apk results
 
       - if: always()
