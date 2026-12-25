@@ -24,6 +24,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 
 - **Asks first.** Pick which folders count as music. Folders that look like voice notes, call recordings or ringtones start unticked.
 - **Browse** songs, albums, artists, genres, folders and playlists, with sorting and favourites. Search looks in your notes too.
+- **Fast scrolling.** Drag the handle on a long list to go straight to a letter.
 - **Select several songs** with a long press, to queue them or add them to a playlist together.
 - **Hidden folders.** Add a folder that Android's own music list leaves out.
 - **Finds new music** and offers it to you. Songs you move to another folder keep their playlists, favourites and play counts.

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,6 +34,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.GroupKind
+import io.github.varunvf.player.data.LibraryViews
 import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.SongSort
 import io.github.varunvf.player.data.Track
@@ -180,7 +180,13 @@ private fun SongList(vm: MainViewModel, query: String, favouritesOnly: Boolean =
         startsDescending = SongSort::startsDescending,
         onSort = vm::setSongSort,
     )
-    LazyColumn(Modifier.fillMaxSize(), state = rememberTopListState(order, query)) {
+    // Favourites start with the play buttons.
+    val above = if (favouritesOnly) 1 else 0
+    LongList(
+        Modifier.fillMaxSize(),
+        state = rememberTopListState(order, query),
+        letterAt = { shown.getOrNull(it - above)?.let { song -> LibraryViews.letterOf(song, order.by) } },
+    ) {
         if (favouritesOnly && shown.isNotEmpty()) {
             item(key = "play") { PlayButtons(vm, shown, "Favourites", Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
         }
