@@ -121,6 +121,7 @@ class PracticeSessionTest {
         tap("Loop this bar")
         see("Bars in the loop: more")
         tap("Bars in the loop: more")
+        see("2 bars")
         tap("Speed: less")
         see("95%")
         tap("Notation: Tab")
@@ -247,7 +248,7 @@ class PracticeSessionTest {
             D|-------------|-0-----------|-2-----------|-2-----------|
             A|-------------|-------------|-2-----------|-3-----------|
             E|-3-----------|-------------|-0-----------|-------------|
-        """.trimIndent()
+        """.trimIndent().let { fourBars -> List(6) { fourBars }.joinToString("\n\n") } // As long as the song.
 
         val CHORDS = """
             [Verse 1]

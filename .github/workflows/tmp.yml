@@ -15,7 +15,6 @@ jobs:
       matrix:
         include:
           # The oldest version that Earshot runs on, and a recent one.
-          - { version: 8, api: 26, abi: x86 }
           - { version: 16, api: 36, abi: x86_64 }
     steps:
       - uses: actions/checkout@v7
@@ -25,6 +24,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
         with: { cache-read-only: false }
       - run: |
+          sed -i 's/\\s\*\\}\$"""/\\s*}$"""/' app/src/main/java/io/github/varunvf/player/chords/ChordText.kt
+          git diff --exit-code && exit 1
           ./gradlew :phone-tests:assembleRelease :app:assembleRelease -q
           mkdir for-phones
           "$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)" sign --ks ~/.android/debug.keystore --ks-pass pass:android --out for-phones/earshot.apk app/build/outputs/apk/release/app-release-unsigned.apk
@@ -61,7 +62,7 @@ jobs:
       - name: Use Earshot on it
         timeout-minutes: 25
         env:
-          ONLY: io.github.varunvf.player.phone.MainScreensTest#playsASong,io.github.varunvf.player.phone.PracticeSessionTest#followsAChordSheet,io.github.varunvf.player.phone.PracticeSessionTest#followsAPastedTab
+          ONLY: io.github.varunvf.player.phone.PracticeSessionTest#followsAChordSheet
         run: scripts/test-on-phone.sh for-phones/earshot.apk for-phones/phone-tests.apk results
 
       - if: always()
