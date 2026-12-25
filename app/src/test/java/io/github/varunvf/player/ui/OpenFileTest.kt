@@ -44,6 +44,7 @@ class OpenFileTest {
 
     @Before
     fun openLibrary() {
+        runBlocking { app.settings.setSetupDone(false) } // Settings outlast each test.
         service = Robolectric.buildService(PlaybackService::class.java).create()
         val name = ComponentName(app, PlaybackService::class.java)
         val binder = service.get().onBind(Intent(MediaLibraryService.SERVICE_INTERFACE).setComponent(name))
@@ -92,7 +93,8 @@ class OpenFileTest {
     @Test
     fun waitsForSetup() {
         app.openRequest.value = file("Take 3.mp3")
-        compose.waitForIdle()
+        compose.waitUntil(5_000) { compose.waitForIdle(); vm.setupDone.value != null }
+        repeat(20) { Thread.sleep(20); compose.waitForIdle() }
         assertNull(vm.player.state.value.mediaId)
         finishSetup()
         waitFor(hasText("Take 3"))

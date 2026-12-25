@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -98,7 +97,7 @@ fun SmartPlaylistScreen(
         snackbarHost = { MessageHost(vm) },
     ) { pad ->
         if (playlist == null) return@Scaffold
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        LongList(Modifier.padding(pad).fillMaxSize()) {
             item(key = "header") {
                 Column(
                     Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),

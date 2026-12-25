@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.CoverLoader.CoverSize
 import io.github.varunvf.player.data.GroupKind
 import io.github.varunvf.player.data.GroupSort
+import io.github.varunvf.player.data.LibraryViews
 import io.github.varunvf.player.data.TrackGroup
 
 /** The Albums, Artists, Genres or Folders tab. */
@@ -51,7 +51,11 @@ fun GroupList(vm: MainViewModel, kind: GroupKind, query: String, onOpen: (String
             startsDescending = GroupSort::startsDescending,
             onSort = { vm.setGroupSort(kind, it) },
         )
-        LazyColumn(Modifier.fillMaxSize(), state = rememberTopListState(order, query)) {
+        LongList(
+            Modifier.fillMaxSize(),
+            state = rememberTopListState(order, query),
+            letterAt = { shown.getOrNull(it)?.let { group -> LibraryViews.letterOf(group, order.by) } },
+        ) {
             items(shown, key = { it.key }) { group ->
                 ListItem(
                     onClick = { onOpen(group.key) },
@@ -111,7 +115,7 @@ fun GroupScreen(vm: MainViewModel, kind: GroupKind, key: String, onBack: () -> U
             }
             return@Scaffold
         }
-        LazyColumn(Modifier.padding(pad).fillMaxSize()) {
+        LongList(Modifier.padding(pad).fillMaxSize()) {
             item(key = "header") {
                 Column(
                     Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),

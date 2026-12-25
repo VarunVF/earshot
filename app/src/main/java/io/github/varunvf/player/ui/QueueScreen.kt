@@ -5,7 +5,6 @@ package io.github.varunvf.player.ui
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -103,7 +102,7 @@ fun QueueScreen(vm: MainViewModel, onBack: () -> Unit) {
         },
         snackbarHost = { MessageHost(vm) },
     ) { pad ->
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), state = list) {
+        LongList(Modifier.padding(pad).fillMaxSize(), state = list) {
             item(key = "about") {
                 Text(
                     songCount(rows.size) + if (player.shuffle) ". Shuffle is on, so they play in a random order" else "",
