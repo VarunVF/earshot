@@ -199,13 +199,23 @@ class Phone : TestRule {
                 if (isShown(words)) return
                 val list = device.findObjects(By.pkg(app).scrollable(true)).maxByOrNull { it.visibleBounds.height() } ?: return
                 try { list.scroll(direction, 0.6f) } catch (_: StaleObjectException) { }
+                pause(SETTLE_MS)
             }
         }
     }
 
-    /** Fills in the box called [label], or the only one there is. */
-    fun type(text: String, label: String? = null) {
-        val box = By.pkg(app).clazz("android.widget.EditText").let { if (label == null) it else it.desc(label) }
+    /** Turns on or off the switch beside these [words]. */
+    fun flip(words: String) {
+        if (!isShown(words)) scrollTo(words)
+        waitFor(USUAL_MS) {
+            val beside = all(exactly(words)).firstOrNull()?.visibleCenter?.y
+            device.findObjects(By.pkg(app).checkable(true)).firstOrNull { beside != null && beside in it.visibleBounds.top..it.visibleBounds.bottom }?.click()
+        } ?: throw AssertionError("There's no switch beside “$words”")
+    }
+
+    /** Fills in the box that's on the screen. */
+    fun type(text: String) {
+        val box = By.pkg(app).clazz("android.widget.EditText")
         waitFor(USUAL_MS) { device.findObject(box)?.also { it.text = text } } ?: throw AssertionError("There's no box to type in")
     }
 
@@ -235,6 +245,8 @@ class Phone : TestRule {
 
         /** The simulated phones are slow, above all the first time that something's opened. */
         const val LONG_MS = 40_000L
+        /** A tap on a list that's still moving only stops it. */
+        private const val SETTLE_MS = 700L
         private const val MOST_SCROLLS = 12
 
         /** Words above which a chord can go have a space after them, which nobody sees. */

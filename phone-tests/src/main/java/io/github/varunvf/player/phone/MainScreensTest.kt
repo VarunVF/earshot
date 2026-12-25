@@ -57,7 +57,7 @@ class MainScreensTest {
 
         tap("Lyrics")
         tap("Type or paste lyrics")
-        type("[00:01.00]Fold the morning into sails\n[00:03.50]Let the river take it", "Lyrics")
+        type("[00:01.00]Fold the morning into sails\n[00:03.50]Let the river take it")
         tap("Save")
         see("Let the river take it")
         picture("lyrics")
