@@ -21,6 +21,7 @@ import androidx.core.graphics.createBitmap
 import androidx.media3.common.Player
 import io.github.varunvf.player.data.CoverLoader.CoverSize
 import io.github.varunvf.player.playback.PlayButtonReceiver
+import io.github.varunvf.player.playback.outsideSong
 import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -73,9 +74,10 @@ class PlayerWidget : AppWidgetProvider() {
             val playing = player?.isPlaying == true
             val position = player?.currentPosition ?: 0
             val playingId = player?.currentMediaItem?.mediaId?.toLongOrNull()
+            val outside = player?.currentMediaItem?.outsideSong()
             return app.scope.launch {
-                val saved = if (playingId == null) app.queues.peekLastUsed() else null
-                val track = if (playingId != null) app.database.trackDao().get(playingId) else saved?.run { tracks.getOrNull(queue.currentIndex) }
+                val saved = if (playingId == null && outside == null) app.queues.peekLastUsed() else null
+                val track = outside ?: if (playingId != null) app.database.trackDao().get(playingId) else saved?.run { tracks.getOrNull(queue.currentIndex) }
                 val played = fraction(saved?.queue?.positionMs ?: position, track?.durationMs ?: 0)
                 val cover = track?.let { app.covers.load(it, CoverSize.Row).bitmap?.let(::rounded) }
                 manager.updateAppWidget(widgets, views(app, track?.title, track?.artist, cover, playing, played))

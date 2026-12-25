@@ -61,6 +61,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -173,6 +174,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** A song whose info screen should open. */
     var openingInfo by mutableStateOf<Long?>(null)
 
+    /** Set to open the player. */
+    var openingPlayer by mutableStateOf(false)
+
     /** Set to open the player with its practice tools. */
     var openingPractice by mutableStateOf(false)
 
@@ -196,10 +200,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
+            earshot.openRequest.filterNotNull().collectLatest { uri ->
+                setupDone.first { it == true } // Until then, there's no player on the screen to stop it with.
+                player.awaitConnection()
+                val song = library.songAt(uri)
+                earshot.openRequest.compareAndSet(uri, null)
+                when {
+                    song == null -> message = "That's a playlist. To add it, open Playlists and choose “Import M3U”"
+                    song.isOutside -> player.playOutside(song)
+                    else -> player.playTracks(listOf(song), 0, song.title)
+                }
+                if (song != null) openingPlayer = true
+            }
+        }
+        viewModelScope.launch {
             earshot.queues.kept.collect { message = "Kept your queue “$it”. It's under Queue" }
         }
         viewModelScope.launch {
-            player.failures.collect { message = "Couldn't play $it. Its file may have been moved or deleted" }
+            player.failures.collect {
+                val why = if (player.state.value.outside == null) "Its file may have been moved or deleted" else "Earshot may not know this kind of file"
+                message = "Couldn't play $it. $why"
+            }
         }
     }
 

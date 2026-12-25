@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.varunvf.player.playback.PlayerConnection
 
 /** One place in the queue. The same song can be in it more than once, so [key] tells them apart. */
 private data class QueueRow(val key: Long, val trackId: Long)
@@ -45,6 +46,7 @@ fun QueueScreen(vm: MainViewModel, onBack: () -> Unit) {
     val tracks by vm.tracks.collectAsStateWithLifecycle()
     val player by vm.player.state.collectAsStateWithLifecycle()
     val queues by vm.queues.collectAsStateWithLifecycle()
+    val file by vm.player.queuedFile.collectAsStateWithLifecycle()
     val byId = remember(tracks) { tracks.associateBy { it.id } }
 
     // A local copy, so songs move under the finger before the player hears about it.
@@ -83,11 +85,13 @@ fun QueueScreen(vm: MainViewModel, onBack: () -> Unit) {
         if (from != null && to >= 0 && to != from) vm.player.moveInQueue(from, to)
     }
 
-    val others = queues.drop(1)
+    // A file from outside plays by itself, and the last queue waits with the others.
+    val onlyFile = ids == listOf(PlayerConnection.OUTSIDE_ID)
+    val others = if (onlyFile) queues else queues.drop(1)
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(queues.firstOrNull()?.name ?: "Queue", maxLines = 1) },
+                title = { Text(queues.firstOrNull()?.name?.takeIf { !onlyFile } ?: "Queue", maxLines = 1) },
                 navigationIcon = { BackButton(onBack) },
                 actions = {
                     val songs = ids.mapNotNull(byId::get)
@@ -108,6 +112,13 @@ fun QueueScreen(vm: MainViewModel, onBack: () -> Unit) {
                 )
             }
             itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
+                file?.takeIf { row.trackId == PlayerConnection.OUTSIDE_ID }?.let {
+                    ListItem(
+                        onClick = { vm.player.skipTo(index) },
+                        supportingContent = { Text("Not in your library") },
+                        leadingContent = { CoverArt(it, size = 48.dp) },
+                    ) { Text(it.title, maxLines = 1) }
+                }
                 val track = byId[row.trackId] ?: return@itemsIndexed
                 val dragged = reorder.draggedKey == row.key
                 TrackRow(

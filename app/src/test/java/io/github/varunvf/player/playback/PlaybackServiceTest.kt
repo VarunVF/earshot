@@ -13,6 +13,7 @@ import androidx.media3.session.SessionToken
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.EarshotApp
+import io.github.varunvf.player.data.outsideSong
 import io.github.varunvf.player.data.track
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -131,6 +132,43 @@ class PlaybackServiceTest {
 
         connection.showChanges(songs[2])
         waitUntil("back to usual") { covers() == listOf(null, null, null) }
+    }
+
+    @Test
+    fun keepsTheQueueWhileAFileFromOutsidePlays() {
+        connection.playTracks(songs, 2, "All songs")
+        waitUntil("playing Lune") { connection.state.value.title == "Lune" && app.livePlayer?.playWhenReady == true }
+        val file = outsideSong("content://files/7", "Take 3", "Me")
+        connection.playOutside(file)
+        waitUntil("playing Take 3") { connection.state.value.outside == file && app.livePlayer?.playWhenReady == true }
+        assertEquals("content://files/7", app.livePlayer?.currentMediaItem?.localConfiguration?.uri.toString())
+        assertEquals(listOf(PlayerConnection.OUTSIDE_ID), connection.queue.value)
+        app.livePlayer?.pause() // Which writes down the queue's place, if there is one.
+        waitUntil("paused") { app.livePlayer?.playWhenReady == false }
+        val saved = runBlocking { app.queues.peekLastUsed() }!!
+        assertEquals("All songs", saved.queue.name)
+        assertEquals(listOf(1L, 2L, 3L), saved.tracks.map { it.id })
+        assertEquals(2, saved.queue.currentIndex)
+
+        connection.switchQueue(saved.queue.id)
+        waitUntil("back to Lune") { connection.state.value.title == "Lune" && connection.queue.value.size == 3 }
+        assertEquals(null, connection.queuedFile.value)
+    }
+
+    @Test
+    fun savesSongsQueuedAfterAFileFromOutsideInAQueueOfTheirOwn() {
+        connection.playTracks(songs, 2, "All songs")
+        waitUntil("playing Lune") { connection.state.value.title == "Lune" }
+        connection.playOutside(outsideSong("content://files/7", "Take 3"))
+        waitUntil("playing Take 3") { connection.state.value.outside != null }
+        connection.enqueue(songs.take(2), next = false)
+        waitUntil("queued") { connection.queue.value == listOf(PlayerConnection.OUTSIDE_ID, 1L, 2L) }
+        waitUntil("saved") { runBlocking { app.queues.peekLastUsed() }?.tracks?.map { it.id } == listOf(1L, 2L) }
+        connection.skipTo(2)
+        waitUntil("playing Harbour") { connection.state.value.title == "Harbour" }
+        app.livePlayer?.pause()
+        waitUntil("place saved") { runBlocking { app.queues.peekLastUsed() }?.queue?.currentIndex == 1 }
+        assertEquals(2, runBlocking { app.database.queueDao().getAll() }.size)
     }
 
     /** As the heart in the notification does. */
