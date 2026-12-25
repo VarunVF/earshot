@@ -19,13 +19,16 @@
 </head>
 <body>
 
-<header class="hero" id="top">
+<div class="bar">
   <nav aria-label="Main">
     <a class="brand" href="#top"><img src="img/icon.png" alt="" width="40" height="40">Earshot</a>
     <a href="#features">Features</a>
     <a href="#install">Install</a>
     <a href="https://github.com/VarunVF/earshot">GitHub</a>
   </nav>
+</div>
+
+<header class="hero">
   <div class="wrap">
     <div class="pitch">
       <h1>The music player for people who play along</h1>
@@ -184,5 +187,12 @@
     <span>The songs and artists in the pictures are made up.</span>
   </div>
 </footer>
+<script>
+// The bar gets slimmer once the page has moved. "#top" needs no id: browsers take it to mean the top of the page.
+const bar = document.querySelector('.bar');
+const slim = () => bar.classList.toggle('top', !bar.classList.toggle('slim', scrollY > 24));
+addEventListener('scroll', slim, { passive: true });
+slim();
+</script>
 </body>
 </html>
