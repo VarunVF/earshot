@@ -68,6 +68,7 @@ import io.github.varunvf.player.chords.ChordShape
 import io.github.varunvf.player.chords.ChordShapes
 import io.github.varunvf.player.chords.ChordSheet
 import io.github.varunvf.player.data.SettingsStore
+import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.isSung
 import io.github.varunvf.player.tuner.Tuning
 import kotlinx.coroutines.Dispatchers
@@ -75,7 +76,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 /** What the chord sheet can open. */
-class ChordsActions(val onType: () -> Unit, val onEditText: () -> Unit, val onMove: () -> Unit)
+class ChordsActions(val onType: () -> Unit, val onEditText: () -> Unit, val onMove: () -> Unit, val onTune: (Track) -> Unit = {})
 
 /**
  * A chord sheet that follows the song, with the shapes of the chord to play now and the next two. Practice mode is on
@@ -114,6 +115,7 @@ fun ChordsScreen(vm: MainViewModel, trackId: Long, actions: ChordsActions, onBac
                 },
                 navigationIcon = { BackButton(practised.leave) },
                 actions = {
+                    TunerButton(vm, song, actions.onTune)
                     if (sheet != null) {
                         OverflowMenu(
                             listOf(

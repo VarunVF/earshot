@@ -184,7 +184,9 @@ class SheetTest {
             ),
             timing,
         )
-        assertEquals(listOf("Hard bit · Same bit", "Middle of a bar"), labels.map { it.text })
+        // The score says the last one itself, but it can still be tapped.
+        assertEquals(listOf("Hard bit · Same bit", "Middle of a bar", ""), labels.map { it.text })
+        assertEquals(listOf(listOf("Hard bit", "Same bit"), listOf("Middle of a bar"), listOf("verse")), labels.map { l -> l.sections.map { it.name } })
         val box = checkNotNull(layout.boxes[2])
         assertEquals(box.left.toFloat() to box.top.toFloat(), labels[0].x to labels[0].top)
         assertTrue(labels[1].x > checkNotNull(layout.boxes[5]).left + 100)

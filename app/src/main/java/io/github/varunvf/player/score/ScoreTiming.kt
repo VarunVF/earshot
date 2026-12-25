@@ -1,5 +1,7 @@
 package io.github.varunvf.player.score
 
+import kotlin.math.abs
+
 /** A bar as it's played. A bar inside a repeat is played more than once. */
 data class PlayedBar(
     /** Which bar on the page, from 0. */
@@ -53,6 +55,21 @@ class ScoreTiming(
     fun barAt(songMs: Double): Int {
         val at = scoreMs(songMs)
         return bars.indexOfLast { it.startMs <= at + ROUNDING_MS }.coerceAtLeast(0)
+    }
+
+    /** When the played [bars] start and end in the recording, in whole milliseconds. */
+    fun songRange(bars: IntRange): LongRange =
+        songMs(this.bars[bars.first].startMs).toLong().coerceAtLeast(0)..songMs(this.bars[bars.last].endMs).toLong()
+
+    /**
+     * The played bars from one bar on the page to another, whichever is first. Bars in a repeat are played more than once,
+     * so it's the time through that's nearest to [nowMs] in the song. Null if they're never played in that order.
+     */
+    fun barsBetween(one: Int, other: Int, nowMs: Double): IntRange? {
+        val starts = bars.indices.filter { bars[it].bar == minOf(one, other) }.sortedBy { abs(songMs(bars[it].startMs) - nowMs) }
+        return starts.firstNotNullOfOrNull { start ->
+            (start..bars.lastIndex).firstOrNull { bars[it].bar == maxOf(one, other) }?.let { start..it }
+        }
     }
 
     private fun convert(at: Double, from: List<Double>, to: List<Double>, single: Double): Double {

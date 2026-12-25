@@ -69,6 +69,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -740,6 +741,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             settings.setMetronome(new)
         }
     }
+
+    /** Which of the player's tools already have something for a song. Its file may have to be read for the lyrics, so they come last. */
+    fun toolsFor(track: Track): Flow<SongTools> = combine(
+        lyricsFor(track).map { it.lyrics?.lines.orEmpty().isNotEmpty() }.onStart { emit(false) },
+        sectionsFor(track.id),
+        earshot.database.chordsDao().observe(track.id),
+        earshot.database.scoreDao().observeHasOne(track.id),
+    ) { lyrics, sections, chords, score -> SongTools(lyrics, sections.isNotEmpty(), chords != null, score) }
 
     /** Null if the user hasn't given the song a tuning or a capo. */
     fun tuningFor(trackId: Long): Flow<SongTuning?> = earshot.database.tuningDao().observe(trackId)

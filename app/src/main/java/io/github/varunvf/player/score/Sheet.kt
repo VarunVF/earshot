@@ -276,8 +276,11 @@ data class Stop(val scoreMs: Double, val x: Double, val played: Int)
 /** Where the cursor should be drawn. */
 data class CursorAt(val x: Float, val top: Float, val bottom: Float, val played: Int)
 
-/** The name of a section of the song, or more than one if they're the same bars again. It goes above [top]. */
-data class SheetLabel(val text: String, val x: Float, val top: Float)
+/**
+ * The name of a section of the song, or more than one if they start at the same place. It goes above [top]. [text] is empty
+ * if the score says the name itself.
+ */
+data class SheetLabel(val text: String, val x: Float, val top: Float, val sections: List<Section>)
 
 /** One part, laid out for one width of screen. */
 class SheetLayout(
@@ -327,7 +330,7 @@ class SheetLayout(
         .filter { it.endMs > timing.songMs(bars.first().startMs) && it.startMs < timing.songMs(bars.last().endMs) }
         .mapNotNull { section -> labelAt(section, timing) }
         .groupBy { it.x to it.top }
-        .map { (at, same) -> SheetLabel(same.map { it.text }.distinct().joinToString(" · "), at.first, at.second) }
+        .map { (at, same) -> SheetLabel(same.map { it.text }.filter { it.isNotEmpty() }.distinct().joinToString(" · "), at.first, at.second, same.flatMap { it.sections }) }
         .sortedWith(compareBy({ it.top }, { it.x }))
 
     private fun labelAt(section: Section, timing: ScoreTiming): SheetLabel? {
@@ -339,13 +342,18 @@ class SheetLayout(
         val bar = bars[played].bar
         val box = boxes[bar] ?: return null
         val atStart = played != near || into < LOOSE
-        if (atStart && headings[bar].equals(section.name.trim(), ignoreCase = true)) return null
-        return SheetLabel(section.name, if (atStart) box.left.toFloat() else cursor(at)?.x ?: return null, box.top.toFloat())
+        val said = atStart && headings[bar].equals(section.name.trim(), ignoreCase = true)
+        return SheetLabel(if (said) "" else section.name, if (atStart) box.left.toFloat() else cursor(at)?.x ?: return null, box.top.toFloat(), listOf(section))
     }
 
     /** The bar on the page at a point, or null if there isn't one. */
     fun barAt(x: Float, y: Float): Int? =
         boxes.indexOfFirst { it != null && x >= it.left && x < it.right && y >= it.top - NEAR && y <= it.bottom + NEAR }.takeIf { it >= 0 }
+
+    /** The bar on the page that's nearest to a point. Being on the right line matters most. */
+    fun barNear(x: Float, y: Float): Int? = boxes.indices.filter { boxes[it] != null }.minWithOrNull(
+        compareBy({ boxes[it]!!.run { maxOf(top - y, y - bottom, 0.0) } }, { boxes[it]!!.run { maxOf(left - x, x - right, 0.0) } }),
+    )
 
     private companion object {
         const val NEAR = 24

@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.net.Uri
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -12,6 +13,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -27,18 +29,29 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.MediaController
+import androidx.media3.session.MediaSession
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.EarshotApp
+import io.github.varunvf.player.data.Section
 import io.github.varunvf.player.data.SongTuning
 import io.github.varunvf.player.data.allowManyTagReads
 import io.github.varunvf.player.data.track
 import io.github.varunvf.player.playback.PlaybackService
+import io.github.varunvf.player.playback.PlayerConnection
 import io.github.varunvf.player.playback.PlayerUiState
 import io.github.varunvf.player.playback.toMediaItem
 import io.github.varunvf.player.score.BarMark
@@ -67,7 +80,9 @@ class ScoreScreenTest {
     private val song = track(1, "Harbour Steps", "Earshot", durationMs = 64_000)
     private lateinit var player: ExoPlayer
     private lateinit var scores: ScoreViewModel
+    private lateinit var connection: PlayerConnection
     private var left = false
+    private var tuning: Long? = null
     private var opened by mutableIntStateOf(0)
     private var textSize by mutableFloatStateOf(1f)
 
@@ -93,12 +108,13 @@ class ScoreScreenTest {
         player.seekTo(6_000)
         app.livePlayer = player
         val vm = MainViewModel(app)
+        connection = vm.player
         // Nothing's connected to the service, so say what it would.
         val state = vm.player.javaClass.getDeclaredField("_state").apply { isAccessible = true }
         @Suppress("UNCHECKED_CAST")
         (state.get(vm.player) as MutableStateFlow<PlayerUiState>).value = PlayerUiState(mediaId = "1", title = song.title, durationMs = song.durationMs)
         scores = ScoreViewModel(app)
-        compose.setContent { EarshotTheme { WithTextSize(textSize) { key(opened) { if (opened > 0) ScoreScreen(vm, song.id, { left = true }, scores) } } } }
+        compose.setContent { EarshotTheme { WithTextSize(textSize) { key(opened) { if (opened > 0) ScoreScreen(vm, song.id, { left = true }, scores) { tuning = it.id } } } } }
         until { app.practice.state.value != null }
         opened++
         until { scores.layout != null }
@@ -178,7 +194,7 @@ class ScoreScreenTest {
     }
 
     private fun assertButtonsFit(rows: Int) {
-        val buttons = listOf("Play", "Speed: less", "Speed: more", "Bars in the loop: less", "Bars in the loop: more", "Stop looping")
+        val buttons = listOf("Play", "Speed, 100%", "Bars in the loop: less", "Bars in the loop: more", "Stop looping")
             .map { compose.onNodeWithContentDescription(it).assertWidthIsAtLeast(40.dp).fetchSemanticsNode().boundsInRoot }
         assertEquals(rows, buttons.map { it.center.y.roundToInt() }.distinct().size)
         assertEquals("$buttons", buttons, buttons.sortedWith(compareBy({ it.center.y }, { it.left })))
@@ -190,7 +206,7 @@ class ScoreScreenTest {
     @Config(qualifiers = "w360dp-h740dp")
     fun `keeps its buttons in one row on a phone`() {
         app.practice.change { it.withParts(listOf(3_000L..3_000L + 2069 * 12)).copy(speed = 100) }
-        compose.onNodeWithContentDescription("Looping 12 bars").assertTextEquals("12")
+        compose.onNodeWithContentDescription("Looping 12 bars").assertTextEquals("12 bars")
         assertButtonsFit(rows = 1)
         textSize = 1.15f
         assertButtonsFit(rows = 1)
@@ -211,6 +227,107 @@ class ScoreScreenTest {
         // It has to keep its size beside everything else.
         compose.onNodeWithContentDescription("Stop looping").assertWidthIsAtLeast(40.dp).performClick()
         compose.onNodeWithText("Loop this bar").assertIsDisplayed()
+    }
+
+    /** The middle of a bar, while the top of the score is in view. */
+    private fun middleOf(bar: Int) = checkNotNull(scores.layout?.boxes?.get(bar)).run { Offset(((left + right) / 2).toFloat(), ((top + bottom) / 2).toFloat()) }
+
+    private fun goToTop() {
+        player.seekTo(0)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+    }
+
+    /** When some bars start and end in the song. They're 2069 ms long, from three seconds in. */
+    private fun bars(from: Int, to: Int) = checkNotNull(scores.timing).songRange(from..to).let { it.first to it.last }
+
+    @Test
+    fun `loops the bars that are held and dragged across`() {
+        goToTop()
+        val score = compose.onNodeWithContentDescription("Score")
+        score.performTouchInput {
+            down(middleOf(1))
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            moveTo(middleOf(2))
+        }
+        // Not until the finger is lifted.
+        assertEquals(null to null, loop)
+        score.performTouchInput { up() }
+        compose.waitForIdle()
+        assertEquals(bars(1, 2), loop)
+        assertEquals("From the start of the loop", bars(1, 2).first, player.currentPosition)
+
+        // Backwards works too, and a hold by itself is one bar.
+        goToTop()
+        score.performTouchInput {
+            down(middleOf(2))
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            moveTo(middleOf(1))
+            moveTo(middleOf(0))
+            up()
+        }
+        compose.waitForIdle()
+        assertEquals(bars(0, 2), loop)
+        goToTop()
+        score.performTouchInput { longClick(middleOf(1)) }
+        compose.waitForIdle()
+        assertEquals(bars(1, 1), loop)
+    }
+
+    @Test
+    fun `still goes to a bar that's tapped, and scrolls`() {
+        // The song has no sound here, so the player would say that it can't be moved through.
+        val seekable = object : ForwardingPlayer(player) {
+            override fun getAvailableCommands() = Player.Commands.Builder().addAllCommands().build()
+            override fun isCommandAvailable(command: Int) = true
+        }
+        val session = MediaSession.Builder(app, seekable).build()
+        val connecting = MediaController.Builder(app, session.token).buildAsync()
+        until { shadowOf(Looper.getMainLooper()).idle(); connecting.isDone }
+        connection.javaClass.getDeclaredField("controller").apply { isAccessible = true }.set(connection, connecting.get())
+        goToTop()
+        val score = compose.onNodeWithContentDescription("Score")
+        score.performTouchInput { click(middleOf(2)) }
+        until { shadowOf(Looper.getMainLooper()).idle(); player.currentPosition > 0 }
+        assertEquals(bars(2, 2).first, player.currentPosition)
+        score.performTouchInput { swipeUp() }
+        compose.waitForIdle()
+        assertEquals(bars(2, 2).first, player.currentPosition)
+        assertEquals(null to null, loop)
+        connecting.get().release()
+        session.release()
+    }
+
+    @Test
+    fun `loops a section when its name is tapped`() {
+        runBlocking { app.database.practiceDao().saveSection(Section(0, song.id, "Tricky bit", bars(2, 4).first, bars(2, 4).second)) }
+        until { compose.onAllNodesWithContentDescription("Loop Tricky bit").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Loop Tricky bit").performClick()
+        compose.waitForIdle()
+        assertEquals(bars(2, 4), loop)
+        assertEquals(bars(2, 4).first, player.currentPosition)
+        compose.onNodeWithContentDescription("Stop looping Tricky bit").performClick()
+        compose.waitForIdle()
+        assertEquals(null to null, loop)
+    }
+
+    /** Typing one is in [NumberEntryTest]. */
+    @Test
+    fun `picks or nudges the speed`() {
+        val speed = { app.practice.state.value?.practice?.speed }
+        compose.onNodeWithContentDescription("Speed, 100%").performClick()
+        compose.onNodeWithText("70%").performClick()
+        assertEquals(70, speed())
+        compose.onNodeWithText("80%").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Speed, 70%").performClick()
+        compose.onNodeWithContentDescription("Speed: more").performClick()
+        assertEquals(75, speed())
+    }
+
+    @Test
+    fun `opens the tuner for the song`() {
+        compose.onNodeWithContentDescription("Tuner").performClick()
+        assertEquals(song.id, tuning)
     }
 
     @Test
