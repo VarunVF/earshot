@@ -310,7 +310,7 @@ private fun Controls(
             return@Row
         }
         PlayerTool("Lyrics", EarshotIcons.Lyrics, pane == PlayerPane.Lyrics, { toggle(PlayerPane.Lyrics) }, each)
-        PlayerTool("Practice", EarshotIcons.Metronome, false, { toggle(PlayerPane.Practice) }, each)
+        PlayerTool("Practice", EarshotIcons.Practice, false, { toggle(PlayerPane.Practice) }, each)
         PlayerTool("Score", EarshotIcons.Score, false, { track?.let(onOpenScore) }, each)
         PlayerTool("Queue", EarshotIcons.Queue, false, onOpenQueue, each)
     }
