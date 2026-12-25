@@ -81,7 +81,7 @@ To get updates, add this repo to [Obtainium](https://github.com/ImranR98/Obtaini
 > [!NOTE]
 > Earshot is built with AI, using [Claude Code](https://claude.com/claude-code).
 >
-> Earshot is new. The features added since 0.2.0 pass automated tests but haven't been tried on a phone or in a car yet. Please [report anything that goes wrong](https://github.com/VarunVF/earshot/issues).
+> Earshot is new. New versions are tried on simulated phones before they're released, but some features haven't been used much on a real phone or in a car yet. Please [report anything that goes wrong](https://github.com/VarunVF/earshot/issues).
 
 ## What's next
 
@@ -103,6 +103,8 @@ Before opening a pull request, run the checks that CI runs:
 ```bash
 ./gradlew lintDebug testDebugUnitTest checkReleaseNoNetworkPermissions
 ```
+
+CI also uses the release build on simulated phones, with Android 8 and 16, the way a person would: tuning up, looping a part, following tabs, scores and chord sheets, and opening the other screens. A release only goes out once this has passed on the same APK. To run it yourself, start an emulator and build both APKs, then run `scripts/test-on-phone.sh earshot.apk phone-tests.apk`. It removes the Earshot that's on the phone, so don't use your own. When you add a screen or change what a button says, update the tests in `phone-tests`.
 
 If you change the database, raise its version number and add a migration, so updates keep people's notes and playlists. The build saves each version's schema in `app/schemas`; commit those files too.
 

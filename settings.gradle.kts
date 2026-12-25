@@ -22,3 +22,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Earshot"
 include(":app")
+include(":phone-tests")

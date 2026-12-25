@@ -17,13 +17,18 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
+# The release only goes out once the same APK has worked on simulated phones.
 jobs:
-  release:
-    name: Build signed APK and publish release
+  build:
+    name: Build signed APK
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      tag: ${{ steps.version.outputs.tag }}
+      code: ${{ steps.version.outputs.code }}
     steps:
       - uses: actions/checkout@v7
 
@@ -102,12 +107,58 @@ jobs:
           cp "$apk" "earshot-$VERSION.apk"
           sha256sum "earshot-$VERSION.apk" > SHA256SUMS.txt
 
+      - name: Put the APK where the phone tests look for it
+        env:
+          VERSION: ${{ steps.version.outputs.name }}
+        run: |
+          mkdir for-phones
+          cp "earshot-$VERSION.apk" for-phones/earshot.apk
+          cp phone-tests/build/outputs/apk/release/phone-tests-release.apk for-phones/phone-tests.apk
+          # Says what the short names in a crash report stand for.
+          cp app/build/outputs/mapping/release/mapping.txt for-phones/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: for-phones
+          path: for-phones
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: |
+            earshot-*.apk
+            SHA256SUMS.txt
+
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks"
+
+  phones:
+    name: Simulated phones
+    needs: build
+    uses: ./.github/workflows/phone-tests.yml
+
+  publish:
+    name: Publish release
+    needs: [build, phones]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # For the overview of what's new.
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: release
+
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.version.outputs.name }}
-          TAG: ${{ steps.version.outputs.tag }}
-          CODE: ${{ steps.version.outputs.code }}
+          VERSION: ${{ needs.build.outputs.name }}
+          TAG: ${{ needs.build.outputs.tag }}
+          CODE: ${{ needs.build.outputs.code }}
         run: |
           # Creates the tag on this commit if it doesn't exist yet (the "Run workflow" route).
           gh release create "$TAG" "earshot-$VERSION.apk" SHA256SUMS.txt \
@@ -115,7 +166,3 @@ jobs:
             --title "Earshot $VERSION" \
             --notes-file "fastlane/metadata/android/en-US/changelogs/$CODE.txt" \
             --generate-notes
-
-      - name: Remove signing key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/release.jks"

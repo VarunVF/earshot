@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Finds Earshot and what it puts on the screen. -->
+    <queries>
+        <package android:name="io.github.varunvf.player" />
+        <package android:name="io.github.varunvf.player.debug" />
+    </queries>
+
+    <application />
+</manifest>
