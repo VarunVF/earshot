@@ -1,5 +1,7 @@
 package io.github.varunvf.player.phone
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.media.MediaScannerConnection
 import android.os.Environment
@@ -213,9 +215,14 @@ class Phone : TestRule {
         } ?: throw AssertionError("There's no switch beside “$words”")
     }
 
-    /** Fills in the box called [label], or the only one there is. Android sees the big boxes that scroll as lists, so those need a label. */
-    fun type(text: String, label: String? = null) {
-        val box = By.pkg(app).let { if (label == null) it.clazz("android.widget.EditText") else it.desc(label) }
+    /** Copies [text], as if from a website, for the bigger boxes that have a Paste button. */
+    fun copy(text: String) = instrumentation.runOnMainSync {
+        instrumentation.context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Copied", text))
+    }
+
+    /** Fills in the box that's on the screen. */
+    fun type(text: String) {
+        val box = By.pkg(app).clazz("android.widget.EditText")
         waitFor(USUAL_MS) { device.findObject(box)?.also { it.text = text } } ?: throw AssertionError("There's no box to type in")
     }
 
