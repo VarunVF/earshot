@@ -41,8 +41,11 @@ nav a:not(.brand):hover{text-decoration:underline}
 .quiet{font-weight:600;padding-block:10px}
 .pitch .small{margin-top:20px}
 .stand{position:relative;height:clamp(520px,54vw,700px)}
-.record{position:absolute;width:clamp(560px,66vw,900px);left:8%;top:4%;max-width:none}
-.loop{transform-origin:54px 54px;animation:turn 14s linear infinite}
+.record{aspect-ratio:1;position:absolute;width:clamp(560px,66vw,900px);left:8%;top:4%;max-width:none}
+.record svg{display:block;width:100%}
+/* A picture of its own, no bigger than the arc, so that the graphics chip turns it and nothing is redrawn. The origin is the middle of the record. */
+.loop{position:absolute;left:54.167%;top:11.111%;width:34.722%;max-width:none;transform-origin:-12% 65.625%;will-change:transform;animation:turn 14s linear infinite}
+.paused .loop{animation-play-state:paused}
 @keyframes turn{to{transform:rotate(360deg)}}
 
 .phone{width:100%;max-width:330px;border-radius:38px;border:9px solid #0b0b0d;background:#141417;box-shadow:0 0 0 1.5px #3a3a42,0 30px 50px -20px rgba(26,8,2,.55)}
