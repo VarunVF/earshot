@@ -1,0 +1,8 @@
+A metronome that works by itself, without a song.
+
+- Open it from the library, beside the tuning fork
+- Type the tempo, tap it or drag it, from 30 to 300 bpm
+- Tap each beat of the bar to make it loud, normal or silent, and add eighths, triplets or sixteenths
+- The beats light up, and the screen stays on while it plays. It stops when you leave it, or for a call
+
+Practice has a new icon in the player, because the old one was a metronome. Updating keeps your library.

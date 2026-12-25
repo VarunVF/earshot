@@ -11,6 +11,7 @@ Earshot plays the music files on your phone. It has no internet permission, so A
 
 <b>For people who play along</b>
 - A tuner for any instrument, which finds the string you play on a guitar, bass or ukulele, for Drop D and other tunings
+- A metronome that works by itself, with a sound for each beat of the bar
 - A tuning and capo saved with each song
 - Loop part of a song, slow it down, change its key, and count in
 - Save sections by name, and let the speed go up as you repeat

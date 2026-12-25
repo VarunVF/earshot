@@ -38,6 +38,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 ### For playing along
 
 - **Tuner.** It names any note and shows how sharp or flat it is, from a bass to a piccolo, and can show notes as B♭, E♭, F and A instruments read them. For a guitar, bass or ukulele, it finds the string you play, says which way to tune it and ticks it once it's in tune, for Drop D, DADGAD and other tunings, or your own. With Auto off, you pick the string. Set A to any pitch from 400 to 480 Hz.
+- **Metronome.** It clicks by itself, without a song, at 30 to 300 beats a minute. Type the tempo or tap it. Make each beat of the bar loud, normal or silent, and add eighths, triplets or sixteenths.
 - **A tuning and capo for each song**, such as “Drop D, capo 2”, shown in Practice and Stage mode. The tuner opens with that song's strings. Tabs written as text are played in it too, and Earshot tells you if one was written for another tuning.
 - **Practice mode.** Loop part of a song on its waveform, slow it down, change its key, and get a gap or a count-in before each repeat. Tap any number to type it, and pick up where you left off next time.
 - **Sections and speed trainer.** Mark parts of a song as it plays, loop several in a row, and let the speed go up as you repeat.
