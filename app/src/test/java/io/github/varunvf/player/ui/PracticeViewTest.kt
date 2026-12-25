@@ -3,7 +3,10 @@ package io.github.varunvf.player.ui
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -17,10 +20,13 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.data.LyricLine
 import io.github.varunvf.player.data.Lyrics
+import io.github.varunvf.player.data.Section
+import io.github.varunvf.player.data.SongTuning
 import io.github.varunvf.player.data.allowManyTagReads
 import io.github.varunvf.player.data.track
 import io.github.varunvf.player.playback.PlaybackService
 import io.github.varunvf.player.playback.PlayerUiState
+import io.github.varunvf.player.playback.PracticeState
 import io.github.varunvf.player.playback.toMediaItem
 import io.github.varunvf.player.ui.theme.EarshotTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -247,5 +253,58 @@ class PracticeViewTest {
             goBack()
             assertInPlayer()
         }
+    }
+
+    @Test
+    fun tunerOpensFromTheCoverAndTheScore() {
+        loopAndSlowDown()
+        openScore()
+        val before = app.practice.state.value!!.practice
+        compose.onNodeWithContentDescription("Tuner").performClick()
+        waitFor(hasText("Tuner"))
+        tapArrow()
+        // The score again, with the loop and speed as they were.
+        waitFor(hasText("Choose pictures"))
+        assertEquals(before, app.practice.state.value?.practice)
+        tapArrow()
+        compose.onNodeWithContentDescription("Show the cover").performClick()
+        compose.onNodeWithContentDescription("Tuner").performClick()
+        waitFor(hasText("Tuner"))
+        tapArrow()
+        assertInPlayer()
+        compose.onNodeWithContentDescription("Shuffle").assertExists()
+    }
+
+    @Test
+    fun marksTheToolsThatHaveSomething() {
+        compose.onNodeWithContentDescription("Show the cover").performClick()
+        fun added(tool: String) = hasText(tool) and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Added")
+        for (tool in listOf("Lyrics", "Practice", "Chords", "Score")) compose.onNode(added(tool)).assertDoesNotExist()
+        runBlocking {
+            app.notes.saveTypedLyrics(1, Lyrics(listOf(LyricLine(null, "Out on the tide"))))
+            app.database.practiceDao().saveSection(Section(0, 1, "Solo", 50_000, 60_000))
+            app.database.tuningDao().save(SongTuning(1, "38 45 50 55 59 64", capo = 2))
+        }
+        for (tool in listOf("Lyrics", "Practice")) waitFor(added(tool))
+        for (tool in listOf("Chords", "Score")) compose.onNode(added(tool)).assertDoesNotExist()
+        // The song's tuning is under its name, and opens the tuner.
+        waitFor(hasText("Drop D, capo 2"))
+        compose.onNodeWithText("Drop D, capo 2").performClick()
+        waitFor(hasText("Tuner"))
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h2000dp")
+    fun `keeps its buttons in place as the speed trainer goes up`() {
+        compose.runOnIdle { app.practice.change { it.copy(speed = 70, trainer = true) } }
+        fun top() = compose.onNodeWithContentDescription("Key: less").fetchSemanticsNode().positionInRoot.y
+        waitFor(hasText("Go back to 70%"))
+        compose.onNodeWithText("Go back to 70%").assertIsNotEnabled()
+        val before = top()
+        @Suppress("UNCHECKED_CAST")
+        val state = app.practice.javaClass.getDeclaredField("_state").apply { isAccessible = true }.get(app.practice) as MutableStateFlow<PracticeState?>
+        state.value = state.value?.copy(speed = 80)
+        compose.onNodeWithText("Go back to 70%").assertIsEnabled()
+        assertEquals(before, top())
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.varunvf.player.data.Practice
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -117,5 +118,23 @@ class NumberEntryTest {
         fun time(min: String, sec: String) = readTime(min, sec)
         assertEquals(listOf(65_300L, 75_000L, 120_000L, 500L), listOf(time("1", "5.3"), time("", "75"), time("2", ""), time("0", ",5")))
         assertEquals(listOf(null, null, null), listOf(time("1", "75"), time("-1", "5"), time("1", "x")))
+    }
+
+    @Test
+    fun picksNudgesOrTypesASpeed() {
+        var practice by mutableStateOf(Practice(trackId = 1))
+        compose.setContent { SpeedPicker(practice, practice.speed) { practice = it(practice) } }
+        compose.onNodeWithContentDescription("Speed, 100%").performClick()
+        compose.onNodeWithText("70%").performClick()
+        assertEquals(70, practice.speed)
+        // Picking one closes the list.
+        compose.onNodeWithText("80%").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Speed, 70%").performClick()
+        compose.onNodeWithContentDescription("Speed: more").performClick()
+        assertEquals(75, practice.speed)
+        compose.onNodeWithContentDescription("Type the speed, 75%").performClick()
+        type("63")
+        compose.onNodeWithText("Set").performClick()
+        assertEquals(63, practice.speed)
     }
 }

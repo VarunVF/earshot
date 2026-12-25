@@ -5,7 +5,10 @@ import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -70,6 +73,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -77,18 +81,22 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -96,9 +104,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.SavedScore
+import io.github.varunvf.player.data.Section
 import io.github.varunvf.player.data.SongTuning
 import io.github.varunvf.player.data.Track
-import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.playback.SongClock
 import io.github.varunvf.player.score.CursorAt
 import io.github.varunvf.player.score.Notation
@@ -106,6 +114,7 @@ import io.github.varunvf.player.score.Part
 import io.github.varunvf.player.score.ScoreShelf.Companion.arePictures
 import io.github.varunvf.player.score.ScoreTiming
 import io.github.varunvf.player.score.SheetColours
+import io.github.varunvf.player.score.SheetLabel
 import io.github.varunvf.player.score.SheetLayout
 import io.github.varunvf.player.score.TabTuning
 import io.github.varunvf.player.score.TextTab
@@ -116,7 +125,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** A tab or score that follows a song. Practice mode is on meanwhile, set up as the song was last left. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: ScoreViewModel = viewModel()) {
+fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: ScoreViewModel = viewModel(), onOpenTuner: (Track) -> Unit = {}) {
     val practised = rememberPractisedSong(vm, trackId, onBack, onLeave = { scores.hear(null) })
     val back = practised.leave
     val song = practised.song
@@ -160,6 +169,7 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
                 navigationIcon = { IconButton(onClick = back) { Icon(EarshotIcons.Back, contentDescription = "Back") } },
                 actions = {
                     if (pages != null && wide) PageButtons(pages, settingTurns = liningUp) { liningUp = true }
+                    TunerButton(vm, song, onOpenTuner)
                     if (sheet != null || pages != null) {
                         OverflowMenu(
                             listOfNotNull(
@@ -449,19 +459,40 @@ private fun Page(vm: MainViewModel, scores: ScoreViewModel, song: Track) {
         val practice by vm.practice.state.collectAsStateWithLifecycle()
         val cursor = cursor(vm, layout, timing, player.isPlaying, practice?.speed ?: 100)
         val list = rememberLazyListState()
-        TurnPages(list, layout, cursor)
+        /** The bars under the user's finger, as they're played, while they pick what to loop. */
+        var picking by remember(layout, timing) { mutableStateOf<IntRange?>(null) }
+        TurnPages(list, layout, cursor, held = picking != null)
         val loop = practice?.practice?.let { p ->
             val from = p.loopStartMs
             val to = p.loopEndMs
             if (from == null || to == null) null else timing.barsIn(from, to)
         }
-        val looped = loop?.map { timing.bars[it].bar }?.toSet().orEmpty()
+        val looped = (picking ?: loop)?.map { timing.bars[it].bar }?.toSet().orEmpty()
         val on = MaterialTheme.colorScheme.primary
         val mine = MaterialTheme.colorScheme.secondary
         val names = remember(layout, timing, sections) { layout.labels(sections.orEmpty(), timing) }
-        val measurer = rememberTextMeasurer()
-        val nameStyle = MaterialTheme.typography.labelMedium.copy(color = mine)
-        LazyColumn(Modifier.fillMaxSize().semantics { contentDescription = "Score" }, list) {
+        val haptics = LocalHapticFeedback.current
+        val touch = Modifier.pointerInput(layout, timing) {
+            barGestures(
+                list,
+                layout,
+                onTap = { bar -> onBar(vm, timing, bar) },
+                onPick = { from, to ->
+                    val bars = timing.barsBetween(from, to, vm.exactPosition().toDouble())
+                    if (bars != picking) haptics.performHapticFeedback(if (picking == null) HapticFeedbackType.LongPress else HapticFeedbackType.SegmentTick)
+                    picking = bars
+                },
+                onDone = { keep ->
+                    picking?.takeIf { keep }?.let { bars ->
+                        val range = timing.songRange(bars)
+                        vm.practice.change { it.withParts(listOf(range)) }
+                        if (vm.exactPosition() !in range) vm.practice.goToLoopStart()
+                    }
+                    picking = null
+                },
+            )
+        }
+        LazyColumn(touch.fillMaxSize().semantics { contentDescription = "Score" }, list) {
             itemsIndexed(layout.pieces, key = { _, piece -> piece.id }) { index, piece ->
                 val below = layout.pieces.getOrNull(index + 1)?.y ?: layout.height
                 val image by produceState<Bitmap?>(null, layout, piece.id) { value = scores.draw(layout, piece) }
@@ -469,27 +500,11 @@ private fun Page(vm: MainViewModel, scores: ScoreViewModel, song: Track) {
                     Modifier
                         .fillMaxWidth()
                         .height(with(LocalDensity.current) { (below - piece.y).toDp() })
-                        .pointerInput(layout, timing) {
-                            detectTapGestures { at ->
-                                layout.barAt(at.x, at.y + piece.y)?.let { bar -> onBar(vm, timing, bar) }
-                            }
-                        }
                         .drawBehind {
                             for (bar in looped) {
                                 val box = layout.boxes[bar] ?: continue
                                 if (box.bottom < piece.y || box.top > below) continue
                                 drawRect(mine, Offset(box.left.toFloat(), box.top.toFloat() - piece.y), Size((box.right - box.left).toFloat(), (box.bottom - box.top).toFloat()), alpha = 0.14f)
-                            }
-                            for ((i, name) in names.withIndex()) {
-                                if (name.top < piece.y || name.top >= below) continue
-                                val end = names.getOrNull(i + 1)?.takeIf { it.top == name.top }?.x ?: size.width
-                                val room = (end - name.x - 14.dp.toPx()).toInt()
-                                if (room <= 0) continue
-                                val text = measurer.measure(name.text, nameStyle, TextOverflow.Ellipsis, maxLines = 1, constraints = Constraints(maxWidth = room))
-                                val high = text.size.height + 2.dp.toPx()
-                                val top = name.top - piece.y - high - 2.dp.toPx()
-                                drawRoundRect(mine, Offset(name.x, top), Size(text.size.width + 12.dp.toPx(), high), CornerRadius(6.dp.toPx()), alpha = 0.14f)
-                                drawText(text, topLeft = Offset(name.x + 6.dp.toPx(), top + 1.dp.toPx()))
                             }
                             image?.let { drawImage(it.asImageBitmap(), Offset(piece.x.toFloat(), 0f)) }
                             val at = cursor.value ?: return@drawBehind
@@ -497,8 +512,103 @@ private fun Page(vm: MainViewModel, scores: ScoreViewModel, song: Track) {
                             val thick = 3.dp.toPx()
                             drawRoundRect(on, Offset(at.x - thick / 2, at.top - piece.y), Size(thick, at.bottom - at.top), CornerRadius(thick / 2), alpha = 0.85f)
                         },
-                )
+                ) {
+                    for ((i, name) in names.withIndex()) {
+                        if (name.top < piece.y || name.top >= below) continue
+                        val end = names.getOrNull(i + 1)?.takeIf { it.top == name.top }?.x ?: width.toFloat()
+                        SectionName(name, practice?.practice, room = end - name.x, bottom = name.top - piece.y) { section ->
+                            vm.practice.change { it.withParts(listOfNotNull(section?.let { s -> s.startMs..s.endMs })) }
+                            if (section != null) vm.practice.goToLoopStart()
+                        }
+                    }
+                }
             }
+        }
+    }
+}
+
+/**
+ * A section's name above the bar it starts in. Tapping it loops the section, and again stops. Where several start
+ * together, each tap goes on to the next one. It ends at [bottom], in pixels, and is no wider than [room].
+ */
+@Composable
+private fun SectionName(label: SheetLabel, practice: Practice?, room: Float, bottom: Float, onLoop: (Section?) -> Unit) {
+    val colours = MaterialTheme.colorScheme
+    val on = label.sections.indexOfFirst { practice?.loopStartMs == it.startMs && practice.loopEndMs == it.endMs && practice.parts == null }
+    val next = label.sections.getOrNull(on + 1)
+    val said = next?.let { "Loop ${it.name}" } ?: "Stop looping ${label.sections[on].name}"
+    val colour = if (on >= 0) colours.onSecondary else colours.secondary
+    Row(
+        Modifier
+            .layout { measurable, constraints ->
+                val placed = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxWidth = (room - 2.dp.toPx()).toInt().coerceAtLeast(0)))
+                layout(placed.width, placed.height) { placed.place(label.x.toInt(), (bottom - 2.dp.toPx()).toInt() - placed.height) }
+            }
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (on >= 0) colours.secondary else colours.secondary.copy(alpha = 0.14f))
+            .clickable(onClickLabel = said, role = Role.Button) { onLoop(next) }
+            .semantics { contentDescription = said }
+            .padding(horizontal = 6.dp, vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        // The score may say the name itself.
+        if (label.text.isNotEmpty()) {
+            Text(label.text, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelMedium, color = colour, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(EarshotIcons.Repeat, contentDescription = null, Modifier.size(14.dp), tint = colour)
+    }
+}
+
+/**
+ * Tapping a bar, or holding one and dragging to others. [onPick] gets the bar that was held and the one under the finger
+ * now, then [onDone] whether to keep them. Near the top or bottom, the score scrolls to reach more.
+ */
+private suspend fun PointerInputScope.barGestures(
+    list: LazyListState,
+    layout: SheetLayout,
+    onTap: (bar: Int) -> Unit,
+    onPick: (from: Int, to: Int) -> Unit,
+    onDone: (keep: Boolean) -> Unit,
+) {
+    /** How far down the whole score a point on the screen is. */
+    fun down(y: Float): Float? {
+        val shown = list.layoutInfo.visibleItemsInfo
+        val item = shown.lastOrNull { it.offset <= y } ?: shown.firstOrNull() ?: return null
+        return y - item.offset + layout.pieces[item.index].y
+    }
+    awaitEachGesture {
+        val first = awaitFirstDown()
+        val held = awaitLongPressOrCancellation(first.id)
+        if (held == null) {
+            val last = currentEvent.changes.firstOrNull { it.id == first.id } ?: return@awaitEachGesture
+            val still = (last.position - first.position).getDistance() < viewConfiguration.touchSlop
+            if (last.changedToUp() && still) down(last.position.y)?.let { layout.barAt(last.position.x, it) }?.let(onTap)
+            return@awaitEachGesture
+        }
+        val from = down(held.position.y)?.let { layout.barAt(held.position.x, it) } ?: return@awaitEachGesture
+        onPick(from, from)
+        var at = held.position
+        var keep = false
+        try {
+            while (true) {
+                // Ahead of the list, which would scroll instead.
+                val event = withTimeoutOrNull(FRAME_MS) { awaitPointerEvent(PointerEventPass.Initial) }
+                val finger = event?.changes?.firstOrNull { it.id == first.id }
+                event?.changes?.forEach { it.consume() }
+                if (event != null && finger == null) break
+                if (finger != null) at = finger.position
+                if (finger?.pressed == false) {
+                    keep = true
+                    break
+                }
+                val edge = EDGE.toPx()
+                val over = if (at.y < edge) at.y - edge else (at.y - (size.height - edge)).coerceAtLeast(0f)
+                if (event == null && over != 0f) list.dispatchRawDelta(over.coerceIn(-edge, edge) / 8)
+                down(at.y)?.let { layout.barNear(at.x, it) }?.let { onPick(from, it) }
+            }
+        } finally {
+            onDone(keep)
         }
     }
 }
@@ -540,10 +650,10 @@ private fun cursor(vm: MainViewModel, layout: SheetLayout, timing: ScoreTiming, 
 
 /** Keeps the line being played near the top, with what's next in view. */
 @Composable
-private fun TurnPages(list: LazyListState, layout: SheetLayout, cursor: State<CursorAt?>) {
+private fun TurnPages(list: LazyListState, layout: SheetLayout, cursor: State<CursorAt?>, held: Boolean) {
     val top by remember(layout) { derivedStateOf { cursor.value?.top } }
-    LaunchedEffect(layout, top) {
-        val at = top ?: return@LaunchedEffect
+    LaunchedEffect(layout, top, held) {
+        val at = top?.takeIf { !held } ?: return@LaunchedEffect
         // Leaves the page alone while the user is looking around.
         if (list.isScrollInProgress) return@LaunchedEffect
         val piece = layout.pieces.indexOfLast { it.y <= at }.coerceAtLeast(0)
@@ -568,13 +678,7 @@ fun PractiseControls(vm: MainViewModel, above: @Composable () -> Unit, moves: Bo
             Icon(if (playing) EarshotIcons.Pause else EarshotIcons.Play, contentDescription = if (playing) "Pause" else "Play")
         }
     }
-    val speed = @Composable {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            StepButton("Speed", more = false, enabled = practice.speed > PracticeController.SPEEDS.first) { change { it.copy(speed = it.speed - SPEED_STEP) } }
-            Text("${state?.speed}%", style = MaterialTheme.typography.labelLarge)
-            StepButton("Speed", more = true, enabled = practice.speed < PracticeController.SPEEDS.last) { change { it.copy(speed = it.speed + SPEED_STEP) } }
-        }
-    }
+    val speed = @Composable { SpeedPicker(practice, state?.speed ?: practice.speed, change) }
     Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding().padding(8.dp)) {
         above()
         // The buttons sit closer than usual, so that they all fit beside each other on a phone.
@@ -641,9 +745,7 @@ private fun LoopRoom.LoopedBars(vm: MainViewModel, timing: ScoreTiming, practice
     val change = vm.practice::change
     /** Loops from the start of one bar to the end of another, counting bars as they're played. */
     fun loop(from: Int, to: Int) {
-        val start = timing.songMs(timing.bars[from].startMs).toLong().coerceAtLeast(0)
-        val end = timing.songMs(timing.bars[to].endMs).toLong()
-        change { it.withParts(listOf(start..end)) }
+        change { it.withParts(listOf(timing.songRange(from..to))) }
     }
     val start = practice.loopStartMs
     val end = practice.loopEndMs
@@ -698,15 +800,17 @@ E|-0---------------|"""
 const val WIDE_DP = 600
 
 /** What the buttons under a score take up beside each other, and then the text between them at its usual size. */
-private val ROOM_FOR_BUTTONS = 262.dp
+private val ROOM_FOR_BUTTONS = 226.dp
 private val ROOM_FOR_WORDS = 98.dp
 private val ROOM_FOR_NUMBERS = 66.dp
 /** Enough for moving through the song to go beside the rest. */
 private val ROOM_FOR_MOVES = 320.dp
 private const val MOVE_MS = 5_000L
 private const val NEAR_END_MS = 1_000L
-private const val SPEED_STEP = 5
 private const val LOOSE_MS = 20.0
 private const val PAUSED_MS = 100L
 private const val CATCH_UP_MS = 500L
+private const val FRAME_MS = 16L
+/** How near the top or bottom of the score a drag scrolls it. */
+private val EDGE = 56.dp
 private const val NUDGE_MS = 20.0

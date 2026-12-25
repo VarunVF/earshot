@@ -1,0 +1,10 @@
+Gets you to the practice tools in fewer taps.
+
+- Hold a bar on a tab or score and drag to loop from there
+- Tap a section's name on the score to loop it, and again to stop
+- Pick a speed from a list on the score and chords, or type your own
+- Open the tuner from the player, the score or the chords
+- See a song's tuning in the player, and a dot on each tool that already has something in it
+- A loop stays on the same bars when the score is lined up again
+
+Updating keeps your library.

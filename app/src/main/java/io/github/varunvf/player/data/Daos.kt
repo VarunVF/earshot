@@ -360,6 +360,9 @@ interface ScoreDao {
     @Query("SELECT * FROM scores WHERE trackId = :trackId")
     suspend fun get(trackId: Long): SavedScore?
 
+    @Query("SELECT EXISTS(SELECT 1 FROM scores WHERE trackId = :trackId)")
+    fun observeHasOne(trackId: Long): Flow<Boolean>
+
     @Query("SELECT * FROM scores")
     suspend fun getAll(): List<SavedScore>
 

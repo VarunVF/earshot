@@ -29,6 +29,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -48,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -59,6 +61,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,6 +75,7 @@ import io.github.varunvf.player.playback.PlayerUiState
 import io.github.varunvf.player.playback.SleepState
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOf
 
 private enum class PlayerPane {
     Cover, Lyrics, Notes, Practice;
@@ -134,6 +138,7 @@ fun NowPlayingScreen(
                             Icon(EarshotIcons.Timer, contentDescription = "Sleep timer is on", tint = MaterialTheme.colorScheme.secondary)
                         }
                     }
+                    track?.let { TunerButton(vm, it, onOpenTuner) }
                     // Practice, Score and Chords have buttons of their own here.
                     val menu = track?.let { songMenu(vm, it) }.orEmpty().filterNot { (label) -> label == "Practice" || label == "Score" || label == "Chords" }
                     if (state.mediaId != null) OverflowMenu(listOf<Pair<String, () -> Unit>>("Sleep timer" to { settingSleep = true }) + menu)
@@ -149,7 +154,7 @@ fun NowPlayingScreen(
             return@Scaffold
         }
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
-            val controls = @Composable { Controls(vm, state, track, position, pane, { pane = it }, onOpenQueue, onOpenScore, onOpenChords) }
+            val controls = @Composable { Controls(vm, state, track, position, pane, { pane = it }, onOpenQueue, onOpenScore, onOpenChords, onOpenTuner) }
             // Side by side when there isn't room for both on top of each other, as in landscape.
             if (maxHeight < 480.dp) {
                 Row(Modifier.fillMaxSize()) {
@@ -238,6 +243,7 @@ private fun Controls(
     onOpenQueue: () -> Unit,
     onOpenScore: (Track) -> Unit,
     onOpenChords: (Track) -> Unit,
+    onOpenTuner: (Track) -> Unit,
 ) {
     val practice by vm.practice.state.collectAsStateWithLifecycle()
     val playing = state.isPlaying || practice?.countingIn == true
@@ -265,6 +271,7 @@ private fun Controls(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (track != null) TuningLine(vm, track, onOpenTuner)
         }
         if (track != null) {
             FavouriteButton(track) { vm.toggleFavourite(track) }
@@ -313,10 +320,11 @@ private fun Controls(
             PlayerTool("Queue", EarshotIcons.Queue, false, onOpenQueue, each)
             return@Row
         }
-        PlayerTool("Lyrics", EarshotIcons.Lyrics, pane == PlayerPane.Lyrics, { toggle(PlayerPane.Lyrics) }, each)
-        PlayerTool("Practice", EarshotIcons.Practice, false, { toggle(PlayerPane.Practice) }, each)
-        PlayerTool("Chords", EarshotIcons.Chords, false, { track?.let(onOpenChords) }, each)
-        PlayerTool("Score", EarshotIcons.Score, false, { track?.let(onOpenScore) }, each)
+        val has by remember(track?.id) { track?.let(vm::toolsFor) ?: flowOf(SongTools()) }.collectAsStateWithLifecycle(SongTools())
+        PlayerTool("Lyrics", EarshotIcons.Lyrics, pane == PlayerPane.Lyrics, { toggle(PlayerPane.Lyrics) }, each, has.lyrics)
+        PlayerTool("Practice", EarshotIcons.Practice, false, { toggle(PlayerPane.Practice) }, each, has.sections)
+        PlayerTool("Chords", EarshotIcons.Chords, false, { track?.let(onOpenChords) }, each, has.chords)
+        PlayerTool("Score", EarshotIcons.Score, false, { track?.let(onOpenScore) }, each, has.score)
         PlayerTool("Queue", EarshotIcons.Queue, false, onOpenQueue, each)
     }
 }
@@ -339,16 +347,50 @@ private fun MainControls(vm: MainViewModel, playing: Boolean) {
     }
 }
 
-/** One of the small labelled buttons under the player. */
+/** Which tools already have something for a song. */
+data class SongTools(val lyrics: Boolean = false, val sections: Boolean = false, val chords: Boolean = false, val score: Boolean = false)
+
+/** Opens the tuner with the song's own strings. In the same place on every screen for playing along. */
 @Composable
-fun PlayerTool(label: String, icon: ImageVector, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun TunerButton(vm: MainViewModel, track: Track, onOpen: (Track) -> Unit) {
+    val tuning by remember(track.id) { vm.tuningFor(track.id) }.collectAsStateWithLifecycle(null)
+    val set = tuning?.isEmpty == false
+    IconButton(onClick = { onOpen(track) }) {
+        Icon(EarshotIcons.Tuner, contentDescription = "Tuner", tint = if (set) MaterialTheme.colorScheme.secondary else LocalContentColor.current)
+    }
+}
+
+/** The song's tuning and capo, if it has any. */
+@Composable
+private fun TuningLine(vm: MainViewModel, track: Track, onOpenTuner: (Track) -> Unit) {
+    val tuning by remember(track.id) { vm.tuningFor(track.id) }.collectAsStateWithLifecycle(null)
+    val shown = tuning?.takeIf { !it.isEmpty } ?: return
+    Text(
+        "$shown",
+        Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClickLabel = "Open the tuner", role = Role.Button) { onOpenTuner(track) }.padding(vertical = 4.dp),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.secondary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** One of the small labelled buttons under the player. A dot marks one that [has] something for the song. */
+@Composable
+fun PlayerTool(label: String, icon: ImageVector, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, has: Boolean = false) {
     val colour = if (on) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
-        modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).padding(vertical = 8.dp),
+        modifier.clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClick = onClick).semantics { if (has) stateDescription = "Added" }.padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = colour)
+        val dot = MaterialTheme.colorScheme.secondary
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = colour,
+            modifier = if (!has) Modifier else Modifier.drawBehind { drawCircle(dot, 3.5.dp.toPx(), Offset(size.width + 5.dp.toPx(), 2.dp.toPx())) },
+        )
         // Five of these are a tight fit on a small phone with large text.
         val style = MaterialTheme.typography.labelMedium
         Text(label, style = style, color = colour, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp))

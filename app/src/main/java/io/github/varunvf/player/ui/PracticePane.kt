@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -578,9 +579,8 @@ private fun SpeedTrainer(state: PracticeState, change: ((Practice) -> Practice) 
         },
         Modifier.padding(top = 4.dp),
     )
-    if (state.speed > practice.speed) {
-        TextButton(onClick = onRestart) { Text("Go back to ${practice.speed}%") }
-    }
+    // Always there, so that what's below doesn't move under the user's finger when the speed goes up.
+    TextButton(onClick = onRestart, enabled = state.speed > practice.speed) { Text("Go back to ${practice.speed}%") }
     val targets = minOf(practice.speed + 1, PracticeController.SPEEDS.last)..PracticeController.SPEEDS.last
     PracticeStepper("Up to", { it.trainerTarget }, { copy(trainerTarget = it) }, practice, change, targets, "${practice.trainerTarget}%", "%", by = 5)
     PracticeStepper(
@@ -674,9 +674,9 @@ private fun BeforeEachRepeat(practice: Practice, change: ((Practice) -> Practice
 
 @Composable
 private fun ToggleRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
-        EarshotSwitch(on, onChange)
+        EarshotSwitch(on)
     }
 }
 

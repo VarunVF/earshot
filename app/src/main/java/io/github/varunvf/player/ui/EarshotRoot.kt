@@ -178,7 +178,7 @@ private fun MainFlow(vm: MainViewModel) {
                     practising = route.arg == PRACTICE,
                 )
                 Screen.Queue -> QueueScreen(vm, onBack = back)
-                Screen.Score -> ScoreScreen(vm, route.arg.toLong(), onBack = back)
+                Screen.Score -> ScoreScreen(vm, route.arg.toLong(), onBack = back, onOpenTuner = openTuner)
                 Screen.EditLyrics -> EditLyricsScreen(vm, route.arg.toLong(), tapAlong = false, onBack = back)
                 Screen.SyncLyrics -> EditLyricsScreen(vm, route.arg.toLong(), tapAlong = true, onBack = back)
                 Screen.TypeLyrics -> TypeLyricsScreen(vm, route.arg.toLong(), onBack = back)
@@ -189,6 +189,7 @@ private fun MainFlow(vm: MainViewModel) {
                         onType = { open(Route(Screen.EnterChords, route.arg)) },
                         onEditText = { open(Route(Screen.EditChordsText, route.arg)) },
                         onMove = { open(Route(Screen.MoveChords, route.arg)) },
+                        onTune = openTuner,
                     ),
                     onBack = back,
                 )
