@@ -17,6 +17,7 @@ import io.github.varunvf.player.data.SongFile
 import io.github.varunvf.player.data.SongEditor
 import io.github.varunvf.player.data.WaveformLoader
 import io.github.varunvf.player.playback.Equaliser
+import io.github.varunvf.player.playback.Metronome
 import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.playback.ReferenceTone
@@ -47,6 +48,7 @@ class EarshotApp : Application() {
         )
     }
     val referenceTone = ReferenceTone()
+    val metronome: Metronome by lazy { Metronome(this) }
     val sleepTimer = SleepTimer()
     val equaliser = Equaliser()
     val songEditor: SongEditor by lazy { SongEditor(database) }

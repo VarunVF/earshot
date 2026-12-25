@@ -72,6 +72,7 @@ fun LibraryScreen(
     vm: MainViewModel,
     bottomBar: @Composable () -> Unit,
     onOpenTuner: () -> Unit,
+    onOpenMetronome: () -> Unit,
     onScan: () -> Unit,
     onOpenGroup: (GroupKind, String) -> Unit,
 ) {
@@ -88,7 +89,11 @@ fun LibraryScreen(
     Scaffold(
         topBar = {
             MainTopBar("Library", query, { query = it }, tab.searchHint) {
-                IconButton(onClick = onOpenTuner) { Icon(EarshotIcons.Tuner, contentDescription = "Tuner") }
+                // Leaves room to type while searching.
+                if (query == null) {
+                    IconButton(onClick = onOpenTuner) { Icon(EarshotIcons.Tuner, contentDescription = "Tuner") }
+                    IconButton(onClick = onOpenMetronome) { Icon(EarshotIcons.Metronome, contentDescription = "Metronome") }
+                }
                 OverflowMenu(listOf("Add files" to addFiles, "Add a folder" to addFolder, "Scan for music" to onScan))
             }
         },
