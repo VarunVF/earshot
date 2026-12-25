@@ -55,6 +55,9 @@ data class Track(
 ) {
     val isRemoved: Boolean get() = removedAt != null
 
+    /** A file opened from another app, which plays without being in the library. */
+    val isOutside: Boolean get() = id == 0L
+
     /** The song is remembered, but its file isn't on the phone as far as Earshot knows. */
     val isMissing: Boolean get() = uri.startsWith(MISSING_PREFIX)
 }

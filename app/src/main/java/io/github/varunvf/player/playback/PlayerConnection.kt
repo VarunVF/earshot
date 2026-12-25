@@ -31,6 +31,8 @@ data class PlayerUiState(
     val repeatMode: Int = Player.REPEAT_MODE_OFF,
     /** Where the song is in [PlayerConnection.queue]. */
     val index: Int = 0,
+    /** The song itself, if it's a file from outside the library. */
+    val outside: Track? = null,
 )
 
 /** The UI's handle on the playback service. */
@@ -45,8 +47,13 @@ class PlayerConnection(
 
     private val _queue = MutableStateFlow<List<Long>>(emptyList())
 
-    /** The ids of the songs in the player, in their own order even when shuffle is on. */
+    /** The ids of the songs in the player, in their own order even when shuffle is on. [OUTSIDE_ID] stands for [queuedFile]. */
     val queue: StateFlow<List<Long>> = _queue.asStateFlow()
+
+    private val _queuedFile = MutableStateFlow<Track?>(null)
+
+    /** The file from outside the library that's in the player, if there is one. */
+    val queuedFile: StateFlow<Track?> = _queuedFile.asStateFlow()
 
     private val _failures = MutableSharedFlow<String>(extraBufferCapacity = 1)
 
@@ -101,12 +108,15 @@ class PlayerConnection(
             shuffle = c.shuffleModeEnabled,
             repeatMode = c.repeatMode,
             index = c.currentMediaItemIndex,
+            outside = c.currentMediaItem?.outsideSong(),
         )
     }
 
     private fun publishQueue() {
         val c = controller ?: return
-        _queue.value = (0 until c.mediaItemCount).mapNotNull { c.getMediaItemAt(it).mediaId.toLongOrNull() }
+        val items = (0 until c.mediaItemCount).map(c::getMediaItemAt)
+        _queuedFile.value = items.firstNotNullOfOrNull { it.outsideSong() }
+        _queue.value = items.map { it.mediaId.toLongOrNull() ?: OUTSIDE_ID }
     }
 
     /** Puts back what was playing when Earshot was last open, without starting it. */
@@ -148,6 +158,26 @@ class PlayerConnection(
             c.prepare()
             c.play()
         }
+    }
+
+    /** Plays a file that isn't in the library, and leaves the current queue as it is to go back to. */
+    fun playOutside(song: Track) {
+        val c = controller ?: return
+        scope.launch {
+            savePlace(c)
+            queues.leave()
+            c.setMediaItem(song.toMediaItem())
+            c.prepare()
+            c.play()
+        }
+    }
+
+    /** Notes where the current queue is before something else takes over. */
+    private suspend fun savePlace(c: Player) {
+        val leaving = queues.activeId ?: return
+        if (c.mediaItemCount == 0) return
+        val (index, position) = c.placeInLibrary()
+        queues.savePlace(leaving, index, position, c.shuffleModeEnabled, c.repeatMode)
     }
 
     /** Gets a setlist ready to play in order, without starting it. */
@@ -204,12 +234,8 @@ class PlayerConnection(
         val c = controller ?: return
         scope.launch {
             val wasPlaying = c.isPlaying
-            // Note where this queue is before another one takes over.
-            val leaving = queues.activeId
-            if (leaving == id) return@launch
-            if (leaving != null && c.mediaItemCount > 0) {
-                queues.savePlace(leaving, c.currentMediaItemIndex, c.currentPosition, c.shuffleModeEnabled, c.repeatMode)
-            }
+            if (queues.activeId == id) return@launch
+            savePlace(c)
             c.pause()
             load(queues.switchTo(id) ?: return@launch)
             if (wasPlaying) c.play()
@@ -225,8 +251,12 @@ class PlayerConnection(
             return
         }
         val items = tracks.map { it.toMediaItem() }
-        if (next) c.addMediaItems(c.currentMediaItemIndex + 1, items) else c.addMediaItems(items)
-        markEdited()
+        scope.launch {
+            // Only a file from outside is on, which no queue has. These songs get one of their own.
+            if (queues.activeId == null) queues.start(QUEUE_NAME, asNew = true)
+            if (next) c.addMediaItems(c.currentMediaItemIndex + 1, items) else c.addMediaItems(items)
+            queues.markEdited()
+        }
     }
 
     /** From now on the queue is the user's own, so playing something else sets it aside. */
@@ -302,5 +332,8 @@ class PlayerConnection(
 
     companion object {
         const val QUEUE_NAME = "Queue"
+
+        /** No song in the library has this id. */
+        const val OUTSIDE_ID = 0L
     }
 }
