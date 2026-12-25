@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import io.github.varunvf.player.chords.ChordShape
 import io.github.varunvf.player.tuner.Tuning
 
 const val SOURCE_MEDIASTORE = "mediastore"
@@ -177,6 +178,31 @@ data class SongTuning(
 
     companion object {
         val CAPOS = 0..12
+    }
+}
+
+/** Words with chords above them, to play along with a song. */
+@Entity(
+    tableName = "chord_sheets",
+    foreignKeys = [ForeignKey(Track::class, ["id"], ["trackId"], onDelete = ForeignKey.CASCADE)],
+)
+data class SavedChords(
+    @PrimaryKey val trackId: Long,
+    /** What [io.github.varunvf.player.chords.ChordSheet.write] writes. */
+    val sheet: String,
+    /** The shapes the user picked in place of the usual ones, such as "G 3-2-0-0-3-3", with a line for each. */
+    @ColumnInfo(defaultValue = "") val shapes: String = "",
+    /** Whether to show just the names of the chords, once the user knows the song. */
+    @ColumnInfo(defaultValue = "0") val hidesShapes: Boolean = false,
+) {
+    /** By the chord's name. */
+    val pickedShapes: Map<String, ChordShape>
+        get() = shapes.lines().mapNotNull { line -> ChordShape.read(line.substringAfter(' '))?.let { line.substringBefore(' ') to it } }.toMap()
+
+    /** With a shape for a chord, or the usual one again if [shape] is null. */
+    fun withShape(name: String, shape: ChordShape?): SavedChords {
+        val picked = if (shape == null) pickedShapes - name else pickedShapes + (name to shape)
+        return copy(shapes = picked.entries.joinToString("\n") { (chord, frets) -> "$chord $frets" })
     }
 }
 

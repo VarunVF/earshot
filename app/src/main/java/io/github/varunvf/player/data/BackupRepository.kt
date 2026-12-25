@@ -236,6 +236,12 @@ class BackupRepository(
                 },
             )
             json.put(
+                "chords",
+                database.chordsDao().getAll().toJson {
+                    JSONObject().put("song", it.trackId).put("sheet", it.sheet).put("shapes", it.shapes).put("hidesShapes", it.hidesShapes)
+                },
+            )
+            json.put(
                 "listens",
                 database.listenDao().getAll().toJson {
                     JSONObject().put("song", it.trackId).put("at", it.startedAt).put("ms", it.heardMs).put("counted", it.counted)
@@ -256,6 +262,7 @@ class BackupRepository(
             importPractice(json, songs)
             importScores(json, songs)
             importTunings(json, songs)
+            importChords(json, songs)
             for ((backupId, cover) in covers) songs[backupId]?.let { database.trackDao().setCoverIfNone(it, cover) }
             database.listenDao().insertAll(
                 json.objects("listens").mapNotNull { o ->
@@ -442,6 +449,15 @@ class BackupRepository(
         for (saved in json.objects("tunings")) {
             val trackId = songs[saved.getLong("song")] ?: continue
             if (present.add(trackId)) dao.save(SongTuning(trackId, saved.textOrNull("strings"), saved.optInt("capo")))
+        }
+    }
+
+    private suspend fun importChords(json: JSONObject, songs: Map<Long, Long>) {
+        val dao = database.chordsDao()
+        val present = dao.getAll().mapTo(HashSet()) { it.trackId }
+        for (saved in json.objects("chords")) {
+            val trackId = songs[saved.getLong("song")] ?: continue
+            if (present.add(trackId)) dao.save(SavedChords(trackId, saved.getString("sheet"), saved.optString("shapes"), saved.optBoolean("hidesShapes")))
         }
     }
 

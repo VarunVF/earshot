@@ -77,6 +77,7 @@ class BackupTest {
         oldPhone.practiceDao().save(Practice(11, speed = 70, loopStartMs = 10_000, loopEndMs = 80_000, trainer = true, cents = -8, gapMs = 2000, parts = "10000-20000,60000-80000", bpmChosen = true, repeatsDone = 3, beatAtMs = 12_340))
         oldPhone.tuningDao().save(SongTuning(11, "38 45 50 55 59 64", capo = 2))
         oldPhone.tuningDao().save(SongTuning(12, capo = 3))
+        oldPhone.chordsDao().save(SavedChords(11, "[]", "G 3-2-0-0-3-3", hidesShapes = true))
         oldPhone.playlistDao().observeTracks(1).first().let {
             oldPhone.playlistDao().setStageOptions(it[1].entryId, 5_000, -3, false)
         }
@@ -128,6 +129,7 @@ class BackupTest {
         assertEquals(listOf(Triple(0L, 0, null), Triple(5_000L, -3, false), Triple(0L, 0, null)), options)
         assertEquals(30, settings.resumeFromMinutes.first())
         assertEquals(listOf("Bridge"), newPhone.noteDao().observe(tide.id).first().map { it.text })
+        assertEquals(listOf(SavedChords(tide.id, "[]", "G 3-2-0-0-3-3", hidesShapes = true)), newPhone.chordsDao().getAll())
         assertEquals(SavedLyrics(tide.id, "[00:01.250]One\nTwo", typed = true), newPhone.lyricsDao().get(tide.id))
         assertEquals(listOf(false, true), newPhone.lyricsDao().getAll().map { it.typed }.sorted())
     }

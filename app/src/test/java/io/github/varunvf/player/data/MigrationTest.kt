@@ -244,4 +244,22 @@ class MigrationTest {
         assertEquals(listOf(LyricLine(1500, "One")), lyrics.read()?.lines)
         db.close()
     }
+
+    @Test
+    fun updatingFrom0200MakesRoomForChords() = runBlocking {
+        createOldDatabase(17).use { old ->
+            old.execSQL(
+                "INSERT INTO tracks (id, uri, source, title, durationMs, folder, sizeBytes, dateAddedSec, favourite, playCount) " +
+                    "VALUES (7, 'content://media/7', 'mediastore', 'Tide', 185000, 'Music', 4000000, 1700000000, 1, 12)",
+            )
+            old.execSQL("INSERT INTO lyrics (trackId, text, typed) VALUES (7, 'One', 1)")
+        }
+
+        val db = AppDatabase.build(context)
+        assertEquals("One", db.lyricsDao().getAll().single().text)
+        db.chordsDao().save(SavedChords(7, "[]"))
+        db.chordsDao().save(SavedChords(99, "[]")) // Not in the library.
+        assertEquals(listOf(SavedChords(7, "[]", shapes = "", hidesShapes = false)), db.chordsDao().getAll())
+        db.close()
+    }
 }

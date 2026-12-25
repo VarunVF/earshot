@@ -29,6 +29,7 @@ import androidx.room.RoomDatabase
 // 15: a tuning and capo for each song (0.11.0)
 // 16: lyrics the user has typed or timed (0.13.0)
 // 17: tabs that are played in their song's tuning (0.17.0)
+// 18: chord sheets (0.21.0)
 @Database(
     entities = [
         Track::class,
@@ -48,8 +49,9 @@ import androidx.room.RoomDatabase
         FileDetails::class,
         SavedScore::class,
         SongTuning::class,
+        SavedChords::class,
     ],
-    version = 17,
+    version = 18,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -66,6 +68,7 @@ import androidx.room.RoomDatabase
         AutoMigration(from = 14, to = 15),
         AutoMigration(from = 15, to = 16),
         AutoMigration(from = 16, to = 17),
+        AutoMigration(from = 17, to = 18),
     ],
     exportSchema = true,
 )
@@ -82,6 +85,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun fileDetailsDao(): FileDetailsDao
     abstract fun scoreDao(): ScoreDao
     abstract fun tuningDao(): TuningDao
+    abstract fun chordsDao(): ChordsDao
 
     /** Before version 7 a tempo other than the usual one came from the user or the song's tags. */
     class KeepTempos : AutoMigrationSpec {

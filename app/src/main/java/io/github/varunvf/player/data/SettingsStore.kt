@@ -55,6 +55,7 @@ class SettingsStore(private val context: Context) {
     private val tunerTranspositionKey = stringPreferencesKey("tuner_transposition")
     private val tunerOneSidedKey = stringPreferencesKey("tuner_pegs_on_one_side")
     private val turnEarlyKey = intPreferencesKey("turn_pages_early_ms")
+    private val chordsSizeKey = intPreferencesKey("chords_text_size")
     private val autoBackupKey = stringPreferencesKey("automatic_backups")
     private fun headsetKey(button: HeadsetButton) = stringPreferencesKey("headset_${button.name.lowercase()}")
     private fun pedalKey(pedal: Pedal) = stringPreferencesKey("pedal_${pedal.name.lowercase()}")
@@ -111,6 +112,9 @@ class SettingsStore(private val context: Context) {
 
     /** How long before the music gets there the pages of a score turn. */
     val turnEarlyMs: Flow<Int> = context.dataStore.data.map { it[turnEarlyKey] ?: TURN_EARLY_MS[1] }
+
+    /** How big the words of a chord sheet are, in sp. */
+    val chordsSize: Flow<Int> = context.dataStore.data.map { it[chordsSizeKey] ?: CHORDS_SIZES[1] }
 
     /** How the tuner was left. */
     val tuner: Flow<TunerSettings> = context.dataStore.data.map { prefs ->
@@ -211,6 +215,10 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[turnEarlyKey] = ms }
     }
 
+    suspend fun setChordsSize(size: Int) {
+        context.dataStore.edit { it[chordsSizeKey] = size }
+    }
+
     suspend fun dismissNewFilesUntil(seconds: Long) {
         context.dataStore.edit { it[dismissedUntilKey] = seconds }
     }
@@ -249,12 +257,13 @@ class SettingsStore(private val context: Context) {
     private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey, stageExplainedKey, wallpaperColoursKey, tunerStringsKey, tunerAutoKey)
     private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey + equaliserLevelsKey + tunerTuningKey + tunerTranspositionKey + tunerOneSidedKey +
         Pedal.entries.map(::pedalKey) + HeadsetButton.entries.map(::headsetKey)
-    private val numbers = listOf(resumeMinutesKey, tuningKey, turnEarlyKey)
+    private val numbers = listOf(resumeMinutesKey, tuningKey, turnEarlyKey, chordsSizeKey)
 
     companion object {
         val TUNINGS = 400..480
 
         /** The choices for how early to turn a page. */
         val TURN_EARLY_MS = listOf(0, 1000, 2000, 3000)
+        val CHORDS_SIZES = listOf(15, 18, 23, 29)
     }
 }
