@@ -343,6 +343,29 @@ fun PlayerTool(label: String, icon: ImageVector, on: Boolean, onClick: () -> Uni
  */
 @Composable
 fun SeekBar(durationMs: Long, position: Long, notes: List<Note>, onSeek: (Long) -> Unit) {
+    var dragging by remember { mutableStateOf<Long?>(null) }
+    val timed = remember(notes) { notes.filter { it.positionMs != null } }
+    val colours = MaterialTheme.colorScheme
+
+    Text(
+        noteAt(timed, dragging ?: position)?.text.orEmpty(),
+        style = MaterialTheme.typography.bodyMedium,
+        color = colours.secondary,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+    )
+    SeekLine(durationMs, position, timed, { dragging = it }, onSeek)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        val style = MaterialTheme.typography.labelMedium
+        Text(formatPosition(dragging ?: position), style = style, color = colours.onSurfaceVariant)
+        Text(formatDuration(durationMs), style = style, color = colours.onSurfaceVariant)
+    }
+}
+
+/** The line of a [SeekBar] by itself. [onDrag] gets where the user has dragged it to, and null once they let go. */
+@Composable
+fun SeekLine(durationMs: Long, position: Long, timed: List<Note>, onDrag: (Long?) -> Unit, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
     var dragging by remember { mutableStateOf<Float?>(null) }
     var moves by remember { mutableIntStateOf(0) }
     var trackWidth by remember { mutableIntStateOf(1) }
@@ -351,23 +374,14 @@ fun SeekBar(durationMs: Long, position: Long, notes: List<Note>, onSeek: (Long) 
     LaunchedEffect(seekBar, position, dragging) {
         if (dragging == null) seekBar.value = position.toFloat().coerceIn(0f, duration)
     }
-    val timed = remember(notes) { notes.filter { it.positionMs != null } }
     val tapReach = with(LocalDensity.current) { 12.dp.toPx() }
     val colours = MaterialTheme.colorScheme
-
-    Text(
-        noteAt(timed, dragging?.toLong() ?: position)?.text.orEmpty(),
-        style = MaterialTheme.typography.bodyMedium,
-        color = colours.secondary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-    )
     Slider(
         state = seekBar,
         onValueChange = {
             moves++
             dragging = it
+            onDrag(it.toLong())
             seekBar.value = it
         },
         onValueChangeFinished = {
@@ -377,9 +391,10 @@ fun SeekBar(durationMs: Long, position: Long, notes: List<Note>, onSeek: (Long) 
                 onSeek(near?.takeIf { abs(it - at) / duration * trackWidth <= tapReach } ?: at.toLong())
             }
             dragging = null
+            onDrag(null)
             moves = 0
         },
-        modifier = Modifier.semantics { contentDescription = "Position in the song" },
+        modifier = modifier.semantics { contentDescription = "Position in the song" },
         thumb = { Box(Modifier.size(18.dp).background(if (isLight()) colours.primary else Color.White, CircleShape)) },
         track = { slider ->
             Canvas(Modifier.fillMaxWidth().height(18.dp).onSizeChanged { trackWidth = it.width.coerceAtLeast(1) }) {
@@ -396,11 +411,6 @@ fun SeekBar(durationMs: Long, position: Long, notes: List<Note>, onSeek: (Long) 
             }
         },
     )
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        val style = MaterialTheme.typography.labelMedium
-        Text(formatPosition(dragging?.toLong() ?: position), style = style, color = colours.onSurfaceVariant)
-        Text(formatDuration(durationMs), style = style, color = colours.onSurfaceVariant)
-    }
 }
 
 @Composable

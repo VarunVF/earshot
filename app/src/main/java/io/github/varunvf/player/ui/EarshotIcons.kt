@@ -60,6 +60,8 @@ object EarshotIcons {
     val Headset by lined("M4 15v-3a8 8 0 0 1 16 0v3M4 14h3v6H4zM17 14h3v6h-3z")
     val Save by lined("M12 15V4M8 8l4-4 4 4M5 19h14")
     val Restore by lined("M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5M12 8v4l3 2")
+    val Back5 by lined("M4 12a8 8 0 1 0 2.5-5.8L4 8.5M4 4v4.5h4.5M13.8 9.2h-3.3l-.2 3c2.2-1 3.9-.2 3.9 1.4c0 1.8-2.4 2.5-4 1.3")
+    val Forward5 by lined("M20 12a8 8 0 1 1-2.5-5.8L20 8.5M20 4v4.5h-4.5M13.8 9.2h-3.3l-.2 3c2.2-1 3.9-.2 3.9 1.4c0 1.8-2.4 2.5-4 1.3")
     val Battery by lined("M3 8h15v8H3zM21 11v2M6 11v2M9.5 11v2")
     val Share by lined("M12 14V4M8.5 7.5L12 4l3.5 3.5M7 11H5v9h14v-9h-2")
     val Warning by lined("M12 4l9 16H3zM12 10v4.5M12 17.2h.01")
