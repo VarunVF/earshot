@@ -100,7 +100,7 @@ class Phone : TestWatcher() {
         tap(song)
         see("Pause")
         // The small player is below the list, which has the song too.
-        tap(song) { found -> found.maxBy { it.visibleBounds.top } }
+        tapLowest(song)
         see("Position in the song")
     }
 
@@ -167,6 +167,9 @@ class Phone : TestWatcher() {
 
     /** Taps what has these [words], scrolling to it if it's further down or up. */
     fun tap(words: String) = tap(words) { it.first() }
+
+    /** For when the same words are on the screen twice, such as on a button and in the menu that it opens below it. */
+    fun tapLowest(words: String) = tap(words) { found -> found.maxBy { it.visibleBounds.top } }
 
     private fun tap(words: String, pick: (List<UiObject2>) -> UiObject2) {
         val done = waitFor(USUAL_MS) {

@@ -127,7 +127,7 @@ class PracticeSessionTest {
 
         // Earshot plays the tab itself.
         tap("Hear: the recording")
-        tap("Steel guitar")
+        tapLowest("Guitar")
         pause(8_000)
         picture("hearing")
         turnSideways()
