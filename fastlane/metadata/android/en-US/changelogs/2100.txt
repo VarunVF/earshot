@@ -1,0 +1,9 @@
+Play along with chord sheets that follow the song.
+
+- Tap Chords in the player and paste lyrics with the chords above them, or in brackets among them. Drag any chord that's over the wrong word
+- Tap along once as each line begins. If your lyrics already follow the song, matching lines need no tapping
+- See the chord to play now and the next two, with their shapes, for guitar and ukulele tunings
+- Tap a shape to pick another for that song, or hide them once you know it
+- Backups include them
+
+Updating keeps your library.
