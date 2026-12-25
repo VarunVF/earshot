@@ -19,14 +19,17 @@
 </head>
 <body>
 
-<header class="hero">
+<div class="bar">
   <nav aria-label="Main">
     <a class="brand" href="#top"><img src="img/icon.png" alt="" width="40" height="40">Earshot</a>
     <a href="#features">Features</a>
     <a href="#install">Install</a>
     <a href="https://github.com/VarunVF/earshot">GitHub</a>
   </nav>
-  <div class="wrap" id="top">
+</div>
+
+<header class="hero">
+  <div class="wrap">
     <div class="pitch">
       <h1>The music player for people who play along</h1>
       <p>Loop the solo, slow it down and follow the tab. Earshot plays the music already on your Android phone, and never goes online.</p>
@@ -37,15 +40,17 @@
       <p class="small">Free and open source. Android 8.0 or newer.</p>
     </div>
     <div class="stand">
-      <svg class="record" viewBox="0 0 108 108" aria-hidden="true">
+      <div class="record" aria-hidden="true">
+      <svg viewBox="0 0 108 108">
         <circle cx="54" cy="54" r="52" fill="#1a0d09"/>
         <g fill="none" stroke="#ffb27a" stroke-opacity=".28" stroke-width=".35">
           <circle cx="54" cy="54" r="47"/><circle cx="54" cy="54" r="43.5"/><circle cx="54" cy="54" r="36.5"/><circle cx="54" cy="54" r="33"/><circle cx="54" cy="54" r="29.5"/><circle cx="54" cy="54" r="26"/><circle cx="54" cy="54" r="22.5"/>
         </g>
         <circle cx="54" cy="54" r="40" fill="none" stroke="#ffb27a" stroke-opacity=".5" stroke-width=".8"/>
-        <path class="loop" d="M60.9,14.6A40,40 0 0 1 88.6,74" fill="none" stroke="#fff3ea" stroke-width="3.6" stroke-linecap="round"/>
         <circle cx="54" cy="54" r="16" fill="#ff6b4a"/><circle cx="54" cy="54" r="2.4" fill="#1a0d09"/>
       </svg>
+      <img class="loop" src="img/arc.webp" width="600" height="1024" alt="">
+      </div>
       <img class="phone back" src="img/library.webp" width="768" height="1600" alt="The library: a list of songs with their own patterned covers">
       <img class="phone front" src="img/playing.webp" width="768" height="1600" alt="A song playing, with two notes marked on the seek bar">
     </div>
@@ -184,5 +189,16 @@
     <span>The songs and artists in the pictures are made up.</span>
   </div>
 </footer>
+<script>
+// The bar gets slimmer once the page has moved. "#top" needs no id: browsers take it to mean the top of the page.
+const bar = document.querySelector('.bar');
+const slim = () => bar.classList.toggle('top', !bar.classList.toggle('slim', scrollY > 24));
+addEventListener('scroll', slim, { passive: true });
+slim();
+
+// The record only turns while it can be seen.
+const record = document.querySelector('.record');
+new IntersectionObserver(([seen]) => record.classList.toggle('paused', !seen.isIntersecting)).observe(record);
+</script>
 </body>
 </html>

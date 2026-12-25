@@ -3,7 +3,7 @@
 @font-face{font-family:Inter;src:url(fonts/inter_semibold.woff2) format("woff2");font-weight:600;font-display:swap}
 :root{--coral:#ff6b4a;--ink:#1a0d09;--night:#141417;--cream:#fff3ea;--lilac:#c9b8ff}
 *{box-sizing:border-box;min-width:0}
-html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+html{scroll-behavior:smooth;scroll-padding-top:56px;-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--coral);color:var(--ink);font:17px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
 h1,h2,h3,.brand{font-family:Sora,system-ui,sans-serif;font-weight:700;margin:0;text-wrap:balance}
 h1{font-size:clamp(38px,5.2vw,68px);line-height:1.04;letter-spacing:-.025em}
@@ -19,12 +19,19 @@ section{padding-block:clamp(64px,9vw,128px)}
 .lead{font-size:clamp(18px,1.7vw,21px);line-height:1.5;margin-top:20px;text-wrap:pretty}
 .small{font-size:15px}
 
-nav{width:min(1200px,100% - max(40px,8vw));margin-inline:auto;display:flex;align-items:center;gap:clamp(4px,2vw,20px);padding-block:18px;position:relative;z-index:3}
+.bar{position:fixed;inset:0 0 auto;z-index:10;background:var(--coral);transition:box-shadow .2s}
+.top{background:none}
+.slim{box-shadow:0 1px 0 rgba(26,13,9,.18),0 8px 24px -12px rgba(26,13,9,.45)}
+.slim nav{padding-block:4px}
+.slim .brand{font-size:18px}
+.slim .brand img{width:30px;height:30px}
+nav{width:min(1200px,100% - max(40px,8vw));margin-inline:auto;display:flex;align-items:center;gap:clamp(4px,2vw,20px);padding-block:14px;transition:padding .2s}
 nav a{text-decoration:none;font-weight:600;font-size:16px;padding:10px 8px}
 nav a:not(.brand):hover{text-decoration:underline}
+.brand img{transition:width .2s,height .2s}
 .brand{display:flex;align-items:center;gap:10px;font-size:21px;margin-right:auto;padding-left:0}
 
-.hero{background:linear-gradient(160deg,#ff6b4a 30%,#ffa865);overflow:hidden}
+.hero{background:linear-gradient(160deg,#ff6b4a 30%,#ffa865);overflow:hidden;padding-top:76px}
 .hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);align-items:center;gap:32px}
 .pitch{position:relative;z-index:2;padding-block:40px 72px}
 .pitch>p:nth-of-type(1){font-size:clamp(18px,1.7vw,21px);line-height:1.5;margin-top:24px;max-width:34em}
@@ -34,8 +41,11 @@ nav a:not(.brand):hover{text-decoration:underline}
 .quiet{font-weight:600;padding-block:10px}
 .pitch .small{margin-top:20px}
 .stand{position:relative;height:clamp(520px,54vw,700px)}
-.record{position:absolute;width:clamp(560px,66vw,900px);left:8%;top:4%;max-width:none}
-.loop{transform-origin:54px 54px;animation:turn 14s linear infinite}
+.record{aspect-ratio:1;position:absolute;width:clamp(560px,66vw,900px);left:8%;top:4%;max-width:none}
+.record svg{display:block;width:100%}
+/* A picture of its own, no bigger than the arc, so that the graphics chip turns it and nothing is redrawn. The origin is the middle of the record. */
+.loop{position:absolute;left:54.167%;top:11.111%;width:34.722%;max-width:none;transform-origin:-12% 65.625%;will-change:transform;animation:turn 14s linear infinite}
+.paused .loop{animation-play-state:paused}
 @keyframes turn{to{transform:rotate(360deg)}}
 
 .phone{width:100%;max-width:330px;border-radius:38px;border:9px solid #0b0b0d;background:#141417;box-shadow:0 0 0 1.5px #3a3a42,0 30px 50px -20px rgba(26,8,2,.55)}
@@ -101,4 +111,4 @@ footer .wrap span:last-child{margin-left:auto}
   footer .wrap span:last-child{margin-left:0}
 }
 @media(max-width:430px){nav a[href="#features"]{display:none}.grid{gap:28px 20px}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.loop{animation:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.loop{animation:none}.bar,nav,.brand img{transition:none}}
