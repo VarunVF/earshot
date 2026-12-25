@@ -186,12 +186,19 @@ class Phone : TestRule {
 
     private fun tap(words: String, pick: (List<UiObject2>) -> UiObject2) {
         val done = waitFor(USUAL_MS) {
-            all(exactly(words)).takeIf { it.isNotEmpty() }?.let(pick)?.takeIf { it.isEnabled }?.click()
+            all(exactly(words)).takeIf { it.isNotEmpty() }?.let(pick)?.takeIf { it.isEnabled && isStill(it) }?.click()
         }
         if (done != null) return
         scrollTo(words)
-        waitFor(USUAL_MS) { all(exactly(words)).takeIf { it.isNotEmpty() }?.let(pick)?.click() }
+        waitFor(USUAL_MS) { all(exactly(words)).takeIf { it.isNotEmpty() }?.let(pick)?.takeIf(::isStill)?.click() }
             ?: throw AssertionError("“$words” isn't on the screen")
+    }
+
+    /** Whether [thing] has stopped moving, such as when the keyboard pushes a dialog up. A tap would miss it until then. */
+    private fun isStill(thing: UiObject2): Boolean {
+        val before = thing.visibleBounds
+        SystemClock.sleep(STILL_MS)
+        return thing.visibleBounds == before
     }
 
     /** Scrolls down, and then up, until something has these [words]. */
@@ -211,7 +218,7 @@ class Phone : TestRule {
         if (!isShown(words)) scrollTo(words)
         waitFor(USUAL_MS) {
             val beside = all(exactly(words)).firstOrNull()?.visibleCenter?.y
-            device.findObjects(By.pkg(app).checkable(true)).firstOrNull { beside != null && beside in it.visibleBounds.top..it.visibleBounds.bottom }?.click()
+            device.findObjects(By.pkg(app).checkable(true)).firstOrNull { beside != null && beside in it.visibleBounds.top..it.visibleBounds.bottom }?.takeIf(::isStill)?.click()
         } ?: throw AssertionError("There's no switch beside “$words”")
     }
 
@@ -254,6 +261,7 @@ class Phone : TestRule {
         const val LONG_MS = 40_000L
         /** A tap on a list that's still moving only stops it. */
         private const val SETTLE_MS = 700L
+        private const val STILL_MS = 300L
         private const val MOST_SCROLLS = 12
 
         /** Words above which a chord can go have a space after them, which nobody sees. */

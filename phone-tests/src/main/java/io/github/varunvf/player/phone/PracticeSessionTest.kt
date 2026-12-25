@@ -68,6 +68,7 @@ class PracticeSessionTest {
         scrollTo("Up to: more")
         see("Up to: more")
         tap("Key: less")
+        scrollTo("Key, −1")
         see("Key, −1")
         flip("Count-in")
         scrollTo("Clicks: more")
