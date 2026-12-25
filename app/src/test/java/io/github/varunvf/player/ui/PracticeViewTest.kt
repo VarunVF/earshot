@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -24,6 +26,7 @@ import io.github.varunvf.player.data.allowManyTagReads
 import io.github.varunvf.player.data.track
 import io.github.varunvf.player.playback.PlaybackService
 import io.github.varunvf.player.playback.PlayerUiState
+import io.github.varunvf.player.playback.PracticeState
 import io.github.varunvf.player.playback.toMediaItem
 import io.github.varunvf.player.ui.theme.EarshotTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -288,5 +291,20 @@ class PracticeViewTest {
         waitFor(hasText("Drop D, capo 2"))
         compose.onNodeWithText("Drop D, capo 2").performClick()
         waitFor(hasText("Tuner"))
+    }
+
+    @Test
+    @Config(qualifiers = "w393dp-h2000dp")
+    fun `keeps its buttons in place as the speed trainer goes up`() {
+        compose.runOnIdle { app.practice.change { it.copy(speed = 70, trainer = true) } }
+        fun top() = compose.onNodeWithContentDescription("Key: less").fetchSemanticsNode().positionInRoot.y
+        waitFor(hasText("Go back to 70%"))
+        compose.onNodeWithText("Go back to 70%").assertIsNotEnabled()
+        val before = top()
+        @Suppress("UNCHECKED_CAST")
+        val state = app.practice.javaClass.getDeclaredField("_state").apply { isAccessible = true }.get(app.practice) as MutableStateFlow<PracticeState?>
+        state.value = state.value?.copy(speed = 80)
+        compose.onNodeWithText("Go back to 70%").assertIsEnabled()
+        assertEquals(before, top())
     }
 }

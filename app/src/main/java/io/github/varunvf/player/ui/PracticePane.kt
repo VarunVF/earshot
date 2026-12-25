@@ -579,9 +579,8 @@ private fun SpeedTrainer(state: PracticeState, change: ((Practice) -> Practice) 
         },
         Modifier.padding(top = 4.dp),
     )
-    if (state.speed > practice.speed) {
-        TextButton(onClick = onRestart) { Text("Go back to ${practice.speed}%") }
-    }
+    // Always there, so that what's below doesn't move under the user's finger when the speed goes up.
+    TextButton(onClick = onRestart, enabled = state.speed > practice.speed) { Text("Go back to ${practice.speed}%") }
     val targets = minOf(practice.speed + 1, PracticeController.SPEEDS.last)..PracticeController.SPEEDS.last
     PracticeStepper("Up to", { it.trainerTarget }, { copy(trainerTarget = it) }, practice, change, targets, "${practice.trainerTarget}%", "%", by = 5)
     PracticeStepper(
