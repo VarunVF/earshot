@@ -88,6 +88,19 @@ class LibraryViewsTest {
     }
 
     @Test
+    fun letterFollowsTheOrder() {
+        val song = track(title = "élan", artist = "50 Cent", album = null)
+        assertEquals("E", LibraryViews.letterOf(song, SongSort.Title))
+        assertEquals("#", LibraryViews.letterOf(song, SongSort.Artist))
+        assertNull(LibraryViews.letterOf(song, SongSort.Album))
+        assertNull(LibraryViews.letterOf(song, SongSort.Duration))
+        val albums = LibraryViews.albums(listOf(track(1, artist = "Kavi", album = "zoo"), track(2))).associateBy { it.title }
+        assertEquals("Z", LibraryViews.letterOf(albums.getValue("zoo"), GroupSort.Name))
+        assertEquals("K", LibraryViews.letterOf(albums.getValue("zoo"), GroupSort.Artist))
+        assertNull(LibraryViews.letterOf(albums.getValue("Unknown album"), GroupSort.Name))
+    }
+
+    @Test
     fun foldersShowWhereTheyAre() {
         val groups = LibraryViews.folders(listOf(track(1, folder = "Music/Kavi/Tides"), track(2, folder = "Download")))
         assertEquals(listOf("Tides" to "Music › Kavi", "Download" to null), groups.map { it.title to it.subtitle })

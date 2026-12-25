@@ -2,6 +2,7 @@ package io.github.varunvf.player.data
 
 import java.text.CollationKey
 import java.text.Collator
+import java.text.Normalizer
 
 enum class SongSort(val label: String, val startsDescending: Boolean = false) {
     Title("Title"),
@@ -79,7 +80,7 @@ object LibraryViews {
         val text = TextKeys()
         val desc = order.descending
         fun name(desc: Boolean) = compareWithMissingLast<TrackGroup, CollationKey>(desc) {
-            if (it.title == UNKNOWN_ALBUM || it.title == UNKNOWN_ARTIST || it.title == UNKNOWN_GENRE) null else text[it.title]
+            if (it.isUnknown) null else text[it.title]
         }
         val comparator = when (order.by) {
             GroupSort.Name -> name(desc)
@@ -91,6 +92,29 @@ object LibraryViews {
                 compareWithMissingLast<TrackGroup, Long>(desc) { g -> g.tracks.maxOf { it.dateAddedSec } }.then(name(false))
         }
         return groups.sortedWith(comparator)
+    }
+
+    private val TrackGroup.isUnknown get() = title == UNKNOWN_ALBUM || title == UNKNOWN_ARTIST || title == UNKNOWN_GENRE
+
+    /** The letter a song is under in this order, or null if the order isn't by name or the song has none. */
+    fun letterOf(track: Track, by: SongSort): String? = when (by) {
+        SongSort.Title -> firstLetter(track.title)
+        SongSort.Artist -> firstLetter(track.artist)
+        SongSort.Album -> firstLetter(track.album)
+        else -> null
+    }
+
+    fun letterOf(group: TrackGroup, by: GroupSort): String? = when (by) {
+        GroupSort.Name -> firstLetter(group.title.takeUnless { group.isUnknown })
+        GroupSort.Artist -> firstLetter(group.subtitle)
+        else -> null
+    }
+
+    /** A capital without its accent, as they're sorted together, or # for a number or a sign. */
+    private fun firstLetter(text: String?): String? {
+        val start = text?.trim()?.ifEmpty { null } ?: return null
+        val first = Normalizer.normalize(start, Normalizer.Form.NFD).codePointAt(0)
+        return if (Character.isLetter(first)) String(Character.toChars(Character.toUpperCase(first))) else "#"
     }
 
     /**

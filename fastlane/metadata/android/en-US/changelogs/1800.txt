@@ -1,0 +1,7 @@
+Get through a long list of songs quickly.
+
+- Scroll any long list and a handle appears on its right edge. Drag it to go straight to the part you want
+- In lists sorted by title, artist or album, the letter you've reached shows beside it
+- It works in your library, favourites, playlists, albums, artists, genres, folders and the queue
+
+It goes away by itself, and short lists don't have it. Updating keeps your library.
