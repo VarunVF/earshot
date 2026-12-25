@@ -136,8 +136,9 @@ class MetronomeScreenTest {
 
         // And in a backup.
         val backup = runBlocking { app.settings.export() }
-        runBlocking { app.settings.setMetronome(MetronomeSettings()) }
-        waitFor(hasText("100"))
+        // Not 100 again, as the screen may only hear of the latest, and that would be no change since it opened.
+        runBlocking { app.settings.setMetronome(MetronomeSettings(90)) }
+        waitFor(hasText("90"))
         runBlocking { app.settings.import(backup) }
         waitFor(hasText("73"))
     }
