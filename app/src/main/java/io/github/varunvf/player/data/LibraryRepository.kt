@@ -1,5 +1,6 @@
 package io.github.varunvf.player.data
 
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
@@ -7,6 +8,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import androidx.room.withTransaction
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -191,16 +193,8 @@ class LibraryRepository(
     suspend fun addPickedFiles(uris: List<Uri>): Int = withContext(Dispatchers.IO) {
         val picked = uris.mapNotNull { uri ->
             keepAccess(uri)
-            var displayName: String? = null
-            var size = 0L
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)
-                ?.use { c ->
-                    if (c.moveToFirst()) {
-                        displayName = c.getString(0)
-                        size = if (c.isNull(1)) 0L else c.getLong(1)
-                    }
-                }
-            readPicked(uri, displayName, size, "Picked files")
+            val file = describe(uri)
+            readPicked(uri, file.name, file.sizeBytes, "Picked files")
         }
         // Picking the file of a song that was removed brings that song back, with its notes and all.
         val (waiting, removed) = tracks.getAll().filter { it.isRemoved }.partition { it.comesBack }
@@ -209,6 +203,34 @@ class LibraryRepository(
         bringBack(removed.filter { song -> again.any { song.isSameFile(it) } }.map { it.id })
         tracks.insertAll(new)
         picked.size
+    }
+
+    private fun describe(uri: Uri): OpenedFile {
+        if (uri.scheme == ContentResolver.SCHEME_FILE) return File(uri.path.orEmpty()).let { OpenedFile(uri, it.name, it.length()) }
+        val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        return runCatching {
+            context.contentResolver.query(uri, columns, null, null, null)?.use { c ->
+                if (!c.moveToFirst()) return@use null
+                // Not every app answers with both columns, or in this order.
+                val name = c.getColumnIndex(columns[0]).takeIf { it >= 0 }?.let(c::getString)
+                val size = c.getColumnIndex(columns[1]).takeIf { it >= 0 && !c.isNull(it) }?.let(c::getLong)
+                OpenedFile(uri, name, size ?: 0)
+            }
+        }.getOrNull() ?: OpenedFile(uri, null, 0)
+    }
+
+    /**
+     * The song for a file that another app opened Earshot with. It's the library's own if it's in there, or else
+     * one that [Track.isOutside]. Null for a playlist, which other apps count as audio.
+     */
+    suspend fun songAt(uri: Uri): Track? = withContext(Dispatchers.IO) {
+        val type = runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty()
+        val file = describe(uri)
+        val ending = file.name.orEmpty().substringAfterLast('.').lowercase()
+        if ("mpegurl" in type || "scpls" in type || ending in setOf("m3u", "m3u8", "pls")) return@withContext null
+        file.findIn(tracks.getLibrary())
+            ?: readPicked(uri, file.name, file.sizeBytes, folder = "")
+            ?: outsideSong(uri.toString(), file.name?.substringBeforeLast('.') ?: "Unknown") // The player may know better.
     }
 
     /**

@@ -113,7 +113,7 @@ fun NowPlayingScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
-                    val from = queues.firstOrNull()?.name?.takeIf { it != state.title }
+                    val from = queues.firstOrNull()?.name?.takeIf { it != state.title && state.outside == null }
                     Text(
                         if (from == null) "Now playing" else "Playing from $from",
                         style = MaterialTheme.typography.bodyMedium,
@@ -150,7 +150,7 @@ fun NowPlayingScreen(
             // Side by side when there isn't room for both on top of each other, as in landscape.
             if (maxHeight < 480.dp) {
                 Row(Modifier.fillMaxSize()) {
-                    Pane(vm, track, pane, { pane = it }, { position }, onOpenScore, onOpenTuner, lyricsActions, Modifier.weight(1f).fillMaxHeight())
+                    Pane(vm, track, state.outside, pane, { pane = it }, { position }, onOpenScore, onOpenTuner, lyricsActions, Modifier.weight(1f).fillMaxHeight())
                     Column(
                         Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
                         verticalArrangement = Arrangement.Center,
@@ -158,7 +158,7 @@ fun NowPlayingScreen(
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
-                    Pane(vm, track, pane, { pane = it }, { position }, onOpenScore, onOpenTuner, lyricsActions, Modifier.weight(1f).fillMaxWidth())
+                    Pane(vm, track, state.outside, pane, { pane = it }, { position }, onOpenScore, onOpenTuner, lyricsActions, Modifier.weight(1f).fillMaxWidth())
                     val apart = pane.scrolls && track != null
                     if (apart) PaneLine()
                     Column(Modifier.padding(start = 28.dp, end = 28.dp, top = if (apart) 14.dp else 0.dp, bottom = 16.dp)) { controls() }
@@ -176,6 +176,7 @@ private fun PaneLine() = HorizontalDivider(Modifier.padding(horizontal = 28.dp),
 private fun Pane(
     vm: MainViewModel,
     track: Track?,
+    outside: Track?,
     pane: PlayerPane,
     onPick: (PlayerPane) -> Unit,
     position: () -> Long,
@@ -190,7 +191,7 @@ private fun Pane(
                 Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                CoverArt(track, size = minOf(maxWidth, maxHeight), corner = 26.dp, resolution = CoverSize.Full)
+                CoverArt(track ?: outside, size = minOf(maxWidth, maxHeight), corner = 26.dp, resolution = CoverSize.Full)
             }
             return@Column
         }
@@ -241,7 +242,7 @@ private fun Controls(
     val toggle = { p: PlayerPane -> onPick(if (pane == p) PlayerPane.Cover else p) }
 
     // Practice needs the room, and has its own way to move through the song.
-    if (pane == PlayerPane.Practice) {
+    if (pane == PlayerPane.Practice && state.outside == null) {
         Row(
             Modifier.fillMaxWidth().padding(top = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -298,6 +299,16 @@ private fun Controls(
     }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         val each = Modifier.weight(1f)
+        if (state.outside != null) {
+            Text(
+                "This file isn't in your library. For notes, lyrics and practice, add it with “Add files” in Library.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(3f).padding(end = 12.dp).align(Alignment.CenterVertically),
+            )
+            PlayerTool("Queue", EarshotIcons.Queue, false, onOpenQueue, each)
+            return@Row
+        }
         PlayerTool("Lyrics", EarshotIcons.Lyrics, pane == PlayerPane.Lyrics, { toggle(PlayerPane.Lyrics) }, each)
         PlayerTool("Practice", EarshotIcons.Practice, false, { toggle(PlayerPane.Practice) }, each)
         PlayerTool("Score", EarshotIcons.Score, false, { track?.let(onOpenScore) }, each)

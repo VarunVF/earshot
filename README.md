@@ -27,6 +27,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 - **Fast scrolling.** Drag the handle on a long list to go straight to a letter.
 - **Select several songs** with a long press, to queue them or add them to a playlist together.
 - **Hidden folders.** Add a folder that Android's own music list leaves out.
+- **Opens songs from your file manager.** Pick Earshot under “Open with”. A song from your library opens with its notes and loops, and any other file just plays.
 - **Finds new music** and offers it to you. Songs you move to another folder keep their playlists, favourites and play counts.
 - **Remove songs without deleting them.** The file stays on your phone, and you can bring a song back with its notes and playlist places.
 - **Playlists** you reorder by dragging, with M3U import and export.
