@@ -33,7 +33,7 @@ import io.github.varunvf.player.data.Track
 private enum class Screen {
     Library, Playlists, Favourites, Settings, // The main screens. See MainTab.
     NowPlaying, Folders, Review, Album, Artist, Genre, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage,
-    Equaliser, Stats, YearReview, Intro, RemovedSongs, Score, Tuner, EditLyrics, SyncLyrics, TypeLyrics,
+    Equaliser, Stats, YearReview, Intro, RemovedSongs, Score, Tuner, Metronome, EditLyrics, SyncLyrics, TypeLyrics,
     Chords, EnterChords, EditChordsText, MoveChords,
 }
 
@@ -104,6 +104,10 @@ private fun MainFlow(vm: MainViewModel) {
         vm.openingScore?.let { open(Route(Screen.Score, it.toString())) }
         vm.openingScore = null
     }
+    LaunchedEffect(vm.openingChords) {
+        vm.openingChords?.let { open(Route(Screen.Chords, it.toString())) }
+        vm.openingChords = null
+    }
     LaunchedEffect(vm.findingRestoredSongs) {
         if (vm.findingRestoredSongs) open(Route(Screen.Review))
         vm.findingRestoredSongs = false
@@ -134,6 +138,7 @@ private fun MainFlow(vm: MainViewModel) {
                     vm,
                     bottomBar = bottomBar,
                     onOpenTuner = { open(Route(Screen.Tuner)) },
+                    onOpenMetronome = { open(Route(Screen.Metronome)) },
                     onScan = scan,
                     onOpenGroup = { kind, key ->
                         val screen = when (kind) {
@@ -159,6 +164,7 @@ private fun MainFlow(vm: MainViewModel) {
                     onBack = back,
                     onOpenQueue = { open(Route(Screen.Queue)) },
                     onOpenScore = { open(Route(Screen.Score, it.id.toString())) },
+                    onOpenChords = { open(Route(Screen.Chords, it.id.toString())) },
                     onOpenTuner = openTuner,
                     lyricsActions = LyricsActions(
                         onType = { open(Route(Screen.TypeLyrics, it.id.toString())) },
@@ -226,6 +232,7 @@ private fun MainFlow(vm: MainViewModel) {
                 Screen.SongInfo -> SongInfoScreen(vm, route.arg.toLong(), onBack = back, onOpenPlayer = openPlayer, onOpenTuner = openTuner)
                 Screen.Stage -> StageScreen(vm, route.arg.toLong(), onOpenTuner = openTuner, onBack = back)
                 Screen.Tuner -> TunerScreen(vm, route.arg.toLongOrNull(), onBack = back)
+                Screen.Metronome -> MetronomeScreen(vm, onBack = back)
                 Screen.Intro -> IntroScreen(onBack = back)
                 Screen.Equaliser -> EqualiserScreen(vm, onBack = back)
                 Screen.Stats -> StatsScreen(

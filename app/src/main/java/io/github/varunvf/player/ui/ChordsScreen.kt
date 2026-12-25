@@ -147,15 +147,12 @@ fun ChordsScreen(vm: MainViewModel, trackId: Long, actions: ChordsActions, onBac
                 found == null -> Unit
                 sheet == null || saved == null -> NoChords(actions.onType)
                 else -> {
-                    val shapes = rememberShapes(sheet.names, tuning?.tuning)
+                    val shapes = rememberShapes(sheet.names, tuning?.tuning, saved.shapes) { saved.pickedShapes }
                     var changing by rememberSaveable { mutableStateOf<String?>(null) }
-                    val picked = remember(saved.shapes) { saved.pickedShapes }
-                    // A shape that was picked for another tuning doesn't make the same chord in this one.
-                    val shapeOf = { name: String -> shapes[name].orEmpty().let { all -> picked[name]?.takeIf { it in all } ?: all.firstOrNull() } }
                     changing?.let { name ->
-                        ShapesDialog(name, shapes[name].orEmpty(), shapeOf(name), { chords.pickShape(trackId, name, it) }) { changing = null }
+                        ShapesDialog(name, shapes.choices(name), shapes.of(name), { chords.pickShape(trackId, name, it) }) { changing = null }
                     }
-                    Playing(vm, chords, sheet, song.durationMs, if (hides) null else shapeOf, onShape = { if (shapes[it].orEmpty().size > 1) changing = it }) { timing = true }
+                    Playing(vm, chords, sheet, song.durationMs, shapes.takeUnless { hides }, onShape = { if (shapes.choices(it).size > 1) changing = it }) { timing = true }
                 }
             }
         }
@@ -179,13 +176,23 @@ private fun NoChords(onType: () -> Unit) {
     }
 }
 
-/** Ways to play each chord, for the song's tuning. The usual one is first. */
+/** Ways to play each chord of a sheet. [all] has the usual one first, and is null while they're being worked out. */
+private class SheetShapes(private val all: Map<String, List<ChordShape>>?, private val picked: Map<String, ChordShape>) {
+    val ready: Boolean get() = all != null
+
+    fun choices(name: String): List<ChordShape> = all?.get(name).orEmpty()
+
+    /** A shape that was picked for another tuning doesn't make the same chord in this one, so it isn't used. */
+    fun of(name: String): ChordShape? = choices(name).let { all -> picked[name]?.takeIf { it in all } ?: all.firstOrNull() }
+}
+
 @Composable
-private fun rememberShapes(names: List<String>, tuning: Tuning?): Map<String, List<ChordShape>> {
-    val shapes by produceState(emptyMap(), names, tuning) {
+private fun rememberShapes(names: List<String>, tuning: Tuning?, saved: String, readPicked: () -> Map<String, ChordShape>): SheetShapes {
+    val all by produceState<Map<String, List<ChordShape>>?>(null, names, tuning) {
         value = withContext(Dispatchers.Default) { ChordShapes(tuning).let { finder -> names.associateWith(finder::of) } }
     }
-    return shapes
+    val picked = remember(saved) { readPicked() }
+    return SheetShapes(all, picked)
 }
 
 @Composable
@@ -202,14 +209,14 @@ private fun SizeButton(chords: ChordsViewModel) {
     }
 }
 
-/** The chords to play, and the sheet below or beside them. [shapeOf] is null while the shapes are hidden. */
+/** The chords to play, and the sheet below or beside them. [shapes] is null while the shapes are hidden. */
 @Composable
 private fun Playing(
     vm: MainViewModel,
     chords: ChordsViewModel,
     sheet: ChordSheet,
     songMs: Long,
-    shapeOf: ((String) -> ChordShape?)?,
+    shapes: SheetShapes?,
     onShape: (String) -> Unit,
     onTime: () -> Unit,
 ) {
@@ -226,8 +233,8 @@ private fun Playing(
     val line by remember(lyrics) { derivedStateOf { lyrics.lineAt(position) } }
     val size by chords.size.collectAsStateWithLifecycle()
     val cards = @Composable { modifier: Modifier ->
-        if (changes.isNotEmpty()) NextChords(changes, now, shapeOf, onShape, modifier)
-        else if (sheet.names.isNotEmpty() && shapeOf != null) AllChords(sheet.names, shapeOf, onShape, modifier)
+        if (changes.isNotEmpty()) NextChords(changes, now, shapes, onShape, modifier)
+        else if (sheet.names.isNotEmpty() && shapes != null) AllChords(sheet.names, shapes, onShape, modifier)
     }
     val lines = @Composable { modifier: Modifier ->
         Column(modifier) {
@@ -250,7 +257,7 @@ private fun Playing(
         // Side by side when there isn't room for both on top of each other, as in landscape.
         if (maxHeight < 420.dp && maxWidth >= 560.dp) {
             Row(Modifier.fillMaxSize()) {
-                if (changes.isNotEmpty() || shapeOf != null) cards(Modifier.weight(0.8f).verticalScroll(rememberScrollState()))
+                if (changes.isNotEmpty() || shapes != null) cards(Modifier.weight(0.8f).verticalScroll(rememberScrollState()))
                 lines(Modifier.weight(1f).fillMaxHeight())
             }
         } else {
@@ -264,7 +271,7 @@ private fun Playing(
 
 /** The chord to play now, and the two after it, so that the fingers can get ready. The same chord again doesn't count. */
 @Composable
-private fun NextChords(changes: List<ChordChange>, now: Int, shapeOf: ((String) -> ChordShape?)?, onShape: (String) -> Unit, modifier: Modifier) {
+private fun NextChords(changes: List<ChordChange>, now: Int, shapes: SheetShapes?, onShape: (String) -> Unit, modifier: Modifier) {
     val playing = changes.getOrNull(now)?.name
     val next = ArrayList<String>()
     var last = playing
@@ -275,29 +282,29 @@ private fun NextChords(changes: List<ChordChange>, now: Int, shapeOf: ((String) 
         if (next.size == 2) break
     }
     Row(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(10.dp), Alignment.Bottom) {
-        ChordCard("Now", playing, shapeOf, onShape, Modifier.weight(1.3f), isNow = true)
-        ChordCard("Next", next.getOrNull(0), shapeOf, onShape, Modifier.weight(1f))
-        ChordCard("Then", next.getOrNull(1), shapeOf, onShape, Modifier.weight(1f))
+        ChordCard("Now", playing, shapes, onShape, Modifier.weight(1.3f), isNow = true)
+        ChordCard("Next", next.getOrNull(0), shapes, onShape, Modifier.weight(1f))
+        ChordCard("Then", next.getOrNull(1), shapes, onShape, Modifier.weight(1f))
     }
 }
 
 /** Every chord in the sheet, for when it doesn't follow the song yet. */
 @Composable
-private fun AllChords(names: List<String>, shapeOf: (String) -> ChordShape?, onShape: (String) -> Unit, modifier: Modifier) {
+private fun AllChords(names: List<String>, shapes: SheetShapes, onShape: (String) -> Unit, modifier: Modifier) {
     Row(
         modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        for (name in names) ChordCard(null, name, shapeOf, onShape, Modifier.width(92.dp))
+        for (name in names) ChordCard(null, name, shapes, onShape, Modifier.width(92.dp))
     }
 }
 
 /** A chord with its shape, if there's one to show. */
 @Composable
-private fun ChordCard(label: String?, name: String?, shapeOf: ((String) -> ChordShape?)?, onShape: (String) -> Unit, modifier: Modifier, isNow: Boolean = false) {
+private fun ChordCard(label: String?, name: String?, shapes: SheetShapes?, onShape: (String) -> Unit, modifier: Modifier, isNow: Boolean = false) {
     val colours = MaterialTheme.colorScheme
     val corners = RoundedCornerShape(18.dp)
-    val shape = if (name == null || shapeOf == null) null else shapeOf(name)
+    val shape = if (name == null || shapes == null) null else shapes.of(name)
     Column(
         modifier
             .clip(corners)
@@ -317,12 +324,12 @@ private fun ChordCard(label: String?, name: String?, shapeOf: ((String) -> Chord
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        if (shapeOf == null) return@Column
+        if (shapes == null) return@Column
         Spacer(Modifier.height(4.dp))
         // As tall without a shape, so that the words below don't jump.
         Box(Modifier.fillMaxWidth().height(if (isNow) 104.dp else 78.dp), contentAlignment = Alignment.Center) {
             if (shape != null) ShapeDiagram(shape, Modifier.fillMaxHeight(), if (isNow) colours.primary else colours.onSurface)
-            else if (name != null && Chord.pretty(name) != Chord.NONE) {
+            else if (shapes.ready && name != null && Chord.pretty(name) != Chord.NONE) {
                 Text("No shape", style = MaterialTheme.typography.labelMedium, color = colours.outline, textAlign = TextAlign.Center)
             }
         }

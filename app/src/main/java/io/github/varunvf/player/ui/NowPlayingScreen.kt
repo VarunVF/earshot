@@ -84,6 +84,7 @@ fun NowPlayingScreen(
     onBack: () -> Unit,
     onOpenQueue: () -> Unit,
     onOpenScore: (Track) -> Unit,
+    onOpenChords: (Track) -> Unit,
     onOpenTuner: (Track) -> Unit,
     lyricsActions: LyricsActions,
     /** Whether to start with the practice tools rather than the cover. */
@@ -131,8 +132,8 @@ fun NowPlayingScreen(
                             Icon(EarshotIcons.Timer, contentDescription = "Sleep timer is on", tint = MaterialTheme.colorScheme.secondary)
                         }
                     }
-                    // Practice and Score have buttons of their own here.
-                    val menu = track?.let { songMenu(vm, it) }.orEmpty().filterNot { (label) -> label == "Practice" || label == "Score" }
+                    // Practice, Score and Chords have buttons of their own here.
+                    val menu = track?.let { songMenu(vm, it) }.orEmpty().filterNot { (label) -> label == "Practice" || label == "Score" || label == "Chords" }
                     if (state.mediaId != null) OverflowMenu(listOf<Pair<String, () -> Unit>>("Sleep timer" to { settingSleep = true }) + menu)
                 },
             )
@@ -146,7 +147,7 @@ fun NowPlayingScreen(
             return@Scaffold
         }
         BoxWithConstraints(Modifier.padding(pad).fillMaxSize()) {
-            val controls = @Composable { Controls(vm, state, track, position, pane, { pane = it }, onOpenQueue, onOpenScore) }
+            val controls = @Composable { Controls(vm, state, track, position, pane, { pane = it }, onOpenQueue, onOpenScore, onOpenChords) }
             // Side by side when there isn't room for both on top of each other, as in landscape.
             if (maxHeight < 480.dp) {
                 Row(Modifier.fillMaxSize()) {
@@ -233,6 +234,7 @@ private fun Controls(
     onPick: (PlayerPane) -> Unit,
     onOpenQueue: () -> Unit,
     onOpenScore: (Track) -> Unit,
+    onOpenChords: (Track) -> Unit,
 ) {
     val practice by vm.practice.state.collectAsStateWithLifecycle()
     val playing = state.isPlaying || practice?.countingIn == true
@@ -299,7 +301,8 @@ private fun Controls(
     Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         val each = Modifier.weight(1f)
         PlayerTool("Lyrics", EarshotIcons.Lyrics, pane == PlayerPane.Lyrics, { toggle(PlayerPane.Lyrics) }, each)
-        PlayerTool("Practice", EarshotIcons.Metronome, false, { toggle(PlayerPane.Practice) }, each)
+        PlayerTool("Practice", EarshotIcons.Practice, false, { toggle(PlayerPane.Practice) }, each)
+        PlayerTool("Chords", EarshotIcons.Chords, false, { track?.let(onOpenChords) }, each)
         PlayerTool("Score", EarshotIcons.Score, false, { track?.let(onOpenScore) }, each)
         PlayerTool("Queue", EarshotIcons.Queue, false, onOpenQueue, each)
     }

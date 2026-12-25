@@ -13,6 +13,7 @@ import io.github.varunvf.player.playback.EqualiserCurve
 import io.github.varunvf.player.playback.EqualiserSettings
 import io.github.varunvf.player.playback.GainMode
 import io.github.varunvf.player.playback.HeadsetButton
+import io.github.varunvf.player.playback.MetronomeSettings
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.tuner.TunerSettings
@@ -54,6 +55,9 @@ class SettingsStore(private val context: Context) {
     private val tunerTuningKey = stringPreferencesKey("tuner_tuning")
     private val tunerTranspositionKey = stringPreferencesKey("tuner_transposition")
     private val tunerOneSidedKey = stringPreferencesKey("tuner_pegs_on_one_side")
+    private val metronomeBpmKey = intPreferencesKey("metronome_bpm")
+    private val metronomeBarKey = stringPreferencesKey("metronome_bar")
+    private val metronomeClicksKey = intPreferencesKey("metronome_clicks")
     private val turnEarlyKey = intPreferencesKey("turn_pages_early_ms")
     private val chordsSizeKey = intPreferencesKey("chords_text_size")
     private val autoBackupKey = stringPreferencesKey("automatic_backups")
@@ -134,6 +138,18 @@ class SettingsStore(private val context: Context) {
             it[tunerTuningKey] = settings.tuning.toString()
             it[tunerTranspositionKey] = settings.transposition.name
             it[tunerOneSidedKey] = settings.oneSided.joinToString(" ")
+        }
+    }
+
+    /** How the metronome was left. */
+    val metronome: Flow<MetronomeSettings> =
+        context.dataStore.data.map { MetronomeSettings.read(it[metronomeBpmKey], it[metronomeBarKey], it[metronomeClicksKey]) }.distinctUntilChanged()
+
+    suspend fun setMetronome(settings: MetronomeSettings) {
+        context.dataStore.edit {
+            it[metronomeBpmKey] = settings.bpm
+            it[metronomeBarKey] = settings.bar.joinToString("") { stress -> stress.letter.toString() }
+            it[metronomeClicksKey] = settings.clicks
         }
     }
 
@@ -255,9 +271,9 @@ class SettingsStore(private val context: Context) {
 
     private val notBackedUp: Set<Preferences.Key<*>> = setOf(setupDoneKey, dismissedUntilKey, detailsFilledKey, autoBackupKey)
     private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey, stageExplainedKey, wallpaperColoursKey, tunerStringsKey, tunerAutoKey)
-    private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey + equaliserLevelsKey + tunerTuningKey + tunerTranspositionKey + tunerOneSidedKey +
+    private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey + equaliserLevelsKey + tunerTuningKey + tunerTranspositionKey + tunerOneSidedKey + metronomeBarKey +
         Pedal.entries.map(::pedalKey) + HeadsetButton.entries.map(::headsetKey)
-    private val numbers = listOf(resumeMinutesKey, tuningKey, turnEarlyKey, chordsSizeKey)
+    private val numbers = listOf(resumeMinutesKey, tuningKey, turnEarlyKey, metronomeBpmKey, metronomeClicksKey, chordsSizeKey)
 
     companion object {
         val TUNINGS = 400..480

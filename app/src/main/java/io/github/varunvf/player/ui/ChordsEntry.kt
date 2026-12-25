@@ -303,7 +303,7 @@ private fun CheckChords(sheet: ChordSheet, tabLines: Int, modifier: Modifier, on
                             // Chords without words have nowhere to go.
                             if (line.hasOnlyChords) return@pointerInput
                             awaitEachGesture {
-                                val down = awaitFirstDown()
+                                val down = awaitFirstDown(requireUnconsumed = false) // It counts as a tap too, until it moves.
                                 fun moveTo(event: PointerInputChange) {
                                     event.consume()
                                     // From where the finger came down, so that the chord stays under it.

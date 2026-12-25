@@ -49,6 +49,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** Adds a chord sheet to a two-minute song, times it and plays along. */
 @RunWith(AndroidJUnit4::class)
@@ -178,6 +179,7 @@ class ChordsScreensTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // Words are as wide as on a phone, so that there's somewhere to drag to.
     fun `pastes a sheet and moves a chord by dragging it`() {
         enter(null, ChordsStart.New)
         until { exists("Next") }

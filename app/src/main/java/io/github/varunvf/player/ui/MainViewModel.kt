@@ -46,6 +46,7 @@ import io.github.varunvf.player.playback.EqualiserSettings
 import io.github.varunvf.player.playback.GainMode
 import io.github.varunvf.player.playback.HeadsetButton
 import io.github.varunvf.player.playback.LibraryBrowser
+import io.github.varunvf.player.playback.MetronomeSettings
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.playback.PlayerConnection
@@ -178,6 +179,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     /** The song whose score is about to open. */
     var openingScore by mutableStateOf<Long?>(null)
+
+    /** The song whose chord sheet is about to open. */
+    var openingChords by mutableStateOf<Long?>(null)
 
     /** Set after a restore, to look for the files of the songs it brought back. */
     var findingRestoredSongs by mutableStateOf(false)
@@ -680,6 +684,35 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setTuner(new: TunerSettings) {
         viewModelScope.launch { settings.setTuner(new) }
+    }
+
+    val metronome = earshot.metronome
+
+    /** Null until what was saved has been read. */
+    var metronomeSettings by mutableStateOf<MetronomeSettings?>(null)
+        private set
+    private var savingMetronome: Job? = null
+
+    init {
+        viewModelScope.launch {
+            // Restoring a backup changes these too.
+            settings.metronome.collect { saved ->
+                if (savingMetronome?.isActive == true) return@collect
+                metronomeSettings = saved
+                metronome.settings = saved
+            }
+        }
+    }
+
+    fun setMetronome(new: MetronomeSettings) {
+        metronomeSettings = new
+        metronome.settings = new
+        // Dragging the tempo changes it many times a second. This outlives the screen, so the last change is kept.
+        savingMetronome?.cancel()
+        savingMetronome = earshot.scope.launch {
+            delay(300)
+            settings.setMetronome(new)
+        }
     }
 
     /** Null if the user hasn't given the song a tuning or a capo. */
