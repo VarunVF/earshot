@@ -3,7 +3,6 @@
 package io.github.varunvf.player.ui
 
 import android.animation.ValueAnimator
-import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,7 +50,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -75,9 +73,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -87,7 +82,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -95,13 +89,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.Lyrics
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.TypedLyrics
-import io.github.varunvf.player.data.firstUntimed
 import io.github.varunvf.player.data.hasWords
 import io.github.varunvf.player.data.isSung
 import io.github.varunvf.player.data.roomFor
 import io.github.varunvf.player.data.shifted
-import io.github.varunvf.player.data.sungAfter
-import io.github.varunvf.player.data.sungBefore
 import io.github.varunvf.player.data.untimed
 import io.github.varunvf.player.data.withLines
 import io.github.varunvf.player.data.withTime
@@ -109,10 +100,8 @@ import io.github.varunvf.player.data.withWords
 import io.github.varunvf.player.data.without
 import io.github.varunvf.player.data.withoutTimes
 import kotlin.math.sin
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the player's lyrics can open. */
 class LyricsActions(val onType: (Track) -> Unit, val onEdit: (Track) -> Unit, val onSync: (Track) -> Unit)
@@ -339,83 +328,28 @@ fun TypeLyricsScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit) {
 fun EditLyricsScreen(vm: MainViewModel, trackId: Long, tapAlong: Boolean, onBack: () -> Unit) {
     val practised = rememberPractisedSong(vm, trackId, onBack)
     val song = practised.song ?: return
-    var loaded by remember { mutableStateOf<Lyrics?>(null) }
-    /** The line that the next tap is for. Null once the song has passed them all. */
-    var picked by rememberSaveable { mutableStateOf<Int?>(null) }
-    /** Whether the user picked that line to change it, rather than coming to it by tapping along. */
-    var chosen by rememberSaveable { mutableStateOf(false) }
-    var begun by rememberSaveable { mutableStateOf(false) }
-    var undo by remember { mutableStateOf(emptyList<Pair<Lyrics, Int?>>()) }
+    val timer = rememberLineTimer(vm, trackId, { it: Lyrics -> it }) { vm.saveLyrics(song, it) }
     LaunchedEffect(Unit) {
-        val found = vm.lyricsNow(song)
-        loaded = found
-        if (found == null) return@LaunchedEffect practised.leave()
-        if (begun || !tapAlong) return@LaunchedEffect
-        begun = true
-        val next = found.firstUntimed() ?: return@LaunchedEffect
-        picked = next
-        // Practice mode has to be on first, as it sets the song up its own way.
-        withTimeoutOrNull(5_000) { vm.practice.state.first { it?.practice?.trackId == trackId } }
-        vm.player.seekTo((found.roomFor(next).first - LEAD_MS).coerceAtLeast(0))
-        if (!vm.isMeantToPlay()) vm.player.togglePlay()
+        val found = vm.lyricsNow(song) ?: return@LaunchedEffect practised.leave()
+        timer.open(found, tapAlong)
     }
-    val lyrics = loaded ?: return
-
-    fun change(new: Lyrics, next: Int?) {
-        undo = (undo + (lyrics to picked)).takeLast(MOST_UNDOS)
-        loaded = new
-        picked = next
-        vm.saveLyrics(song, new)
-    }
-    fun pick(line: Int) {
-        chosen = true
-        picked = line
-        val time = lyrics.lines[line].timeMs
-        val room = lyrics.roomFor(line)
-        // From a little before, to have time to get ready.
-        if (time != null) vm.player.seekTo((time - LEAD_MS).coerceAtLeast(0))
-        else if (vm.exactPosition() !in room) vm.player.seekTo((room.first - LEAD_MS).coerceAtLeast(0))
-    }
-
-    fun letGo() {
-        chosen = false
-        picked = null
-    }
-
-    var position by remember { mutableLongStateOf(vm.exactPosition()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            position = vm.exactPosition()
-            delay(LOOK_EVERY_MS)
-        }
-    }
-    // A line that already has a time doesn't need a tap, so the song can go past it.
-    LaunchedEffect(lyrics, picked, chosen) {
-        val line = picked ?: return@LaunchedEffect
-        val until = (lyrics.lines[line].timeMs ?: return@LaunchedEffect) + PASSED_MS
-        if (chosen) return@LaunchedEffect
-        // Going to a line takes the player a moment.
-        while (vm.exactPosition() >= until) delay(LOOK_EVERY_MS)
-        while (vm.exactPosition() < until) delay(LOOK_EVERY_MS)
-        picked = lyrics.sungAfter(line)
-    }
+    val lyrics = timer.content ?: return
+    val picked = timer.picked
+    val chosen = timer.chosen
+    timer.FollowSong()
 
     var writing by rememberSaveable(stateSaver = Writing.Saver) { mutableStateOf<Writing?>(null) }
     writing?.let { place ->
         WordsDialog(lyrics, place, { words ->
             if (place.isNew) {
-                change(lyrics.withLines(place.line, words), place.line)
-                pick(place.line)
+                timer.change(lyrics.withLines(place.line, words), place.line)
+                timer.pick(place.line)
             } else {
-                change(lyrics.withWords(place.line, words), place.line)
+                timer.change(lyrics.withWords(place.line, words), place.line)
             }
         }) { writing = null }
     }
 
-    // A line can't go past the ones around it, or they would lose their times.
-    val outside by remember(lyrics, picked) {
-        derivedStateOf { picked?.let { position !in lyrics.roomFor(it) } == true }
-    }
     val wide = LocalConfiguration.current.screenWidthDp >= WIDE_DP
     Scaffold(
         topBar = {
@@ -426,13 +360,10 @@ fun EditLyricsScreen(vm: MainViewModel, trackId: Long, tapAlong: Boolean, onBack
                     if (lyrics.synced) {
                         OverflowMenu(
                             listOf(
-                                "All lines 0.1 s earlier" to { change(lyrics.shifted(-NUDGE_MS), picked) },
-                                "All lines 0.1 s later" to { change(lyrics.shifted(NUDGE_MS), picked) },
+                                "All lines 0.1 s earlier" to { timer.change(lyrics.shifted(-NUDGE_MS), picked) },
+                                "All lines 0.1 s later" to { timer.change(lyrics.shifted(NUDGE_MS), picked) },
                                 "Clear all times" to {
-                                    val clear = lyrics.withoutTimes(0)
-                                    chosen = false
-                                    change(clear, clear.firstUntimed())
-                                    vm.player.seekTo(0)
+                                    timer.startOver(lyrics.withoutTimes(0))
                                 },
                             ),
                         )
@@ -443,46 +374,23 @@ fun EditLyricsScreen(vm: MainViewModel, trackId: Long, tapAlong: Boolean, onBack
         snackbarHost = { MessageHost(vm) },
         bottomBar = {
             PractiseControls(vm, {
-                TapAlong(
-                    vm, lyrics, picked, chosen, outside, wide,
-                    onTap = { line, at ->
-                        if (at !in lyrics.roomFor(line)) return@TapAlong
-                        val next = lyrics.sungAfter(line)
-                        // Goes on to a line that still needs a time. Otherwise this one stays, to nudge it.
-                        val goesOn = !chosen || next != null && lyrics.lines[next].timeMs == null
-                        if (goesOn) chosen = false
-                        change(lyrics.withTime(line, at), if (goesOn) next else line)
-                    },
-                    onPick = ::pick,
-                    onUndo = if (undo.isEmpty()) null else ({
-                        val (then, line) = undo.last()
-                        undo = undo.dropLast(1)
-                        loaded = then
-                        picked = line
-                        if (line == null) chosen = false
-                        vm.saveLyrics(song, then)
-                    }),
-                    onDone = practised.leave,
-                )
-            }) { practice ->
-                // A loop would keep the song from getting to the other lines.
-                if (practice.loopStartMs != null || practice.loopEndMs != null) {
-                    TextButton(onClick = { vm.practice.change { it.withParts(emptyList()) } }) { Text("Stop looping") }
-                }
+                TapAlong(vm, timer, wide, "Tap a line to change its words or time, or to add or remove lines.", onTap = timer.tap { line, at -> lyrics.withTime(line, at) }, onDone = practised.leave)
+            }, moves = true) { practice ->
+                StopLooping(vm, practice)
             }
         },
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             TimedLines(
-                lyrics, picked, chosen, { position }, song.durationMs,
-                onPick = { if (chosen && it == picked) letGo() else pick(it) },
-                onTime = { line, at -> change(lyrics.withTime(line, at), line) },
+                lyrics, picked, chosen, { timer.position }, song.durationMs,
+                onPick = timer::toggle,
+                onTime = { line, at -> timer.change(lyrics.withTime(line, at), line) },
                 onWrite = { writing = it },
                 onRemove = { line ->
                     val rest = lyrics.without(line)
-                    change(rest, line.coerceAtMost(rest.lines.lastIndex))
+                    timer.change(rest, line.coerceAtMost(rest.lines.lastIndex))
                 },
-                onClear = { lines -> change(lyrics.withoutTimes(lines.first, lines.last), lines.first) },
+                onClear = { lines -> timer.change(lyrics.withoutTimes(lines.first, lines.last), lines.first) },
                 Modifier.widthIn(max = MOST_WIDTH),
             )
         }
@@ -684,79 +592,7 @@ private fun WordsDialog(lyrics: Lyrics, place: Writing, onSave: (List<String>) -
 }
 
 /** Not past the end of the song, unless its length is wrong and there are lines after that. */
-private fun LongRange.within(durationMs: Long) = first..minOf(last, if (durationMs > 0) maxOf(durationMs, first) else Long.MAX_VALUE)
-
-@Composable
-private fun TapAlong(
-    vm: MainViewModel,
-    lyrics: Lyrics,
-    picked: Int?,
-    chosen: Boolean,
-    outside: Boolean,
-    wide: Boolean,
-    onTap: (line: Int, at: Long) -> Unit,
-    onPick: (Int) -> Unit,
-    onUndo: (() -> Unit)?,
-    onDone: () -> Unit,
-) {
-    val hint = when {
-        picked == null && lyrics.firstUntimed() == null -> "Tap a line to change its words or time, or to add or remove lines."
-        picked == null && lyrics.synced ->
-            (if (lyrics.untimed == 1) "1 line has no time yet, so it won't light up." else "${lyrics.untimed} lines have no time yet, so they won't light up.") + " Tap a line to time or change it."
-        picked == null -> "Tap a line to change it, or to go on timing from there."
-        outside -> "The song isn't between the lines around this one. Tap the line to go there, or clear the times from here on."
-        !chosen -> "Tap as each line begins. If you miss one, go back a line, or tap any line to go there."
-        else -> "Tap as this line begins, or set its time above. The other lines keep theirs."
-    }
-    val says = @Composable { modifier: Modifier ->
-        // Always as tall, so that the button to tap stays where it is.
-        Text(hint, modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, minLines = 2, maxLines = 3, overflow = TextOverflow.Ellipsis)
-    }
-    // A tap counts from when the finger comes down, not from when it's lifted.
-    val pressed = remember { LongArray(2) }
-    val tap = @Composable { modifier: Modifier ->
-        val before = lyrics.sungBefore(picked ?: lyrics.lines.size)
-        val after = picked?.let(lyrics::sungAfter)
-        IconButton(onClick = { before?.let(onPick) }, enabled = before != null) { Icon(EarshotIcons.Up, contentDescription = "Back a line") }
-        MainButton(
-            "This line starts now",
-            {
-                val at = if (SystemClock.uptimeMillis() - pressed[1] < LONGEST_TAP_MS) pressed[0] else vm.exactPosition()
-                pressed[1] = 0
-                if (picked != null) onTap(picked, at.coerceAtLeast(0))
-            },
-            modifier.pointerInput(vm) {
-                awaitPointerEventScope {
-                    while (true) {
-                        if (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.changedToDownIgnoreConsumed() }) {
-                            pressed[0] = vm.exactPosition()
-                            pressed[1] = SystemClock.uptimeMillis()
-                        }
-                    }
-                }
-            },
-            enabled = picked != null && !outside,
-        )
-        IconButton(onClick = { after?.let(onPick) }, enabled = after != null) { Icon(EarshotIcons.Down, contentDescription = "Skip this line") }
-    }
-    val rest = @Composable {
-        TextButton(onClick = { onUndo?.invoke() }, enabled = onUndo != null) { Text("Undo") }
-        TextButton(onClick = onDone) { Text("Done") }
-    }
-    if (wide) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            tap(Modifier)
-            says(Modifier.weight(1f).padding(horizontal = 8.dp))
-            rest()
-        }
-    } else {
-        Column {
-            says(Modifier.padding(horizontal = 8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) { tap(Modifier.weight(1f)) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { rest() }
-        }
-    }
-}
+internal fun LongRange.within(durationMs: Long) = first..minOf(last, if (durationMs > 0) maxOf(durationMs, first) else Long.MAX_VALUE)
 
 private const val NOTES = 3
 /** From one music note to the next, as a part of how tall they are. */
@@ -767,12 +603,6 @@ private val MOST_WIDTH = 720.dp
 private const val LEAST_FOR_NAMES = 360
 /** More than any song has. Android can't keep much more than this while the phone turns. */
 private const val MOST_TEXT = 100_000
-private const val MOST_UNDOS = 100
 private const val NUDGE_MS = 100L
-private const val LEAD_MS = 2_500L
-/** How far past a line's time the song goes before the next line is up, when tapping along. */
-private const val PASSED_MS = 2_000L
 /** How long after the line before it a new line is taken to start. */
 private const val GUESS_MS = 2_000L
-private const val LONGEST_TAP_MS = 1_000L
-private const val LOOK_EVERY_MS = 50L

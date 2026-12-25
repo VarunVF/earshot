@@ -268,6 +268,7 @@ fun songMenu(vm: MainViewModel, track: Track, vararg extra: Pair<String, () -> U
         "Add to playlist" to { vm.addingToPlaylist = listOf(track) },
         "Practice" to { vm.player.prepareSong(track); vm.openingPractice = true },
         "Score" to { vm.player.prepareSong(track); vm.openingScore = track.id },
+        "Chords" to { vm.player.prepareSong(track); vm.openingChords = track.id },
     ) + extra + listOf(
         "Change cover" to { vm.changingCover = track },
         "Song info" to { vm.openingInfo = track.id },

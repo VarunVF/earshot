@@ -392,6 +392,33 @@ interface ScoreDao {
 }
 
 @Dao
+interface ChordsDao {
+    @Query("SELECT * FROM chord_sheets WHERE trackId = :trackId")
+    fun observe(trackId: Long): Flow<SavedChords?>
+
+    @Query("SELECT * FROM chord_sheets WHERE trackId = :trackId")
+    suspend fun get(trackId: Long): SavedChords?
+
+    @Query("SELECT * FROM chord_sheets")
+    suspend fun getAll(): List<SavedChords>
+
+    /** Does nothing if the song has just left the library. */
+    @Transaction
+    suspend fun save(chords: SavedChords) {
+        if (trackExists(chords.trackId)) upsert(chords)
+    }
+
+    @Upsert
+    suspend fun upsert(chords: SavedChords)
+
+    @Query("DELETE FROM chord_sheets WHERE trackId = :trackId")
+    suspend fun delete(trackId: Long)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM tracks WHERE id = :id)")
+    suspend fun trackExists(id: Long): Boolean
+}
+
+@Dao
 interface TuningDao {
     @Query("SELECT * FROM song_tunings WHERE trackId = :trackId")
     fun observe(trackId: Long): Flow<SongTuning?>

@@ -36,7 +36,7 @@ object EarshotIcons {
     val Timer by lined("M5 13a7 7 0 1 0 14 0a7 7 0 1 0-14 0M12 9v4l2 2M10 3h4")
     val Queue by lined("M4 6h16M4 12h16M4 18h10")
     val Metronome by lined("M9 4h6l4 16H5zM6.4 14.5h11.2M12 14.5L20 6.5")
-    val Practice by lined("M7.5 4H4v16h3.5M16.5 4H20v16h-3.5M8.5 10.5v3M12 8v8M15.5 10v4")
+    val Practice by lined("M2.5 17.5h2.5M9 17.5h6M19 17.5h2.5M5 17.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 17.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M17 11a5 5 0 0 0-10 0M4.5 8.5L7 11l2.5-2.5")
     val Folder by lined("M3 6h6l2 2h10v11H3z")
     val File by lined("M6 3h8l4 4v14H6zM12 11v6M9 14h6")
     val Star by lined("M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z")
@@ -46,6 +46,7 @@ object EarshotIcons {
     val Artist by lined("M8 8a4 4 0 1 0 8 0a4 4 0 1 0-8 0M5 20a7 7 0 0 1 14 0")
     val Genre by lined("M9 18V5l10-2v13M4 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0M14 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0")
     val Score get() = Genre
+    val Chords by lined("M5 4h14M5 4v16M19 4v16M5 20h14M5 12h4.5M14.5 12h4.5M12 4v5.5M12 14.5v5.5M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0")
     val Smart by lined("M11 4l1.8 5.2L18 11l-5.2 1.8L11 18l-1.8-5.2L4 11l5.2-1.8zM18.5 16v4M16.5 18h4")
     val Tuner by lined("M8 3v7a4 4 0 0 0 8 0V3M12 14v7")
     val Stage by lined("M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM6 11a6 6 0 0 0 12 0M12 17v4M8 21h8")

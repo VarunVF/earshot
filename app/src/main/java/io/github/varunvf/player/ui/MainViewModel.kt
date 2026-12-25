@@ -184,6 +184,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** The song whose score is about to open. */
     var openingScore by mutableStateOf<Long?>(null)
 
+    /** The song whose chord sheet is about to open. */
+    var openingChords by mutableStateOf<Long?>(null)
+
     /** Set after a restore, to look for the files of the songs it brought back. */
     var findingRestoredSongs by mutableStateOf(false)
 

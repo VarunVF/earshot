@@ -610,7 +610,7 @@ fun PractiseControls(vm: MainViewModel, above: @Composable () -> Unit, moves: Bo
     }
 }
 
-/** Moves through the song without leaving the score, such as to hear a page turn again. */
+/** Moves through the song without leaving the screen, such as to hear a page turn or time a line again. */
 @Composable
 private fun MoveThrough(vm: MainViewModel, durationMs: Long, modifier: Modifier) {
     var position by remember { mutableLongStateOf(vm.exactPosition()) }

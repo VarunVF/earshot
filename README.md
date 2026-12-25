@@ -51,6 +51,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 - **Tuning.** Fine-tune a song in cents, or play a tuning note at the A you choose.
 - **Notes** on a song or on a moment in it, marked on the seek bar. Tap one to go there.
 - **Lyrics** from the song's file, an `.lrc` file, or typed or pasted by you. To make them follow the song, play it and tap as each line begins. Tap a line to change its words or time, or to add or remove lines, and the others keep their times.
+- **Chord sheets with chord shapes.** Tap Chords in the player and paste lyrics with the chords above them, or in brackets among them. Drag any chord that's over the wrong word, then play the song and tap as each line begins. From then on you see the chord to play now and the next two, with where to put your fingers. Tap a shape to pick another way to play it, or hide the shapes once you know the song. They suit the song's tuning, on a guitar or ukulele.
 - **Stage mode.** Tap Stage mode in a playlist you made to turn it into a setlist, in large type, that works with a foot pedal or headset buttons. It shows the lyrics and your notes, and each song can have its own start and volume.
 
 ### For listening

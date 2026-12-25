@@ -34,6 +34,7 @@ private enum class Screen {
     Library, Playlists, Favourites, Settings, // The main screens. See MainTab.
     NowPlaying, Folders, Review, Album, Artist, Genre, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage,
     Equaliser, Stats, YearReview, Intro, RemovedSongs, Score, Tuner, Metronome, EditLyrics, SyncLyrics, TypeLyrics,
+    Chords, EnterChords, EditChordsText, MoveChords,
 }
 
 /** Opens the player with its practice tools. */
@@ -107,6 +108,10 @@ private fun MainFlow(vm: MainViewModel) {
         vm.openingScore?.let { open(Route(Screen.Score, it.toString())) }
         vm.openingScore = null
     }
+    LaunchedEffect(vm.openingChords) {
+        vm.openingChords?.let { open(Route(Screen.Chords, it.toString())) }
+        vm.openingChords = null
+    }
     LaunchedEffect(vm.findingRestoredSongs) {
         if (vm.findingRestoredSongs) open(Route(Screen.Review))
         vm.findingRestoredSongs = false
@@ -163,6 +168,7 @@ private fun MainFlow(vm: MainViewModel) {
                     onBack = back,
                     onOpenQueue = { open(Route(Screen.Queue)) },
                     onOpenScore = { open(Route(Screen.Score, it.id.toString())) },
+                    onOpenChords = { open(Route(Screen.Chords, it.id.toString())) },
                     onOpenTuner = openTuner,
                     lyricsActions = LyricsActions(
                         onType = { open(Route(Screen.TypeLyrics, it.id.toString())) },
@@ -176,6 +182,19 @@ private fun MainFlow(vm: MainViewModel) {
                 Screen.EditLyrics -> EditLyricsScreen(vm, route.arg.toLong(), tapAlong = false, onBack = back)
                 Screen.SyncLyrics -> EditLyricsScreen(vm, route.arg.toLong(), tapAlong = true, onBack = back)
                 Screen.TypeLyrics -> TypeLyricsScreen(vm, route.arg.toLong(), onBack = back)
+                Screen.Chords -> ChordsScreen(
+                    vm,
+                    route.arg.toLong(),
+                    ChordsActions(
+                        onType = { open(Route(Screen.EnterChords, route.arg)) },
+                        onEditText = { open(Route(Screen.EditChordsText, route.arg)) },
+                        onMove = { open(Route(Screen.MoveChords, route.arg)) },
+                    ),
+                    onBack = back,
+                )
+                Screen.EnterChords -> EnterChordsScreen(vm, route.arg.toLong(), ChordsStart.New, onBack = back)
+                Screen.EditChordsText -> EnterChordsScreen(vm, route.arg.toLong(), ChordsStart.Text, onBack = back)
+                Screen.MoveChords -> EnterChordsScreen(vm, route.arg.toLong(), ChordsStart.Move, onBack = back)
                 Screen.Settings -> SettingsScreen(
                     vm,
                     bottomBar = bottomBar,
@@ -246,10 +265,10 @@ private val MainTab.screen: Screen
     }
 
 /** Screens that can have practice mode on, even with another screen on top of them. */
-private val practising = setOf(Screen.NowPlaying, Screen.Score, Screen.SyncLyrics)
+private val practising = setOf(Screen.NowPlaying, Screen.Score, Screen.SyncLyrics, Screen.Chords)
 
 /** Screens that the player opens, and that go back to it. */
-private val fromPlayer = setOf(Screen.Queue, Screen.Score, Screen.Tuner, Screen.EditLyrics, Screen.SyncLyrics, Screen.TypeLyrics)
+private val fromPlayer = setOf(Screen.Queue, Screen.Score, Screen.Tuner, Screen.EditLyrics, Screen.SyncLyrics, Screen.TypeLyrics, Screen.Chords)
 
 /** The player slides up over the rest and back down. Main screens swap at once, and others fade. */
 private fun transition(from: Screen, to: Screen): ContentTransform {
