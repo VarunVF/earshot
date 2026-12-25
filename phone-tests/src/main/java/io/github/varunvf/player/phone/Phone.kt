@@ -2,6 +2,7 @@ package io.github.varunvf.player.phone
 
 import android.content.Intent
 import android.media.MediaScannerConnection
+import android.os.Environment
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -47,7 +48,13 @@ class Phone : TestWatcher() {
         File(out, "$test-log.txt").writeText(shell("logcat -d -t 3000"))
         // The crash says more than what was missing from the screen because of it.
         problem()?.let { throw AssertionError(it, e) }
+        throw AssertionError("The screen said: ${words()}")
     }
+
+    private fun words(): String = runCatching {
+        device.findObjects(By.pkg(Pattern.compile(".*")))
+            .flatMap { listOfNotNull(it.text, it.contentDescription) }.filter { it.isNotBlank() }.distinct().joinToString(" | ") { it.take(80) }
+    }.getOrElse { "$it" }
 
     override fun finished(description: Description) {
         shell("am force-stop $app")
@@ -77,7 +84,7 @@ class Phone : TestWatcher() {
     fun open() {
         val intent = checkNotNull(instrumentation.context.packageManager.getLaunchIntentForPackage(app)) { "$app isn't installed" }
         instrumentation.context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        check(device.wait({ it.hasObject(By.pkg(app)) }, LONG_MS)) { "Earshot didn't open" }
+        checkNotNull(waitFor(LONG_MS) { device.findObject(By.pkg(app)) }) { "Earshot didn't open" }
     }
 
     /** Opens Earshot with two songs in its library, going through the screens of a first run. */
@@ -119,7 +126,7 @@ class Phone : TestWatcher() {
         shell("cp $copy /sdcard/$folder/$name")
         copy.delete()
         val listed = CountDownLatch(1)
-        MediaScannerConnection.scanFile(instrumentation.context, arrayOf("/sdcard/$folder/$name"), null) { _, _ -> listed.countDown() }
+        MediaScannerConnection.scanFile(instrumentation.context, arrayOf("${Environment.getExternalStorageDirectory()}/$folder/$name"), null) { _, _ -> listed.countDown() }
         check(listed.await(20, TimeUnit.SECONDS)) { "Android didn't list $name" }
     }
 
@@ -146,6 +153,8 @@ class Phone : TestWatcher() {
             // Things can go while they're being looked at.
             val found = try { look() } catch (_: StaleObjectException) { null }
             if (found != null || SystemClock.uptimeMillis() > until) return found
+            // Covers Earshot when something else on a slow phone is stuck. If it's Earshot that is, the log says so too.
+            device.findObject(By.res("android:id/aerr_wait"))?.click()
             SystemClock.sleep(100)
         }
     }
@@ -156,7 +165,7 @@ class Phone : TestWatcher() {
     fun see(words: String, ms: Long = USUAL_MS) = see(exactly(words), ms)
 
     fun see(words: Pattern, ms: Long = USUAL_MS) {
-        waitFor(ms) { all(words).firstOrNull() } ?: throw AssertionError("“$words” isn't on the screen")
+        waitFor(ms) { all(words).firstOrNull() } ?: throw AssertionError("“${words.pattern().removePrefix("\\Q").removeSuffix("\\E")}” isn't on the screen")
     }
 
     fun seeNo(words: String, ms: Long = USUAL_MS) {
