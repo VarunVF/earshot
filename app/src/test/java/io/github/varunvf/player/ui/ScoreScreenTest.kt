@@ -311,6 +311,15 @@ class ScoreScreenTest {
         assertEquals(null to null, loop)
     }
 
+    @Test
+    fun `keeps the same bars looped when the score is lined up again`() {
+        compose.onNodeWithText("Loop this bar").performClick()
+        compose.runOnUiThread { scores.shift(200.0) }
+        compose.waitForIdle()
+        assertEquals(5_268L to 7_337L, loop)
+        compose.onNodeWithText("1 bar").assertIsDisplayed()
+    }
+
     /** Typing one is in [NumberEntryTest]. */
     @Test
     fun `picks or nudges the speed`() {

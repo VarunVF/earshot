@@ -61,6 +61,13 @@ class ScoreTiming(
     fun songRange(bars: IntRange): LongRange =
         songMs(this.bars[bars.first].startMs).toLong().coerceAtLeast(0)..songMs(this.bars[bars.last].endMs).toLong()
 
+    /** Where a loop of whole bars has gone once the score is lined up as in [now]. Null if it wasn't of whole bars, and so stays. */
+    fun moved(loop: LongRange, now: ScoreTiming): LongRange? {
+        // A loop is in whole milliseconds, so its ends can be just outside its bars.
+        val bars = barAt(loop.first + LOOSE_MS)..barAt(loop.last - LOOSE_MS)
+        return if (!bars.isEmpty() && songRange(bars) == loop) now.songRange(bars) else null
+    }
+
     /**
      * The played bars from one bar on the page to another, whichever is first. Bars in a repeat are played more than once,
      * so it's the time through that's nearest to [nowMs] in the song. Null if they're never played in that order.
@@ -81,5 +88,6 @@ class ScoreTiming(
 
     private companion object {
         const val ROUNDING_MS = 0.5
+        const val LOOSE_MS = 20.0
     }
 }

@@ -368,7 +368,16 @@ class ScoreViewModel(app: Application) : AndroidViewModel(app) {
     private fun setMarks(marks: List<BarMark>) {
         val sheet = sheet ?: return
         val track = track ?: return
-        timing = ScoreTiming(sheet.bars, marks)
+        val before = timing
+        val now = ScoreTiming(sheet.bars, marks)
+        timing = now
+        if (before != null) earshot.practice.change { practice ->
+            val from = practice.loopStartMs
+            val to = practice.loopEndMs
+            // The same bars stay looped, wherever they are in the song now.
+            val moved = if (practice.trackId != track.id || practice.parts != null || from == null || to == null) null else before.moved(from..to, now)
+            if (moved == null) practice else practice.withParts(listOf(moved))
+        }
         viewModelScope.launch { shelf.saveMarks(track.id, marks) }
         hearing?.let(::hear)
     }

@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -368,7 +369,8 @@ private fun Tuner(vm: MainViewModel, songId: Long?, saved: TunerSettings, onBack
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                     header()
                     Spacer(Modifier.height(8.dp))
-                    dial(Modifier.fillMaxWidth().height(if (settings.guitar) (room * 0.34f).coerceAtLeast(220.dp) else (room * 0.45f).coerceAtLeast(260.dp)))
+                    // A long message, or large text, makes the dial taller.
+                    dial(Modifier.fillMaxWidth().run { if (settings.guitar) height((room * 0.34f).coerceAtLeast(220.dp)) else heightIn(min = (room * 0.45f).coerceAtLeast(260.dp)) })
                     controls()
                 }
             }
@@ -471,7 +473,7 @@ private fun Dial(reading: Reading?, name: String?, details: String, waiting: Str
                 reading.inTune -> "In tune"
                 else -> reading.words + if (reading.cents < 0) ", tune up" else ", tune down"
             },
-            style = MaterialTheme.typography.titleLarge,
+            style = if (reading == null && waiting.length > LONG_MESSAGE) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
             color = if (reading == null) colours.onSurfaceVariant else tint,
             textAlign = TextAlign.Center,
         )
@@ -481,6 +483,7 @@ private fun Dial(reading: Reading?, name: String?, details: String, waiting: Str
 private const val MICROPHONE = Manifest.permission.RECORD_AUDIO
 private const val A = 69
 private const val SCALE_CENTS = 50.0
+private const val LONG_MESSAGE = 60
 
 /** Readings come about 20 times a second. */
 private const val KEPT_READINGS = 50

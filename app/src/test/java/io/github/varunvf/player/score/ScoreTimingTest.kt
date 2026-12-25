@@ -47,4 +47,13 @@ class ScoreTimingTest {
         assertEquals(null, timing.barsBetween(0, 9, nowMs = 0.0))
         assertEquals(1_500L..3_500L, timing.songRange(1..2))
     }
+
+    @Test
+    fun `keeps a loop on its bars when the score is lined up again`() {
+        val before = ScoreTiming(bars, listOf(BarMark(0, 1000.0)))
+        val after = ScoreTiming(bars, listOf(BarMark(0, 1500.0), BarMark(2, 6000.0)))
+        assertEquals(after.songRange(1..2), before.moved(before.songRange(1..2), after))
+        // One that was set by ear stays where it is.
+        assertEquals(null, before.moved(1_300L..4_100L, after))
+    }
 }

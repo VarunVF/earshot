@@ -3,6 +3,7 @@ package io.github.varunvf.player.phone
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.Point
 import android.media.MediaScannerConnection
 import android.os.Environment
 import android.os.SystemClock
@@ -217,6 +218,15 @@ class Phone : TestRule {
                 pause(SETTLE_MS)
             }
         }
+    }
+
+    /** Holds a finger near the top left of what has these [words], then moves it to the right. */
+    fun holdAndDrag(words: String) {
+        val area = checkNotNull(waitFor(USUAL_MS) { all(exactly(words)).maxByOrNull { it.visibleBounds.height() } }) { "“$words” isn't on the screen" }.visibleBounds
+        val y = area.top + area.height() / 4
+        // Staying put first is what makes it a hold. Each step takes 5 ms.
+        val hold = List(4) { Point(area.left + area.width() / 4, y) }
+        device.swipe((hold + Point(area.left + area.width() * 3 / 4, y)).toTypedArray(), 100)
     }
 
     /** Turns on or off the switch beside these [words]. */
