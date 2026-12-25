@@ -12,7 +12,7 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 [![Latest release](https://img.shields.io/github/v/release/VarunVF/earshot)](https://github.com/VarunVF/earshot/releases/latest)
 [![Licence: GPL-3.0](https://img.shields.io/github/license/VarunVF/earshot)](LICENSE)
 
-[**Download**](https://github.com/VarunVF/earshot/releases/latest) · [Features](#features) · [Install](#install) · [Build](#build)
+[**Download**](https://github.com/VarunVF/earshot/releases/latest) · [Web page](https://varunvf.github.io/earshot/) · [Features](#features) · [Install](#install) · [Build](#build)
 
 <img src="docs/images/screenshots.webp" alt="Four Earshot screens with sample songs: the library, a playing song with notes marked on the seek bar, practice mode looping a solo on the waveform, and playlists" width="100%">
 
