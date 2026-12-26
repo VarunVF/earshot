@@ -1,0 +1,7 @@
+A full phone no longer closes Earshot.
+
+- If there's no room to save a note, playlist, chord sheet or setting, Earshot now says so and carries on. Before, it closed
+- An import that can't finish no longer leaves its button stuck on "Importing…"
+- The same goes for automatic backups that can't note how they went
+
+Updating keeps your library.

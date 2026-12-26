@@ -22,10 +22,12 @@ import io.github.varunvf.player.playback.Metronome
 import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.playback.ReferenceTone
+import io.github.varunvf.player.playback.SaveProblems
 import io.github.varunvf.player.playback.SleepTimer
 import io.github.varunvf.player.score.ScoreShelf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.plus
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -54,8 +56,11 @@ class EarshotApp : Application() {
     val equaliser = Equaliser()
     val songEditor: SongEditor by lazy { SongEditor(database) }
 
+    /** Tells the screens when something couldn't be saved. */
+    val saveProblems = SaveProblems()
+
     /** For work that should finish even if a screen or the player closes. Runs on the main thread. */
-    val scope: CoroutineScope = MainScope()
+    val scope: CoroutineScope = MainScope() + saveProblems
 
     /** Whether stage mode is open. */
     val onStage = MutableStateFlow(false)

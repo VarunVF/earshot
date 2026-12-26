@@ -130,6 +130,7 @@ fun ChordsScreen(vm: MainViewModel, trackId: Long, actions: ChordsActions, onBac
                 },
             )
         },
+        snackbarHost = { MessageHost(vm) },
         bottomBar = {
             if (sheet != null) {
                 PractiseControls(vm, {}, moves = true) { practice ->

@@ -28,6 +28,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -134,7 +135,9 @@ class AutoBackup(
                 save(before, always, time)
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                // Running out of memory isn't an Exception, but it isn't a reason to close the app either.
+                if (e !is Exception && e !is OutOfMemoryError) throw e
                 Log.w("AutoBackup", "Couldn't save a backup", e)
                 // Read again, as a backup may have been left unfinished.
                 (state.first() ?: before).copy(problem = problemFrom(e))
@@ -164,7 +167,10 @@ class AutoBackup(
             backup.write(contents, file)
             backup.check(file)
         } catch (e: Throwable) {
-            withContext(NonCancellable) { if (delete(file.toString())) settings.setAutoBackup(started.copy(unfinished = null)) }
+            withContext(NonCancellable) {
+                // If this can't be saved either, the first problem is the one that matters.
+                if (delete(file.toString())) runCatching { settings.setAutoBackup(started.copy(unfinished = null)) }
+            }
             throw e
         }
         // Older ones only go once the new one is safe.
@@ -196,7 +202,7 @@ class AutoBackup(
     private fun delete(file: String): Boolean =
         runCatching { DocumentsContract.deleteDocument(context.contentResolver, Uri.parse(file)) }.getOrDefault(false)
 
-    private fun problemFrom(e: Exception): BackupProblem = when {
+    private fun problemFrom(e: Throwable): BackupProblem = when {
         e is FolderGoneException || e is SecurityException || e is FileNotFoundException -> BackupProblem.FolderGone
         generateSequence<Throwable>(e) { it.cause }.any { (it as? ErrnoException)?.errno == OsConstants.ENOSPC } -> BackupProblem.StorageFull
         else -> BackupProblem.Other
@@ -263,8 +269,11 @@ class AutoBackupService : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val app = application as EarshotApp
         work = app.scope.launch {
-            app.autoBackup.run()
-            jobFinished(params, false)
+            try {
+                app.autoBackup.run()
+            } finally {
+                if (isActive) jobFinished(params, false)
+            }
         }
         return true
     }

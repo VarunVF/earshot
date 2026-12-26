@@ -7,8 +7,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.PlayerWidget
 import io.github.varunvf.player.data.AudioFormat
@@ -51,6 +49,7 @@ import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.playback.PlayerConnection
 import io.github.varunvf.player.playback.StageOptions
+import io.github.varunvf.player.playback.trySave
 import io.github.varunvf.player.tuner.TunerSettings
 import java.io.File
 import java.time.Instant
@@ -75,7 +74,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-class MainViewModel(app: Application) : AndroidViewModel(app) {
+class MainViewModel(app: Application) : EarshotViewModel(app) {
     private val earshot = app as EarshotApp
     private val library = earshot.library
     private val playlistStore = earshot.playlists
@@ -222,6 +221,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch {
+            earshot.saveProblems.happened.collect { message = "Couldn't save that. Your phone may be full" }
+        }
+        viewModelScope.launch {
             earshot.queues.kept.collect { message = "Kept your queue “$it”. It's under Queue" }
         }
         viewModelScope.launch {
@@ -245,10 +247,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val all = folders?.map { it.path } ?: return
         viewModelScope.launch {
             importing = true
-            val count = library.importFolders(chosen, all.toSet(), skipShortClips.value)
+            val count = try {
+                library.importFolders(chosen, all.toSet(), skipShortClips.value)
+            } finally {
+                importing = false
+            }
             // The import read every file's details, so there's nothing left to fill in.
-            settings.setTrackDetailsFilled()
-            importing = false
+            trySave { settings.setTrackDetailsFilled() }
             clearReview()
             message = "${songCount(count)} in your library from scanned folders"
             onDone()
@@ -268,7 +273,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess {
                     review = it
                     newFilesFound = it.newFiles.size
-                    settings.setTrackDetailsFilled()
+                    trySave { settings.setTrackDetailsFilled() }
                 }
                 .onFailure { message = "Couldn't look for new music" }
             checking = false
@@ -288,7 +293,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val offerNew = settings.checkOnOpen.first()
             if (!offerNew && settings.trackDetailsFilled()) return@launch
             val found = runCatching { library.checkForChanges(settings.skipShortClips.first()) }.getOrNull() ?: return@launch
-            settings.setTrackDetailsFilled()
+            trySave { settings.setTrackDetailsFilled() }
             if (offerNew) {
                 newFilesFound = found.newFiles.size
                 val dismissedUntil = settings.newFilesDismissedUntil()
@@ -307,8 +312,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val current = review ?: return
         viewModelScope.launch {
             importing = true
-            val added = library.applyReview(current, chosenUris)
-            importing = false
+            val added = try {
+                library.applyReview(current, chosenUris)
+            } finally {
+                importing = false
+            }
             clearReview()
             message = if (added == 0) "Nothing added" else "Added ${songCount(added)}"
             onDone()
@@ -799,6 +807,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         while (true) {
             practice.state.first { it?.practice?.trackId != trackId }
             startWhenLoaded(trackId)
+            delay(100) // It may not have worked.
         }
     }
 
