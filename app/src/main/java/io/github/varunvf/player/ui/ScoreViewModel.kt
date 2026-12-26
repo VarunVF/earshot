@@ -326,14 +326,20 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     fun listen() {
         val sheet = sheet ?: return
         val track = track ?: return
-        if (listening) return
-        listening = true
-        viewModelScope.launch {
+        if (listening && listeningTo === sheet) return
+        listeningTo = sheet
+        val before = lining
+        before?.cancel()
+        lining = viewModelScope.launch {
+            before?.join() // Two at once could take too much memory.
+            listening = true
             val found = try {
                 earshot.waveforms.onsets(track)?.let { onsets ->
                     val pitches = earshot.waveforms.pitches(track)
                     withContext(Dispatchers.Default) { LineUp.find(sheet.bars, sheet.notes, onsets, pitches, sheet.bpm, onsets.tempo()) }
                 }
+            } catch (_: OutOfMemoryError) {
+                null // Long songs with many bars need a lot.
             } finally {
                 listening = false
             }
@@ -345,6 +351,9 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
             }
         }
     }
+
+    private var lining: Job? = null
+    private var listeningTo: Sheet? = null
 
     /** Says that a bar starts at [songMs]. Marks after the first two keep the ones already there. */
     fun markBar(played: Int, songMs: Double) {
