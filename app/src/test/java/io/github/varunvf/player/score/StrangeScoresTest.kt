@@ -12,8 +12,10 @@ import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -98,5 +100,28 @@ class StrangeScoresTest {
         settle()
         assertNull("The app would have closed", closedBy)
         assertNotNull(scores.message, scores.sheet)
+    }
+
+    @Test
+    fun `keeps saying that it's listening when songs change twice`() {
+        // The last one is longest, so the first would be done before it if both were being lined up at once.
+        val songs = listOf(5, 5, 10).mapIndexed { i, minutes -> track(2L + i, artist = "Earshot", durationMs = minutes * 60_000L) }
+        runBlocking { app.database.trackDao().insertAll(songs) }
+        // As if they'd been decoded before.
+        for (song in songs) for ((folder, size) in listOf("onsets" to song.durationMs / 10, "pitches" to song.durationMs / 40 * 12)) {
+            val random = Random(1)
+            val heard = ByteArray(size.toInt()) { random.nextInt(128).toByte() }
+            File(File(app.cacheDir, folder).apply { mkdirs() }, "${song.id}-${song.sizeBytes}-${song.durationMs}").writeBytes(heard)
+        }
+        for (song in songs) {
+            scores.open(song)
+            settle { scores.opened }
+            pick("song.gp", guitarPro())
+            assertTrue("Not listening to ${song.title}", scores.listening)
+        }
+        assertNull(scores.message)
+        settle { !scores.listening }
+        assertFalse("It took too long", scores.listening)
+        assertNotNull("It stopped listening without saying what it found", scores.message)
     }
 }

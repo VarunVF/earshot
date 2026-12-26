@@ -2,6 +2,6 @@ Files that aren't scores no longer close Earshot.
 
 - Choosing a file that isn't a tab or score, or one that's cut short, now says that it can't be read
 - Text tabs with a note in brackets, such as (5), now open
-- If you change songs while Earshot is lining a score up, the new song's score is lined up too
+- If you add a score while Earshot is lining up another, the new one is lined up too
 
 Updating keeps your library.
