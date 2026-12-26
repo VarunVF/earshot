@@ -31,6 +31,7 @@ import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.SongSort
 import io.github.varunvf.player.data.SortOrder
+import io.github.varunvf.player.data.FolderProvider
 import io.github.varunvf.player.data.track
 import io.github.varunvf.player.playback.PlaybackService
 import io.github.varunvf.player.ui.theme.EarshotTheme
@@ -54,6 +55,8 @@ class LibraryFlowTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private lateinit var vm: MainViewModel
+
     @Before
     fun openLibrary() {
         // Robolectric can't run the playback service, so these tests go without a player.
@@ -70,7 +73,7 @@ class LibraryFlowTest {
             )
         }
         // Made here because AndroidX would reuse the first test's application for every test.
-        val vm = MainViewModel(app)
+        vm = MainViewModel(app)
         compose.setContent { EarshotTheme { EarshotRoot(vm) } }
     }
 
@@ -368,6 +371,35 @@ class LibraryFlowTest {
         compose.onNodeWithText("Tide").assertIsDisplayed()
         val songs = runBlocking { app.library.allTracks.first() }
         assertEquals(listOf("Harbour", "Lune"), songs.map { it.title })
+    }
+
+    /** Removing two copies of a song says the same thing twice, and the message stays up. */
+    @Test
+    fun undoesTheLatestOfTwoRemovalsThatReadTheSame() {
+        runBlocking { app.database.trackDao().insertAll(listOf(track(4, "Tide", path = "Music/Tide.mp3"))) }
+        val copies = runBlocking { app.database.trackDao().getAll() }.filter { it.title == "Tide" }.sortedBy { it.id }
+        waitFor("Harbour")
+        for (copy in copies) {
+            vm.removeFromLibrary(listOf(copy))
+            compose.waitUntil(5_000) { runBlocking { app.database.trackDao().getLibrary() }.none { it.id == copy.id } }
+            waitFor("Undo")
+        }
+        tap("Undo")
+        compose.waitUntil(5_000) { runBlocking { app.database.trackDao().getLibrary() }.any { it.title == "Tide" } }
+        assertEquals(4L, runBlocking { app.database.trackDao().getLibrary() }.single { it.title == "Tide" }.id)
+    }
+
+    @Test
+    fun offersRemovedSongsWhenTheirFolderIsAdded() {
+        val storage = FolderProvider(File(app.filesDir, "Earshot")).apply { register(app) }
+        storage.type = "audio/mpeg"
+        File(storage.folder, "Tide.mp3").writeBytes(ByteArray(1_000_001))
+        runBlocking { app.library.removeTracks(listOf(1)) }
+        vm.addFolder(FolderProvider.TREE)
+        waitFor("No new songs in that folder. 1 you removed was left out")
+        tap("Bring back")
+        waitFor("Brought back 1 song")
+        waitFor("Tide")
     }
 
     @Test

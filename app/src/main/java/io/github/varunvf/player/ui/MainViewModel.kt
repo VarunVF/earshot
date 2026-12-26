@@ -25,6 +25,7 @@ import io.github.varunvf.player.data.PlaylistRepository
 import io.github.varunvf.player.data.PlaylistSummary
 import io.github.varunvf.player.data.PlaylistTrack
 import io.github.varunvf.player.data.QueueSummary
+import io.github.varunvf.player.data.RemovedFile
 import io.github.varunvf.player.data.SavedLyrics
 import io.github.varunvf.player.data.ScanReview
 import io.github.varunvf.player.data.Practice
@@ -146,9 +147,12 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
     var message by mutableStateOf<String?>(null)
 
     /** Takes back what a message says was done. Only for that message, so a later one can't offer it. */
-    private var undo: Pair<String, () -> Unit>? = null
+    private var undo: Undo? = null
 
-    fun undoFor(message: String): (() -> Unit)? = undo?.takeIf { it.first == message }?.second
+    /** [label] is what its button says. */
+    class Undo(val message: String, val label: String = "Undo", val action: () -> Unit)
+
+    fun undoFor(message: String): Undo? = undo?.takeIf { it.message == message }
 
     /** What the last check for new music found, until the user acts on it. */
     var review by mutableStateOf<ScanReview?>(null)
@@ -343,13 +347,17 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
             library.removeTracks(ids)
             val text = tracks.singleOrNull()?.let { "Removed “${it.title}”. Its file is still on your phone" }
                 ?: "Removed ${songCount(tracks.size)}. The files are still on your phone"
-            undo = text to { bringBack(tracks) }
+            undo = Undo(text) { bringBack(tracks) }
             message = text
         }
     }
 
     fun bringBack(tracks: List<Track>) {
         viewModelScope.launch { library.bringBack(tracks.map { it.id }) }
+    }
+
+    private fun bringBackFrom(removed: List<RemovedFile>) {
+        viewModelScope.launch { message = "Brought back ${songCount(library.bringBackFrom(removed))}" }
     }
 
     private fun clearReview() {
@@ -373,7 +381,12 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
         viewModelScope.launch {
             message = "Looking through that folder…"
             message = runCatching { library.addPickedFolder(tree) }.fold(
-                { if (it == 0) "No new songs in that folder" else "Added ${songCount(it)}" },
+                { (added, removed) ->
+                    val text = if (added == 0) "No new songs in that folder" else "Added ${songCount(added)}"
+                    if (removed.isEmpty()) return@fold text
+                    val leftOut = if (removed.size == 1) "1 you removed was left out" else "${"%,d".format(removed.size)} you removed were left out"
+                    "$text. $leftOut".also { undo = Undo(it, "Bring back") { bringBackFrom(removed) } }
+                },
                 { "Couldn't read that folder" },
             )
         }
@@ -580,7 +593,7 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
 
     /** Lets the user go back from what [text] says to the lyrics they'd added [before], if there were any. */
     private fun undoingLyrics(text: String, before: SavedLyrics?): String {
-        undo = before?.let { text to { viewModelScope.launch { earshot.notes.putBackLyrics(it) } } }
+        undo = before?.let { Undo(text) { viewModelScope.launch { earshot.notes.putBackLyrics(it) } } }
         return text
     }
 

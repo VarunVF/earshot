@@ -33,6 +33,16 @@ data class ScanReview(
     val missing: List<Track>,
 )
 
+/** What came of adding a folder. */
+data class AddedFolder(
+    val added: Int,
+    /** Songs that the user removed before, whose files are in the folder. */
+    val removed: List<RemovedFile>,
+)
+
+/** A song that the user removed, with its file. */
+data class RemovedFile(val trackId: Long, val uri: String, val folder: String, val name: String?)
+
 class LibraryRepository(
     private val context: Context,
     private val database: AppDatabase,
@@ -238,9 +248,10 @@ class LibraryRepository(
 
     /**
      * Adds the songs in a folder the user picked, which can be one that Android's media index
-     * leaves out. Songs that are in the library already are left alone. Returns how many were added.
+     * leaves out. Songs that are in the library already are left alone. Ones the user removed stay
+     * out too, but the result has them, so the user can bring them back.
      */
-    suspend fun addPickedFolder(tree: Uri): Int = withContext(Dispatchers.IO) {
+    suspend fun addPickedFolder(tree: Uri): AddedFolder = withContext(Dispatchers.IO) {
         keepAccess(tree)
         val files = DocumentTree.files(context, tree).filter { it.mimeType.startsWith("audio/") || it.mimeType == "application/ogg" }
         // Reading a file takes a while, so ones that are in the library already are left out first.
@@ -254,10 +265,49 @@ class LibraryRepository(
                 val presentNow = presentIn(all)
                 val added = songs.filterNot { presentNow(it.uri, it.path, it.sizeBytes) }
                 tracks.insertAll(reconnect(added, all.filter { it.waitsForFolder }))
-                added.size
+                AddedFolder(added.size, removedAmong(files, all))
             }
         }
     }
+
+    /** The songs that the user removed whose files are among these, each with a file of its own. */
+    private fun removedAmong(files: List<DocumentFile>, all: List<Track>): List<RemovedFile> {
+        val inLibrary = presentIn(all.filterNot { it.isRemoved })
+        val left = files.filterNot { inLibrary(it.uri.toString(), it.name, it.sizeBytes) }
+        val byAddress = left.associateBy { it.uri.toString() }
+        val byName = left.groupBy { it.name to it.sizeBytes }
+        val removed = all.filter { it.isRemoved && !it.comesBack }
+        val found = HashMap<Long, DocumentFile>()
+        val claimed = HashSet<Uri>()
+        fun pass(candidates: (Track) -> List<DocumentFile>) {
+            for (song in removed) {
+                if (song.id !in found) candidates(song).firstOrNull { claimed.add(it.uri) }?.let { found[song.id] = it }
+            }
+        }
+        // Copies of a file look the same, so the songs that surely had these files choose before the others.
+        pass { listOfNotNull(byAddress[it.uri]) }
+        pass { song -> byName[song.fileName to song.sizeBytes].orEmpty().filter { it.folder == song.folder } }
+        pass { byName[it.fileName to it.sizeBytes].orEmpty() }
+        return found.map { (id, file) -> RemovedFile(id, file.uri.toString(), file.folder, file.name) }
+    }
+
+    /** Brings back songs that [addPickedFolder] left out. Returns how many came back. */
+    suspend fun bringBackFrom(removed: List<RemovedFile>): Int = exclusive {
+        database.withTransaction {
+            val all = tracks.getAll().associateBy { it.id }
+            val addresses = all.values.mapTo(HashSet()) { it.uri }
+            removed.count { file ->
+                val song = all[file.trackId]?.takeIf { it.isRemoved } ?: return@count false
+                // One from a restored backup never had its file on this phone, and others may have been moved since.
+                if (!song.isMissing && canOpen(song.uri)) tracks.setRemoved(listOf(song.id), null)
+                else if (addresses.add(file.uri)) tracks.bringBackPicked(song.id, file.uri, file.folder, file.name)
+                else return@count false
+                true
+            }
+        }
+    }
+
+    private fun canOpen(uri: String) = runCatching { context.contentResolver.openFileDescriptor(uri.toUri(), "r")?.close() != null }.getOrDefault(false)
 
     /** Tells which files, by address, name and size, a folder doesn't need to add. That includes songs the user removed. */
     private fun presentIn(all: List<Track>): (String, String?, Long) -> Boolean {

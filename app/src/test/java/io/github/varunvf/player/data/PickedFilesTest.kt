@@ -68,13 +68,69 @@ class PickedFilesTest {
         fillFolder("Tide.ogg")
         db.trackDao().insertAll(listOf(waiting(1, "Tide.ogg")))
         db.trackDao().setRemoved(listOf(1), 5)
-        assertEquals(0, library.addPickedFolder(FolderProvider.TREE))
+        assertEquals(0, library.addPickedFolder(FolderProvider.TREE).added)
         assertTrue(db.trackDao().getAll().single().isRemoved)
 
         // Picking the file itself does bring it back.
         library.addPickedFiles(listOf(Uri.fromFile(File(context.filesDir, "Earshot/Tide.ogg"))))
         val song = db.trackDao().getAll().single()
         assertEquals(listOf<Any?>(1L, false, null), listOf(song.id, song.isMissing, song.removedAt))
+    }
+
+    /** The user hears how many there were, and can ask for them. */
+    @Test
+    fun pickingAFolderOffersItsRemovedSongs() = runBlocking {
+        fillFolder("Tide.ogg")
+        fillFolder("Lune.ogg")
+        fillFolder("Harbour.ogg")
+        fillFolder("Moved.ogg")
+        db.trackDao().insertAll(
+            listOf(
+                waiting(1, "Tide.ogg"),
+                track(2, "Lune", path = "Music/Lune.ogg", uri = uri.toString(), sizeBytes = file.length()),
+                track(6, "Moved", path = "Music/Moved.ogg", uri = "file:///gone/Moved.ogg", sizeBytes = file.length()),
+                track(3, "Not here", path = "Music/Not here.ogg", sizeBytes = file.length()),
+                // Two songs of one file, of which only one was removed.
+                track(4, "Harbour", path = "Music/Harbour.ogg", sizeBytes = file.length()),
+                track(5, "Harbour", path = "Harbour.ogg", sizeBytes = file.length(), source = SOURCE_PICKED),
+            ),
+        )
+        db.noteDao().save(Note(trackId = 1, positionMs = null, text = "Capo 2", createdAt = 1))
+        db.trackDao().setRemoved(listOf(1, 2, 3, 4, 6), 5)
+        val result = library.addPickedFolder(FolderProvider.TREE)
+        assertEquals(0 to listOf(1L, 2L, 6L), result.added to result.removed.map { it.trackId }.sorted())
+        assertEquals(listOf(5L), db.trackDao().getLibrary().map { it.id })
+
+        val before = db.trackDao().get(2)!!.uri
+        assertEquals(3, library.bringBackFrom(result.removed))
+        val songs = db.trackDao().getLibrary().associateBy { it.id }
+        assertEquals(setOf(1L, 2L, 5L, 6L), songs.keys)
+        assertEquals(false, songs.getValue(1).isMissing)
+        assertTrue(songs.getValue(6).uri.startsWith("content://"))
+        assertEquals(before, songs.getValue(2).uri)
+        assertEquals("Capo 2", db.noteDao().getAll().single().text)
+        assertEquals(0, library.bringBackFrom(result.removed))
+    }
+
+    /** Copies look the same, so a file goes to the song it was before, and then to one from its folder. */
+    @Test
+    fun aFolderOffersTheRemovedCopiesThatWereInIt() = runBlocking {
+        fillFolder("Tide.ogg")
+        fillFolder("Lune.ogg")
+        val address = DocumentTree.files(context, FolderProvider.TREE).single { it.name == "Tide.ogg" }.uri.toString()
+        db.trackDao().insertAll(
+            listOf(
+                waiting(1, "Tide.ogg"),
+                track(2, "Tide", path = "Tide.ogg", uri = address, source = SOURCE_PICKED, sizeBytes = file.length()),
+                track(3, "Lune", path = "Music/Lune.ogg", folder = "Music", sizeBytes = file.length()),
+                track(4, "Lune", path = "Documents/Earshot/Lune.ogg", folder = "Documents/Earshot", sizeBytes = file.length()),
+            ),
+        )
+        db.trackDao().setRemoved(listOf(1, 2, 3, 4), 5)
+        val removed = library.addPickedFolder(FolderProvider.TREE).removed
+        assertEquals(setOf(2L, 4L), removed.mapTo(HashSet()) { it.trackId })
+        assertEquals(2, library.bringBackFrom(removed))
+        assertEquals(setOf(2L, 4L), db.trackDao().getLibrary().mapTo(HashSet()) { it.id })
     }
 
     @Test
