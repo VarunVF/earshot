@@ -1,0 +1,6 @@
+The sleep timer now stops the music in practice mode, too.
+
+- If the time ran out during the gap or count-in before a loop, Earshot missed it and could play all night
+- The gap and count-in keep their length with the screen off. The phone could fall asleep before the music started again
+
+Updating keeps your library.
