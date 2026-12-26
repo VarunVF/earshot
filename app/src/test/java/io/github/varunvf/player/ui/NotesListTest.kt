@@ -7,11 +7,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.EarshotApp
@@ -57,6 +60,7 @@ class NotesListTest {
                     AddNoteButton(vm, song, position = { position })
                     NotesList(vm, song, position = { position }, onSeek = { seeks += it })
                 }
+                NoteEditor(vm)
             }
         }
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("Intro")).fetchSemanticsNodes().isNotEmpty() }
@@ -93,5 +97,17 @@ class NotesListTest {
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("Add note at 0:26")).fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Add note at 0:26").performClick()
         compose.onNodeWithText("At 0:26").assertIsSelected()
+    }
+
+    @Test
+    fun aNoteCanBeChangedFromItsMenu() {
+        // The second note is the intro. General notes come first.
+        compose.onAllNodesWithContentDescription("Options for this note")[1].performClick()
+        compose.onNodeWithText("Edit").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("Guitar only")
+        compose.onNodeWithText("Save").performClick()
+        val intro = { runBlocking { app.database.noteDao().getAll() }.single { it.positionMs == 5_000L } }
+        compose.waitUntil(5_000) { intro().text == "Guitar only" }
+        assertEquals(3, runBlocking { app.database.noteDao().getAll() }.size)
     }
 }

@@ -61,7 +61,7 @@ class PlaybackKeeper(
         val id = trackId(player.currentMediaItem) ?: return
         val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: return
         val counts = meter.add(ms, duration)
-        if (counts) scope.launch { onPlayed(id) }
+        if (counts) scope.launchSave { onPlayed(id) }
         val before = hearing ?: Hearing(id, startedAt = now(), heardMs = 0, counted = false)
         hearing = before.copy(heardMs = before.heardMs + ms, counted = before.counted || counts)
     }
@@ -70,7 +70,7 @@ class PlaybackKeeper(
         if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED || timeline.isEmpty) return
         val queue = queues.activeId ?: return
         val ids = (0 until player.mediaItemCount).mapNotNull { trackId(player.getMediaItemAt(it)) }
-        scope.launch { queues.saveTracks(queue, ids) }
+        queues.changeTracks(queue, ids)
         save()
     }
 
@@ -107,7 +107,7 @@ class PlaybackKeeper(
     /** Songs that were only skipped past aren't worth writing down. */
     private fun saveHearing() {
         val heard = hearing?.takeIf { it.heardMs >= SKIPPED_MS } ?: return
-        scope.launch { onHeard(heard) }
+        scope.launchSave { onHeard(heard) }
     }
 
     /** Call when the player is closing. */
@@ -123,14 +123,14 @@ class PlaybackKeeper(
         val (index, position) = player.placeInLibrary()
         val shuffle = player.shuffleModeEnabled
         val repeat = player.repeatMode
-        queues.activeId?.let { queue -> scope.launch { queues.savePlace(queue, index, position, shuffle, repeat) } }
+        queues.activeId?.let { queue -> scope.launchSave { queues.savePlace(queue, index, position, shuffle, repeat) } }
         // Leaves the saved place alone while the song is only just starting.
         if (position >= STILL_AT_START_MS) trackId(item)?.let { saveResumePoint(it, position, item.mediaMetadata.durationMs) }
     }
 
     private fun saveResumePoint(trackId: Long, positionMs: Long, durationMs: Long?) {
         if (durationMs == null || !isLong(durationMs)) return
-        scope.launch { queues.saveResumePoint(trackId, positionMs, durationMs) }
+        scope.launchSave { queues.saveResumePoint(trackId, positionMs, durationMs) }
     }
 
     private fun isLong(durationMs: Long?): Boolean = (durationMs ?: 0) >= (resumeFromMs ?: Long.MAX_VALUE)

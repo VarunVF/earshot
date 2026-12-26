@@ -1,4 +1,4 @@
 <resources>
-    <!-- Keeps the line clear of the widget's round corners, where Android can't cut it to fit them. -->
-    <dimen name="widget_line_inset">18dp</dimen>
+    <!-- Keeps the line clear of the widget's round corners, which can be rounder than the mini-player's on newer phones. -->
+    <dimen name="widget_line_inset">16dp</dimen>
 </resources>

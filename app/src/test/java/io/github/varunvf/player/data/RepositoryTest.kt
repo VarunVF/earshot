@@ -200,6 +200,35 @@ class RepositoryTest {
     }
 
     @Test
+    fun movesInTheSavedSongWithoutAPlayer() = runBlocking {
+        phone = listOf(found(1, "A"), found(2, "B"))
+        import("Music")
+        val queues = QueueRepository(db.queueDao())
+        queues.moveTo(0.5f) // Nothing to do yet.
+        val id = db.queueDao().insert(SavedQueue(name = "All", currentIndex = 1, positionMs = 900, shuffle = true, lastUsedAt = 1))
+        db.queueDao().replaceTracks(id, songs().map { it.id })
+        queues.moveTo(0.25f)
+        val queue = db.queueDao().get(id)!!
+        assertEquals(1, queue.currentIndex)
+        assertEquals(songs()[1].durationMs / 4, queue.positionMs)
+        assertTrue(queue.shuffle)
+    }
+
+    @Test
+    fun movingToTheStartOfALongSongIsntUndoneByItsOwnPlace() = runBlocking {
+        phone = listOf(found(1, "A"))
+        import("Music")
+        val queues = QueueRepository(db.queueDao())
+        val song = songs().single()
+        val id = db.queueDao().insert(SavedQueue(name = "All", positionMs = 900_000, lastUsedAt = 1))
+        db.queueDao().replaceTracks(id, listOf(song.id))
+        db.queueDao().saveResumePoint(song.id, 900_000)
+        queues.moveTo(0f)
+        assertEquals(0L, db.queueDao().get(id)!!.positionMs)
+        assertNull(queues.resumePoint(song.id))
+    }
+
+    @Test
     fun removedSongKeepsEverythingUntilItIsBroughtBack() = runBlocking {
         phone = listOf(found(1, "A"), found(2, "B"), found(3, "C"))
         import("Music")

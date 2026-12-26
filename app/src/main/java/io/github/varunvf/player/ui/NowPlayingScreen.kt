@@ -102,8 +102,10 @@ fun NowPlayingScreen(
     var pane by rememberSaveable { mutableStateOf(if (practising) PlayerPane.Practice else PlayerPane.Cover) }
     var position by remember { mutableLongStateOf(0L) }
 
+    val lifecycle = shownLifecycle()
     LaunchedEffect(state.mediaId, state.isPlaying) {
         while (true) {
+            lifecycle.awaitShown()
             position = vm.player.position()
             delay(250)
         }
@@ -474,7 +476,7 @@ fun SeekLine(durationMs: Long, position: Long, timed: List<Note>, onDrag: (Long?
 }
 
 @Composable
-private fun isLight() = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+internal fun isLight() = MaterialTheme.colorScheme.surface.luminance() > 0.5f
 
 private const val NOTE_SHOWN_MS = 6_000L
 

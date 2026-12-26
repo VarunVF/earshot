@@ -139,7 +139,7 @@ class PracticeController(
     /** One after the other, so that the latest change is the one that's kept. */
     private fun save(practice: Practice) {
         val before = saving
-        saving = scope.launch {
+        saving = scope.launchSave {
             before?.join()
             dao.save(practice)
         }

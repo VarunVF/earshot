@@ -1,6 +1,7 @@
 package io.github.varunvf.player.playback
 
 import android.content.Context
+import android.database.sqlite.SQLiteFullException
 import android.net.Uri
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -16,6 +17,9 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.data.AppDatabase
 import io.github.varunvf.player.data.Listen
+import io.github.varunvf.player.data.Practice
+import io.github.varunvf.player.data.PracticeDao
+import io.github.varunvf.player.data.QueueDao
 import io.github.varunvf.player.data.QueueRepository
 import io.github.varunvf.player.data.Onsets
 import io.github.varunvf.player.data.Track
@@ -23,9 +27,12 @@ import io.github.varunvf.player.data.track
 import java.io.DataOutputStream
 import java.io.File
 import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
@@ -117,6 +124,90 @@ class PlaybackTest {
         practice.attach(player)
         practice.start()
         until { practice.state.value != null }
+    }
+
+    /** With no room left on the phone, nothing can be written down, but the music plays on. */
+    @Test
+    fun playsOnWhenThePhoneIsFull() {
+        val crashes = ArrayList<Throwable>()
+        val watched = CoroutineScope(SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, e -> crashes += e })
+        var isFull = true
+        fun write() { if (isFull) throw SQLiteFullException("database or disk is full") }
+        val dao = object : QueueDao by db.queueDao() {
+            override suspend fun replaceTracks(id: Long, trackIds: List<Long>) { write(); db.queueDao().replaceTracks(id, trackIds) }
+            override suspend fun savePlace(id: Long, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) { write(); db.queueDao().savePlace(id, index, positionMs, shuffle, repeatMode) }
+            override suspend fun saveResumePoint(trackId: Long, positionMs: Long) { write(); db.queueDao().saveResumePoint(trackId, positionMs) }
+        }
+        val queues = QueueRepository(dao)
+        val attempts = ArrayList<String>()
+        val keeper = PlaybackKeeper(player, queues, watched, onPlayed = { attempts += "played"; write() }, onHeard = { attempts += "heard"; write() })
+        keeper.resumeFromMs = 60_000
+        player.addListener(keeper)
+        read { queues.start("All songs", asNew = true) }
+        load(songs[1], songs[0], positionMs = 35_000)
+        player.play()
+        until { player.currentMediaItemIndex == 1 }
+        until { player.playbackState == Player.STATE_ENDED }
+        assertEquals(emptyList<Throwable>(), crashes)
+        assertTrue("$attempts", "heard" in attempts)
+
+        // Once there's room, the queue is written down with its songs, not only its place.
+        isFull = false
+        keeper.release()
+        waitFor(listOf(2L, 1L)) { db.queueDao().songIds(queues.activeId!!) }
+        watched.cancel()
+    }
+
+    /** Writing down a long queue takes a while, and the song can change meanwhile. */
+    @Test
+    fun keepsTheLatestPlaceWhenTheQueueIsSlowToSave() {
+        val gates = List(20) { CompletableDeferred<Unit>() }
+        var writes = 0
+        var places = 0
+        val slow = object : QueueDao by db.queueDao() {
+            override suspend fun replaceTracks(id: Long, trackIds: List<Long>) {
+                gates[writes++].await()
+                db.queueDao().replaceTracks(id, trackIds)
+            }
+            override suspend fun savePlace(id: Long, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) {
+                db.queueDao().savePlace(id, index, positionMs, shuffle, repeatMode)
+                places++
+            }
+        }
+        val queues = QueueRepository(slow)
+        val keeper = PlaybackKeeper(player, queues, scope, onPlayed = {})
+        player.addListener(keeper)
+        read { queues.start("All songs", asNew = true) }
+        load(songs[0], songs[1])
+        until { writes == 1 }
+        gates[0].complete(Unit)
+        until { writes == 2 || places > 0 }
+        player.seekTo(1, 5_000)
+        until { player.playbackState == Player.STATE_READY }
+        gates.forEach { it.complete(Unit) }
+        waitFor(listOf(1L, 2L)) { db.queueDao().songIds(queues.activeId!!) }
+        repeat(5) { read { queues.markEdited() } } // Each waits for its turn, so the saves above are done.
+        assertEquals(1 to 5_000L, read { db.queueDao().get(queues.activeId!!) }?.run { currentIndex to positionMs })
+    }
+
+    @Test
+    fun practisesOnWhenThePhoneIsFull() {
+        val crashes = ArrayList<Throwable>()
+        val watched = CoroutineScope(SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, e -> crashes += e })
+        val dao = object : PracticeDao by db.practiceDao() {
+            override suspend fun save(practice: Practice) = throw SQLiteFullException("database or disk is full")
+        }
+        val practice = PracticeController(dao, watched)
+        load(songs[0])
+        practice.attach(player)
+        practice.start()
+        until { practice.state.value != null }
+        practice.change { it.copy(loopStartMs = 2000, loopEndMs = 4000, trainer = true) }
+        practice.play()
+        until { practice.state.value?.repeatsDone == 2 }
+        practice.detach()
+        watched.cancel()
+        assertEquals(emptyList<Throwable>(), crashes)
     }
 
     @Test
@@ -427,11 +518,11 @@ class PlaybackTest {
     @Test
     fun keepsAQueueTheUserPutTogether() {
         player.addListener(keeper)
-        val built = read { queues.start("Road trip", asNew = false) }
+        val built = read { queues.start("Road trip", asNew = false) }!!
         load(songs[0], songs[1])
         waitFor(2) { db.queueDao().tracks(built).size }
         read { queues.markEdited() }
-        val album = read { queues.start("Low Pressure", asNew = false) }
+        val album = read { queues.start("Low Pressure", asNew = false) }!!
         assertTrue(album != built)
         assertEquals("Road trip", read { db.queueDao().get(built) }?.name)
         // The album isn't the user's own work, so the next one can take its place.

@@ -38,6 +38,7 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
@@ -411,5 +412,21 @@ class ScoreScreenTest {
         until { runBlocking { app.database.tuningDao().get(song.id) } == SongTuning(song.id, "38 45 50 55 59 64", capo = 2) }
         until { compose.onAllNodesWithText("Save Drop D").fetchSemanticsNodes().isEmpty() }
         assertEquals(40, lowest())
+    }
+
+    @Test
+    fun `rests while the app is hidden`() {
+        var asked = 0
+        app.livePlayer = object : ForwardingPlayer(player) {
+            override fun getCurrentPosition() = super.getCurrentPosition().also { asked++ }
+        }
+        until { asked > 20 }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.mainClock.advanceTimeBy(1_000)
+        val before = asked
+        compose.mainClock.advanceTimeBy(10_000)
+        assertEquals("times asked while hidden", 0, asked - before)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        until { asked - before > 20 }
     }
 }

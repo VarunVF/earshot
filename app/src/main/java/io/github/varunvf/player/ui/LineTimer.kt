@@ -142,8 +142,10 @@ class LineTimer<T : Any>(
     /** Keeps up with the song while this is on the screen. */
     @Composable
     fun FollowSong() {
+        val lifecycle = shownLifecycle()
         LaunchedEffect(this) {
             while (true) {
+                lifecycle.awaitShown()
                 position = vm.exactPosition()
                 delay(LOOK_EVERY_MS)
             }
@@ -154,8 +156,14 @@ class LineTimer<T : Any>(
             val until = (lines.lines[line].timeMs ?: return@LaunchedEffect) + PASSED_MS
             if (chosen) return@LaunchedEffect
             // Going to a line takes the player a moment.
-            while (vm.exactPosition() >= until) delay(LOOK_EVERY_MS)
-            while (vm.exactPosition() < until) delay(LOOK_EVERY_MS)
+            while (vm.exactPosition() >= until) {
+                lifecycle.awaitShown()
+                delay(LOOK_EVERY_MS)
+            }
+            while (vm.exactPosition() < until) {
+                lifecycle.awaitShown()
+                delay(LOOK_EVERY_MS)
+            }
             picked = lines.sungAfter(line)
         }
     }

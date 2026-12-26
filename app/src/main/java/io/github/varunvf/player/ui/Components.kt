@@ -3,8 +3,13 @@
 package io.github.varunvf.player.ui
 
 import android.animation.ValueAnimator
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -24,6 +30,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -67,10 +74,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -78,11 +88,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -92,6 +107,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.SortOrder
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.formatDuration
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 @Composable
@@ -532,55 +549,144 @@ fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit, atBottom: Boolean = 
     val state by vm.player.state.collectAsStateWithLifecycle()
     val track by vm.currentTrack.collectAsStateWithLifecycle()
     if (state.mediaId == null) return
+    val lifecycle = shownLifecycle()
     val played by produceState(0f, state.mediaId, state.isPlaying, state.durationMs) {
         while (true) {
+            lifecycle.awaitShown()
             value = if (state.durationMs > 0) (vm.player.position().toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
             delay(500)
         }
     }
     val line = MaterialTheme.colorScheme.primary
+    val rest = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+    val head = if (isLight()) line else Color.White
+    var held by remember(state.mediaId) { mutableStateOf(false) }
+    var dragged by remember(state.mediaId) { mutableStateOf<Float?>(null) }
+    LaunchedEffect(state.mediaId, held, dragged) {
+        // Stays where it was let go until the position above has caught up, or it would jump back for a moment.
+        if (!held) {
+            delay(600)
+            dragged = null
+        }
+    }
+    val at = dragged ?: played
+    val duration = state.durationMs
+    val scrubReach = with(LocalDensity.current) { SCRUB_REACH.toPx() }
+    val goTo = { to: Float -> vm.player.seekTo((to * duration).toLong()) }
     Surface(
         onClick = onOpenPlayer,
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
+        // Sets it apart from the list behind it, which is nearly the same colour.
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
         modifier = Modifier
             .then(if (atBottom) Modifier.navigationBarsPadding() else Modifier)
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .drawWithContent {
-                    drawContent()
-                    val thick = 3.dp.toPx()
-                    drawRect(line, Offset(0f, size.height - thick), Size(size.width * played, thick))
+        Box {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    // Near the sides, a drag would otherwise be the phone's own gesture for going back.
+                    .systemGestureExclusion { Rect(0f, it.size.height - scrubReach, it.size.width.toFloat(), it.size.height.toFloat()) }
+                    .scrubs(
+                        state.mediaId to duration,
+                        enabled = duration > 0,
+                        onDrag = { held = true; dragged = it },
+                        onLetGo = { to -> to?.let(goTo) ?: run { dragged = null }; held = false },
+                    )
+                    .drawBehind {
+                        // Starts and ends clear of the rounded corners, so none of it is cut off.
+                        val thick = 3.dp.toPx()
+                        val from = Offset(LINE_INSET.toPx(), size.height - 9.dp.toPx() - thick / 2)
+                        val full = size.width - 2 * from.x
+                        val round = CornerRadius(thick / 2)
+                        drawRoundRect(rest, from, Size(full, thick), round)
+                        if (at > 0f) drawRoundRect(line, from, Size((full * at).coerceAtLeast(thick), thick), round)
+                        if (duration > 0) drawCircle(head, (if (held) 8.dp else 6.dp).toPx(), Offset(from.x + full * at, from.y + thick / 2))
+                    }
+                    .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CoverArt(track ?: state.outside, size = 44.dp, corner = 10.dp)
+                Spacer(Modifier.width(4.dp))
+                Column(Modifier.weight(1f)) {
+                    ScrollingText(state.title.orEmpty(), MaterialTheme.typography.titleSmall, edge = 8.dp)
+                    val under = if (held) "${formatPosition((at * duration).toLong())} / ${formatDuration(duration)}" else state.artist
+                    under?.let {
+                        Text(
+                            it,
+                            Modifier.padding(horizontal = 8.dp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CoverArt(track ?: state.outside, size = 44.dp, corner = 10.dp)
-            Spacer(Modifier.width(4.dp))
-            Column(Modifier.weight(1f)) {
-                ScrollingText(state.title.orEmpty(), MaterialTheme.typography.titleSmall, edge = 8.dp)
-                state.artist?.let {
-                    Text(
-                        it,
-                        Modifier.padding(horizontal = 8.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                IconButton(onClick = vm.player::previous) { Icon(EarshotIcons.Previous, contentDescription = "Previous song") }
+                IconButton(onClick = vm.player::togglePlay) {
+                    Icon(
+                        if (state.isPlaying) EarshotIcons.Pause else EarshotIcons.Play,
+                        contentDescription = if (state.isPlaying) "Pause" else "Play",
+                    )
+                }
+                IconButton(onClick = vm.player::next) { Icon(EarshotIcons.Next, contentDescription = "Next song") }
+            }
+            // For screen readers, which can't drag the line above.
+            if (duration > 0) {
+                Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
+                    Box(
+                        Modifier.fillMaxWidth().height(18.dp).semantics(mergeDescendants = true) {
+                            contentDescription = "Move through the song"
+                            // In steps of 5%, as changes can be read aloud and this would change all the time.
+                            progressBarRangeInfo = ProgressBarRangeInfo((at * 20).roundToInt() / 20f, 0f..1f)
+                            setProgress {
+                                val to = it.coerceIn(0f, 1f)
+                                dragged = to // So that the next step starts from here.
+                                goTo(to)
+                                true
+                            }
+                        },
                     )
                 }
             }
-            IconButton(onClick = vm.player::previous) { Icon(EarshotIcons.Previous, contentDescription = "Previous song") }
-            IconButton(onClick = vm.player::togglePlay) {
-                Icon(
-                    if (state.isPlaying) EarshotIcons.Pause else EarshotIcons.Play,
-                    contentDescription = if (state.isPlaying) "Pause" else "Play",
-                )
+        }
+    }
+}
+
+/** From the sides of the mini-player to its line. */
+private val LINE_INSET = 16.dp
+
+/** How far up from the bottom of the mini-player a drag moves through the song. */
+private val SCRUB_REACH = 32.dp
+
+/**
+ * Follows a sideways drag that starts near the bottom edge, as a part of the line there. Taps are left to the buttons
+ * and the mini-player itself. [onLetGo] gets null if the drag was cut short, so it shouldn't count.
+ */
+private fun Modifier.scrubs(key: Any?, enabled: Boolean, onDrag: (Float) -> Unit, onLetGo: (Float?) -> Unit) = if (!enabled) this else pointerInput(key) {
+    val inset = LINE_INSET.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        if (down.position.y < size.height - SCRUB_REACH.toPx()) return@awaitEachGesture
+        fun part(x: Float) = ((x - inset) / (size.width - 2 * inset)).coerceIn(0f, 1f)
+        val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
+            // A swipe up or down that strays sideways isn't meant for the line.
+            val moved = change.position - down.position
+            if (abs(moved.x) > abs(moved.y)) change.consume()
+        } ?: return@awaitEachGesture
+        var to = part(start.position.x)
+        var done = false
+        try {
+            onDrag(to)
+            done = horizontalDrag(start.id) {
+                to = part(it.position.x)
+                onDrag(to)
+                it.consume()
             }
-            IconButton(onClick = vm.player::next) { Icon(EarshotIcons.Next, contentDescription = "Next song") }
+        } finally {
+            onLetGo(if (done) to else null)
         }
     }
 }
