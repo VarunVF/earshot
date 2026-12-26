@@ -57,6 +57,7 @@ class NotesListTest {
                     AddNoteButton(vm, song, position = { position })
                     NotesList(vm, song, position = { position }, onSeek = { seeks += it })
                 }
+                NoteEditor(vm)
             }
         }
         compose.waitUntil(5_000) { compose.onAllNodes(hasText("Intro")).fetchSemanticsNodes().isNotEmpty() }
