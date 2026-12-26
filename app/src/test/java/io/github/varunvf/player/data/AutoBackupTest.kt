@@ -158,6 +158,7 @@ class AutoBackupTest {
         )
         nextDay()
         assertNull(backups.turnOn(FolderProvider.TREE))
+        assertTrue(context.contentResolver.persistedUriPermissions.any { it.uri == FolderProvider.TREE && it.isWritePermission })
         repeat(6) {
             nextDay("Note $it")
             assertNull(backups.run())

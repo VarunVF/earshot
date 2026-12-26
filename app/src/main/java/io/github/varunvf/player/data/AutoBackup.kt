@@ -103,7 +103,7 @@ class AutoBackup(
             // Backups in another folder stay there, and are the user's from then on.
             // So do those from before Android put Earshot back, as they can have scores that this phone doesn't.
             if (before?.folder != folder.toString() || !hadAccess) {
-                before?.let(::letGo)
+                before?.takeIf { it.folder != folder.toString() }?.let(::letGo)
                 settings.setAutoBackup(AutoBackupState(folder.toString(), nameOf(folder)))
             }
         }
