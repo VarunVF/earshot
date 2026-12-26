@@ -126,7 +126,10 @@ class QueueRepository(private val dao: QueueDao) {
     suspend fun moveTo(played: Float) = lock.withLock {
         val queue = dao.lastUsed() ?: return@withLock
         val song = dao.tracks(queue.id).getOrNull(queue.currentIndex) ?: return@withLock
+        if (song.durationMs <= 0) return@withLock
         dao.savePlace(queue.id, queue.currentIndex, (song.durationMs * played).toLong(), queue.shuffle, queue.repeatMode)
+        // Otherwise a long song would go from the start back to where it stopped before.
+        dao.clearResumePoint(song.id)
     }
 
     /** The current queue can't be deleted, only replaced. */

@@ -98,7 +98,6 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -108,6 +107,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.SortOrder
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.formatDuration
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 
 @Composable
@@ -561,7 +562,7 @@ fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit, atBottom: Boolean = 
     val head = if (isLight()) line else Color.White
     var held by remember(state.mediaId) { mutableStateOf(false) }
     var dragged by remember(state.mediaId) { mutableStateOf<Float?>(null) }
-    LaunchedEffect(state.mediaId, held) {
+    LaunchedEffect(state.mediaId, held, dragged) {
         // Stays where it was let go until the position above has caught up, or it would jump back for a moment.
         if (!held) {
             delay(600)
@@ -638,9 +639,14 @@ fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit, atBottom: Boolean = 
                     Box(
                         Modifier.fillMaxWidth().height(18.dp).semantics(mergeDescendants = true) {
                             contentDescription = "Move through the song"
-                            stateDescription = "${formatPosition((at * duration).toLong())} of ${formatDuration(duration)}"
-                            progressBarRangeInfo = ProgressBarRangeInfo(at, 0f..1f)
-                            setProgress { goTo(it.coerceIn(0f, 1f)); true }
+                            // In steps of 5%, as changes can be read aloud and this would change all the time.
+                            progressBarRangeInfo = ProgressBarRangeInfo((at * 20).roundToInt() / 20f, 0f..1f)
+                            setProgress {
+                                val to = it.coerceIn(0f, 1f)
+                                dragged = to // So that the next step starts from here.
+                                goTo(to)
+                                true
+                            }
                         },
                     )
                 }
@@ -665,7 +671,11 @@ private fun Modifier.scrubs(key: Any?, enabled: Boolean, onDrag: (Float) -> Unit
         val down = awaitFirstDown(requireUnconsumed = false)
         if (down.position.y < size.height - SCRUB_REACH.toPx()) return@awaitEachGesture
         fun part(x: Float) = ((x - inset) / (size.width - 2 * inset)).coerceIn(0f, 1f)
-        val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() } ?: return@awaitEachGesture
+        val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ ->
+            // A swipe up or down that strays sideways isn't meant for the line.
+            val moved = change.position - down.position
+            if (abs(moved.x) > abs(moved.y)) change.consume()
+        } ?: return@awaitEachGesture
         var to = part(start.position.x)
         var done = false
         try {

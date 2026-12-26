@@ -20,8 +20,11 @@ import android.util.SizeF
 import android.view.KeyEvent
 import android.view.View
 import android.widget.RemoteViews
+import androidx.annotation.OptIn
 import androidx.core.graphics.createBitmap
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import io.github.varunvf.player.data.CoverLoader.CoverSize
 import io.github.varunvf.player.playback.PlayButtonReceiver
 import io.github.varunvf.player.playback.outsideSong
@@ -101,18 +104,24 @@ class PlayerWidget : AppWidgetProvider() {
         /** The least height with room for the song, the line, and a gap between them. */
         private const val TALL_DP = 80
 
+        /** The redraw under way, which a newer one stops, so an older picture can't end up on top. */
+        private var drawing: Job? = null
+
         /** Redraws every copy of the widget. Call it on the main thread. */
+        @OptIn(UnstableApi::class)
         fun refresh(context: Context): Job? {
             val app = context.applicationContext as EarshotApp
             val manager = AppWidgetManager.getInstance(app)
             val widgets = ComponentName(app, PlayerWidget::class.java)
             if (manager.getAppWidgetIds(widgets).isEmpty()) return null
             val player = app.livePlayer
-            val playing = player?.isPlaying == true
+            // The same check as the button makes when it's pressed. Loading after a jump still counts as playing.
+            val playing = !Util.shouldShowPlayButton(player)
             val position = player?.currentPosition ?: 0
             val playingId = player?.currentMediaItem?.mediaId?.toLongOrNull()
             val outside = player?.currentMediaItem?.outsideSong()
-            return app.scope.launch {
+            drawing?.cancel()
+            val redraw = app.scope.launch {
                 val saved = if (playingId == null && outside == null) app.queues.peekLastUsed() else null
                 val track = outside ?: if (playingId != null) app.database.trackDao().get(playingId) else saved?.run { tracks.getOrNull(queue.currentIndex) }
                 val played = fraction(saved?.queue?.positionMs ?: position, track?.durationMs ?: 0)
@@ -131,6 +140,8 @@ class PlayerWidget : AppWidgetProvider() {
                     }
                 }
             }
+            drawing = redraw
+            return redraw
         }
 
         /** How much of a song has played, from 0 to 1. */
@@ -209,7 +220,14 @@ class PlayerWidget : AppWidgetProvider() {
 
         override fun onEvents(player: Player, events: Player.Events) {
             val moved = events.contains(Player.EVENT_POSITION_DISCONTINUITY) && !player.isPlaying
-            if (moved || events.containsAny(Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_IS_PLAYING_CHANGED)) draw()
+            // The last two matter when it's paused, or can't go on, while still loading.
+            val changed = events.containsAny(
+                Player.EVENT_MEDIA_ITEM_TRANSITION,
+                Player.EVENT_IS_PLAYING_CHANGED,
+                Player.EVENT_PLAY_WHEN_READY_CHANGED,
+                Player.EVENT_PLAYBACK_STATE_CHANGED,
+            )
+            if (moved || changed) draw()
         }
 
         /** Call every second or so while music plays. */

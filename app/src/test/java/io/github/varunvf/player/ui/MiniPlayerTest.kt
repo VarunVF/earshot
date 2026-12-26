@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -136,5 +137,47 @@ class MiniPlayerTest {
         assertTrue("isn't at the line", line.fetchSemanticsNode().boundsInRoot.top > mini.fetchSemanticsNode().boundsInRoot.center.y)
         line.performSemanticsAction(SemanticsActions.SetProgress) { it(0.25f) }
         assertEquals(listOf(25_000L), seeks)
+    }
+
+    private fun shownToScreenReaders() = compose.onNodeWithContentDescription("Move through the song")
+        .fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+
+    /** Lets a little time pass, with the clock stopped otherwise. */
+    private fun advance(ms: Long) {
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(ms)
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun screenReadersCanTakeTwoQuickSteps() {
+        assertEquals(0.1f, shownToScreenReaders(), 0.001f)
+        compose.mainClock.autoAdvance = false
+        repeat(2) {
+            val next = shownToScreenReaders() + 0.05f
+            compose.onNodeWithContentDescription("Move through the song").performSemanticsAction(SemanticsActions.SetProgress) { it(next) }
+            advance(50)
+        }
+        assertEquals(listOf(15_000L, 20_000L), seeks)
+    }
+
+    @Test
+    fun thePlayheadWaitsWhereItWasLetGo() {
+        compose.mainClock.autoAdvance = false
+        mini.performTouchInput { down(onLine(0.2f)); moveTo(onLine(0.4f)); moveTo(onLine(0.5f)); up() }
+        // The position is only looked at twice a second, so it's still the old one here.
+        advance(100)
+        assertEquals(0.5f, shownToScreenReaders(), 0.001f)
+        advance(1_000)
+        assertEquals(0.5f, shownToScreenReaders(), 0.001f)
+    }
+
+    @Test
+    fun aSwipeUpThatStraysSidewaysDoesntCount() {
+        mini.performTouchInput {
+            val from = onLine(0.4f)
+            swipe(from, Offset(from.x + 40.dp.toPx(), from.y - 120.dp.toPx()), durationMillis = 400)
+        }
+        assertEquals(emptyList<Long>(), seeks)
     }
 }

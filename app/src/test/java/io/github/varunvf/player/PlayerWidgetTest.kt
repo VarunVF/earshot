@@ -1,7 +1,9 @@
 package io.github.varunvf.player
 
 import android.app.Activity
+import android.appwidget.AppWidgetManager
 import android.graphics.Bitmap
+import android.os.Bundle
 import android.os.Looper
 import android.text.TextUtils
 import android.view.MotionEvent
@@ -11,6 +13,7 @@ import android.widget.FrameLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -23,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 @RunWith(AndroidJUnit4::class)
 class PlayerWidgetTest {
@@ -145,6 +149,76 @@ class PlayerWidgetTest {
         } finally {
             app.livePlayer = null
             player.release()
+        }
+    }
+
+    /** Puts a widget on the home screen, and gives its number. */
+    private fun added(): Int = shadowOf(AppWidgetManager.getInstance(app)).run {
+        setAlwaysRecreateViewsDuringUpdate(true)
+        createWidget(PlayerWidget::class.java, R.layout.widget_player_short)
+    }
+
+    /** The widget once it has been redrawn. */
+    private fun redrawn(id: Int): View {
+        val job = PlayerWidget.refresh(app)!!
+        val giveUpAt = System.nanoTime() + 10_000_000_000
+        while (!job.isCompleted && System.nanoTime() < giveUpAt) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertTrue("redrawn", job.isCompleted && !job.isCancelled)
+        return shadowOf(AppWidgetManager.getInstance(app)).getViewFor(id)
+    }
+
+    // On an older phone, as Robolectric only keeps track of widgets that are drawn one by one.
+    @Test
+    @Config(sdk = [26])
+    fun staysOnPauseWhileASongLoadsAfterAJump() {
+        var wanted = true
+        var state = Player.STATE_BUFFERING
+        val player = object : ForwardingPlayer(ExoPlayer.Builder(app).build()) {
+            override fun getPlayWhenReady() = wanted
+            override fun getPlaybackState() = state
+        }
+        app.livePlayer = player
+        try {
+            val id = added()
+            fun button() = redrawn(id).findViewById<View>(R.id.widget_play).contentDescription
+            assertEquals("Pause", button())
+            wanted = false
+            assertEquals("Play", button())
+            wanted = true
+            state = Player.STATE_IDLE // As after an error.
+            assertEquals("Play", button())
+        } finally {
+            app.livePlayer = null
+            player.release()
+        }
+    }
+
+    @Test
+    fun aNewerPictureStopsAnOlderOne() {
+        added()
+        val older = PlayerWidget.refresh(app)!!
+        val newer = PlayerWidget.refresh(app)!!
+        assertTrue(older.isCancelled)
+        assertFalse(newer.isCancelled)
+    }
+
+    @Test
+    @Config(sdk = [26])
+    fun olderPhonesGetTheHeightThatFits() {
+        val manager = AppWidgetManager.getInstance(app)
+        for ((height, tall) in listOf(50 to false, 79 to false, 80 to true, 102 to true)) {
+            val id = added()
+            manager.updateAppWidgetOptions(
+                id,
+                Bundle().apply {
+                    putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, height)
+                    putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, height)
+                },
+            )
+            assertEquals("at $height", tall, redrawn(id).findViewById<View>(R.id.widget_parts) != null)
         }
     }
 

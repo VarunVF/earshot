@@ -215,6 +215,20 @@ class RepositoryTest {
     }
 
     @Test
+    fun movingToTheStartOfALongSongIsntUndoneByItsOwnPlace() = runBlocking {
+        phone = listOf(found(1, "A"))
+        import("Music")
+        val queues = QueueRepository(db.queueDao())
+        val song = songs().single()
+        val id = db.queueDao().insert(SavedQueue(name = "All", positionMs = 900_000, lastUsedAt = 1))
+        db.queueDao().replaceTracks(id, listOf(song.id))
+        db.queueDao().saveResumePoint(song.id, 900_000)
+        queues.moveTo(0f)
+        assertEquals(0L, db.queueDao().get(id)!!.positionMs)
+        assertNull(queues.resumePoint(song.id))
+    }
+
+    @Test
     fun removedSongKeepsEverythingUntilItIsBroughtBack() = runBlocking {
         phone = listOf(found(1, "A"), found(2, "B"), found(3, "C"))
         import("Music")
