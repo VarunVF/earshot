@@ -61,7 +61,7 @@ class NotesRepository(private val context: Context, database: AppDatabase) {
                 // Albums can have folders with the same names inside, such as CD1, so the ones that those are in count too.
                 val shared = matches.groupBy { foldersShared(it, file.folder) }
                 val most = shared.keys.max()
-                if (most == 0 && alike.size > 1) continue
+                if (most == 0 && alike.size > 1 && matches.size > 1) continue
                 val text = runCatching { readLyrics(file.uri) }.getOrNull()
                 if (text != null) shared.getValue(most).mapTo(found) { most to SavedLyrics(it.id, text) }
             }

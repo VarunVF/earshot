@@ -42,7 +42,7 @@ fun rememberPractisedSong(vm: MainViewModel, trackId: Long, onBack: () -> Unit, 
             vm.startPractising(trackId)
             // Another song has come on since, such as while the tuner was open. There's nothing to show here.
             // Going back while practice mode is starting stops it too, and that mustn't go back a second time.
-            if (!left.value && vm.practice.state.value?.practice?.trackId != trackId) leave()
+            if (!left.value && vm.player.state.value.mediaId != trackId.toString()) leave()
         }
     }
     BackHandler { leave() }
