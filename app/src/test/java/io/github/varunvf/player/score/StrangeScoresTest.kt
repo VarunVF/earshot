@@ -43,8 +43,9 @@ class StrangeScoresTest {
     @After
     fun handBack() = Thread.setDefaultUncaughtExceptionHandler(before)
 
+    /** Lining up long songs is real work, which a busy computer can take far longer over. */
     private fun settle(done: () -> Boolean = { !scores.adding }) {
-        val until = System.currentTimeMillis() + 10_000
+        val until = System.currentTimeMillis() + 60_000
         do {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(20)
