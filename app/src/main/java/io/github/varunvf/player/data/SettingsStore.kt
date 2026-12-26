@@ -1,9 +1,11 @@
 package io.github.varunvf.player.data
 
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -25,7 +27,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 
-private val Context.dataStore by preferencesDataStore(name = "settings")
+/** If the file is damaged, such as by a phone that ran out of power, the settings start again. Otherwise the app could never open. */
+internal val startAgainIfDamaged = ReplaceFileCorruptionHandler { emptyPreferences() }
+
+private val Context.dataStore by preferencesDataStore(name = "settings", corruptionHandler = startAgainIfDamaged)
 
 /** The library lists made of groups, each with its own saved order. */
 enum class GroupKind(val sorts: List<GroupSort>) {

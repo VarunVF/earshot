@@ -1,0 +1,5 @@
+Earshot opens even if its settings file is damaged.
+
+- If the phone ran out of power while a setting was being saved, Earshot could close each time you opened it. It now opens with its usual settings, and your songs, playlists and notes are all still there
+
+Updating keeps your library.
