@@ -253,8 +253,11 @@ class PracticeController(
         val index = player.currentMediaItemIndex
         val position = player.currentPosition
         smooth?.set(emptyList()) // The loop's start was prepared from the other sound.
-        player.replaceMediaItem(index, item.buildUpon().setUri(uri).build())
-        player.seekTo(index, position)
+        // Replacing the item would move the player to the next song for a moment, which loses this one's place in a shuffled queue.
+        player.addMediaItem(index + 1, item.buildUpon().setUri(uri).build())
+        player.seekTo(index + 1, position)
+        player.removeMediaItem(index)
+        smooth?.set(emptyList()) // It may have started on the other sound again while both were in the queue.
         if (_state.value != null) watchLoopEnd()
     }
 

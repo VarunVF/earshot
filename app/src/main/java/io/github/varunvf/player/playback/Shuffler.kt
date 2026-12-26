@@ -91,9 +91,9 @@ class Shuffler(private val player: ExoPlayer, private val random: Random = Rando
             val next = places.drop(places.indexOf(current) + 1).takeWhile { it !in had }
             order.addAll(order.indexOf(current) + 1, next)
             val played = order.indexOf(current) + 1 + next.size
+            var firstLong = (order.indexOfLast { it !in long } + 1).coerceAtLeast(played)
             for (place in places.filter { it !in had } - next.toSet()) {
-                val firstLong = (order.indexOfLast { it !in long } + 1).coerceAtLeast(played)
-                order.add(if (place in long) order.size else random.nextInt(played, firstLong + 1), place)
+                if (place in long) order.add(place) else order.add(random.nextInt(played, ++firstLong), place)
             }
             return order
         }
