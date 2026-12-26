@@ -196,9 +196,11 @@ class LibraryRepository(
             val file = describe(uri)
             readPicked(uri, file.name, file.sizeBytes, "Picked files")
         }
-        // Picking the file of a song that was removed brings that song back, with its notes and all.
-        val (waiting, removed) = tracks.getAll().filter { it.isRemoved }.partition { it.comesBack }
-        val rest = picked.filterNot { bringBackPicked(it, waiting) }
+        val (gone, library) = tracks.getAll().partition { it.isRemoved || it.isMissing }
+        val addresses = library.mapTo(HashSet()) { it.uri }
+        // Picking the file of a song that was removed, or that lost its file, brings that song back, with its notes and all.
+        val (waiting, removed) = gone.partition { it.isWaiting }
+        val rest = bringBackPicked(picked.distinctBy { it.uri }.filter { it.uri !in addresses }, waiting)
         val (again, new) = rest.partition { file -> removed.any { it.isSameFile(file) } }
         bringBack(removed.filter { song -> again.any { song.isSameFile(it) } }.map { it.id })
         tracks.insertAll(new)
@@ -239,22 +241,31 @@ class LibraryRepository(
      */
     suspend fun addPickedFolder(tree: Uri): Int = withContext(Dispatchers.IO) {
         keepAccess(tree)
-        val (waiting, library) = tracks.getAll().partition { it.comesBack }
+        val (waiting, library) = tracks.getAll().partition { it.isWaiting }
         val addresses = library.mapTo(HashSet()) { it.uri }
         val names = library.mapTo(HashSet()) { it.path?.substringAfterLast('/') to it.sizeBytes }
         val songs = DocumentTree.files(context, tree)
             .filter { it.mimeType.startsWith("audio/") || it.mimeType == "application/ogg" }
             .filter { it.uri.toString() !in addresses && (it.name to it.sizeBytes) !in names }
             .mapNotNull { readPicked(it.uri, it.name, it.sizeBytes, it.folder) }
-        tracks.insertAll(songs.filterNot { bringBackPicked(it, waiting) })
+        tracks.insertAll(bringBackPicked(songs, waiting))
         songs.size
     }
 
-    /** Whether [file] belongs to one of the songs [waiting] for theirs, which it then brings back. */
-    private suspend fun bringBackPicked(file: Track, waiting: List<Track>): Boolean {
-        val song = waiting.firstOrNull { it.isSameFile(file) } ?: return false
-        tracks.bringBackPicked(song.id, file.uri, file.folder, file.path)
-        return true
+    /** Songs in a restored backup have no file until it's found on this phone. */
+    private val Track.isWaiting get() = comesBack || isMissing
+
+    /** Brings back the songs [waiting] for one of these files. Returns the files that none of them waited for. */
+    private suspend fun bringBackPicked(files: List<Track>, waiting: List<Track>): List<Track> {
+        val left = waiting.toMutableList()
+        // A song that had this very file goes first, as no two songs can have the same one.
+        val (known, others) = files.partition { file -> left.any { it.uri == file.uri } }
+        return (known + others).filter { file ->
+            val song = left.firstOrNull { it.uri == file.uri } ?: left.firstOrNull { it.isSameFile(file) } ?: return@filter true
+            tracks.bringBackPicked(song.id, file.uri, file.folder, file.path)
+            left -= song
+            false
+        }
     }
 
     private fun Track.isSameFile(other: Track) = uri == other.uri ||

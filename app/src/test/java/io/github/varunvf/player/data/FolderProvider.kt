@@ -16,6 +16,9 @@ import org.robolectric.shadows.ShadowContentResolver
 
 /** Stands in for the phone's storage, with one folder in it that the user can pick. */
 class FolderProvider(val folder: File) : DocumentsProvider() {
+    /** What kind of files the folder says it has. */
+    var type = "application/octet-stream"
+
     /** Set to cut each new file short, as when the storage fails. */
     var broken = false
     val names get() = folder.list().orEmpty().sorted()
@@ -49,13 +52,13 @@ class FolderProvider(val folder: File) : DocumentsProvider() {
     }
 
     private fun list(ids: List<String>, projection: Array<String>?): Cursor {
-        val columns = projection ?: arrayOf(Document.COLUMN_DOCUMENT_ID)
+        val columns = projection ?: arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_MIME_TYPE)
         return MatrixCursor(columns).apply {
             for (id in ids) addRow(columns.map {
                 when (it) {
                     Document.COLUMN_DOCUMENT_ID -> id
                     Document.COLUMN_SIZE -> file(id).length()
-                    Document.COLUMN_MIME_TYPE -> if (file(id).isDirectory) Document.MIME_TYPE_DIR else "application/octet-stream"
+                    Document.COLUMN_MIME_TYPE -> if (file(id).isDirectory) Document.MIME_TYPE_DIR else type
                     else -> file(id).name
                 }
             })
