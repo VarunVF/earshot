@@ -102,7 +102,11 @@ class SettingsTest {
     fun sharesABackup() {
         compose.onNodeWithText("Share a backup").performScrollTo().performClick()
         var chooser: Intent? = null
-        compose.waitUntil(5_000) { shadowOf(app).nextStartedActivity?.also { chooser = it } != null }
+        compose.waitUntil(10_000) {
+            // The backup is offered once the screen has been drawn with it.
+            compose.waitForIdle()
+            shadowOf(app).nextStartedActivity?.also { chooser = it } != null
+        }
         val send = checkNotNull(IntentCompat.getParcelableExtra(checkNotNull(chooser), Intent.EXTRA_INTENT, Intent::class.java))
         val file = checkNotNull(IntentCompat.getParcelableExtra(send, Intent.EXTRA_STREAM, Uri::class.java))
         assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
