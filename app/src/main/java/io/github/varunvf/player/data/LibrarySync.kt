@@ -135,13 +135,8 @@ object LibrarySync {
         }
 
         val byUri = found.associateBy { it.uri }
-        pass { track ->
-            byUri[track.uri]?.takeIf {
-                // Songs saved by 0.1.0 have no path to check against.
-                track.path == null || track.path == it.path ||
-                    (track.sizeBytes == it.sizeBytes && track.durationMs == it.durationMs)
-            }
-        }
+        // Songs saved by 0.1.0 have no path to check against.
+        pass { track -> byUri[track.uri]?.takeIf { track.path == null || track.path == it.path } }
 
         val byPath = found.filter { it.path != null }.associateBy { it.path }
         pass { track -> track.path?.let { byPath[it] } }
@@ -157,6 +152,9 @@ object LibrarySync {
             val key = Triple(track.sizeBytes, track.durationMs, track.title)
             if (lostTracks[key]?.size == 1) spareFiles[key]?.singleOrNull() else null
         }
+
+        // Moved, and given another title. This comes late, as the parts of a song can all have the same size and length.
+        pass { track -> byUri[track.uri]?.takeIf { track.sizeBytes == it.sizeBytes && track.durationMs == it.durationMs } }
 
         // Moved and edited at once: the address still leads to a file with the same name or title.
         pass { track ->
