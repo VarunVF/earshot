@@ -10,6 +10,8 @@
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="earshot.db" />
+        <!-- The latest changes, which SQLite moves into earshot.db only now and then. -->
+        <include domain="database" path="earshot.db-wal" />
         <include domain="file" path="datastore/" />
         <include domain="file" path="covers/" />
         <include domain="file" path="scores/" />
