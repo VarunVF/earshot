@@ -1,0 +1,7 @@
+Shuffle now plays every song.
+
+- Shuffle starts with the song you pick and then plays all the others once. Before, it could stop with many songs still unplayed
+- "Play next" plays the song next when shuffle is on, too
+- Changing the queue while shuffle is on no longer brings back songs you've already heard
+
+Updating keeps your library.

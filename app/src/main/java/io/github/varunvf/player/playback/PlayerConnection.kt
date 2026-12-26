@@ -226,7 +226,7 @@ class PlayerConnection(
     fun shuffleTracks(tracks: List<Track>, name: String) {
         if (tracks.isEmpty()) return
         // Doesn't open with something that goes on for an hour, unless that's all there is.
-        val short = tracks.indices.filter { !LongSongsLast.isLong(tracks[it].durationMs, LongSongsLast.USUAL_LONG_MS) }
+        val short = tracks.indices.filter { !Shuffler.isLong(tracks[it].durationMs, Shuffler.USUAL_LONG_MS) }
         playTracks(tracks, short.ifEmpty { tracks.indices.toList() }.random(), name, shuffle = true)
     }
 

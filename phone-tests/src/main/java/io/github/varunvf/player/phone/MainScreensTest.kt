@@ -50,6 +50,9 @@ class MainScreensTest {
         tap("Repeat off")
         see("Repeating all")
 
+        // On a slow simulated phone, the song would end during the next steps and take its lyrics with it.
+        tap("Pause")
+        see("Play")
         tap("Add note")
         type("Capo on the second fret")
         tap("Save")
@@ -68,6 +71,7 @@ class MainScreensTest {
         back()
         back()
         see("Position in the song")
+        tap("Play")
 
         tap("Queue")
         see("Night Ferry")

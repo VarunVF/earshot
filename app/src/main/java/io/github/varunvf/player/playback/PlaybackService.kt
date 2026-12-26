@@ -100,8 +100,8 @@ class PlaybackService : MediaLibraryService() {
         )
         player.addListener(stage) // Before the sleep timer, which turns itself off at the end of the song.
         player.addListener(SleepAtEndOfSong()) // Before practice mode, which would start the song again.
-        val longSongsLast = LongSongsLast(player)
-        player.addListener(longSongsLast)
+        val shuffler = Shuffler(player)
+        player.addListener(shuffler)
         app.practice.attach(player, renderers.loopSink?.let { SmoothLoops(player, it, scope, HeadRecorder(this)::record) })
         player.addListener(EqualiserAttacher())
         if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) app.equaliser.attach(player.audioSessionId)
@@ -113,7 +113,7 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             app.settings.resumeFromMinutes.collect {
                 keeper.resumeFromMs = if (it > 0) it * 60_000L else null
-                longSongsLast.longFromMs = keeper.resumeFromMs ?: LongSongsLast.USUAL_LONG_MS
+                shuffler.longFromMs = keeper.resumeFromMs ?: Shuffler.USUAL_LONG_MS
             }
         }
         // Practice mode repeats the song itself, so the setlist waits.

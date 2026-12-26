@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteFullException
 import android.net.Uri
 import android.os.Looper
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -531,7 +532,7 @@ class PlaybackTest {
 
     @Test
     fun shuffleLeavesLongSongsUntilLast() {
-        val last = LongSongsLast(player).apply { longFromMs = 60_000 }
+        val last = Shuffler(player).apply { longFromMs = 60_000 }
         player.addListener(last)
         load(songs[1], songs[0], songs[2], index = 1)
         player.shuffleModeEnabled = true
@@ -597,5 +598,62 @@ class PlaybackTest {
         practice.stop()
         assertEquals(songs[0].uri, player.currentMediaItem?.localConfiguration?.uri.toString())
         assertEquals("1", player.currentMediaItem?.mediaId)
+    }
+
+    @Test
+    fun `hearing a part keeps the song practised and its place in a shuffled queue`() {
+        val other = song(9, 10)
+        player.addListener(Shuffler(player))
+        player.shuffleModeEnabled = true
+        load(songs[0], songs[1], songs[2])
+        fun toCome() = generateSequence(player.currentMediaItemIndex) { at ->
+            player.currentTimeline.getNextWindowIndex(at, Player.REPEAT_MODE_OFF, true).takeIf { it != C.INDEX_UNSET }
+        }.map { player.getMediaItemAt(it).mediaId }.toList()
+        practice.attach(player)
+        // Halfway through the queue, and on its last song.
+        repeat(2) {
+            player.seekToNextMediaItem()
+            practice.start()
+            until { practice.state.value?.practice?.trackId.toString() == player.currentMediaItem?.mediaId }
+            val before = toCome()
+            assertEquals(2 - it, before.size)
+
+            practice.hear(Uri.parse(other.uri))
+            assertEquals(other.uri, player.currentMediaItem?.localConfiguration?.uri.toString())
+            assertEquals(before, toCome())
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(before.first(), practice.state.value?.practice?.trackId.toString())
+            practice.hear(null)
+            assertEquals(before, toCome())
+        }
+    }
+
+    @Test
+    fun `the recording comes back in its place when practice ends with the song`() {
+        // As the sleep timer does. The player tells everyone about the changes afterwards, all at once.
+        player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) practice.stop()
+            }
+        })
+        player.addListener(Shuffler(player))
+        player.shuffleModeEnabled = true
+        load(*Array(8) { songs[it % 3] })
+        practice.attach(player)
+        repeat(4) { player.seekToNextMediaItem() }
+        practice.start()
+        until { practice.state.value != null }
+        fun toCome() = generateSequence(player.currentMediaItemIndex) { at ->
+            player.currentTimeline.getNextWindowIndex(at, Player.REPEAT_MODE_OFF, true).takeIf { it != C.INDEX_UNSET }
+        }.toList()
+        val before = toCome()
+        assertEquals(4, before.size)
+        practice.hear(Uri.parse(song(9, 10).uri))
+        player.play()
+
+        player.pause()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(songs[before.first() % 3].uri, player.currentMediaItem?.localConfiguration?.uri.toString())
+        assertEquals(before, toCome())
     }
 }
