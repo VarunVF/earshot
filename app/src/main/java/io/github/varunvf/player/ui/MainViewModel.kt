@@ -161,10 +161,10 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
         private set
 
     /**
-     * The files or folders that the user ticked or unticked, unlike what was suggested. Turning the phone looks for
-     * files again, so only the changes are kept. It's here as there can be too many for Android to save.
+     * The files or folders that the user ticked (true) or unticked. Turning the phone looks for files again, so only the
+     * changes are kept, and what's suggested may be different then. It's here as there can be too many for Android to save.
      */
-    var unlikeSuggested by mutableStateOf(emptySet<String>())
+    var changedTicks by mutableStateOf(emptyMap<String, Boolean>())
 
     /** New files to mention at the top of the library. */
     var newFileCount by mutableIntStateOf(0)

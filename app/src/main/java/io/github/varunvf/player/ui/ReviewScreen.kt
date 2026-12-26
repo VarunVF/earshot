@@ -49,11 +49,11 @@ fun ReviewScreen(vm: MainViewModel, onBack: () -> Unit, onDone: () -> Unit, onCh
     val review = vm.review
     ForgetTicksFromLastTime(vm)
     val suggested = remember(review) { review?.suggested().orEmpty() }
-    val ticked = remember(review, vm.unlikeSuggested) {
+    val ticked = remember(review, vm.changedTicks) {
         val offered = (review?.newFiles.orEmpty() + review?.leftOut.orEmpty()).mapTo(HashSet()) { it.uri }
-        flip(suggested, vm.unlikeSuggested).intersect(offered)
+        ticks(suggested, vm.changedTicks, offered)
     }
-    val tick = { now: Set<String> -> vm.unlikeSuggested = flip(suggested, now) }
+    val tick = { now: Set<String> -> vm.changeTicks(ticked, now) }
     var showLeftOut by rememberSaveable { mutableStateOf(false) }
     var removing by rememberSaveable { mutableStateOf(false) }
 

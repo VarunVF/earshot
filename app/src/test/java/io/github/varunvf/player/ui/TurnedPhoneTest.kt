@@ -81,6 +81,11 @@ class TurnedPhoneTest {
 
     private fun waitFor(text: String) = compose.waitUntil(5_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
 
+    private fun waitUntil(done: () -> Boolean) = compose.waitUntil(5_000) {
+        shadowOf(Looper.getMainLooper()).idle()
+        done()
+    }
+
     @Test
     fun `new songs that were unticked stay unticked`() {
         show { ReviewScreen(vm, {}, {}, {}) }
@@ -99,6 +104,33 @@ class TurnedPhoneTest {
         waitFor("Import 0 songs")
         turn()
         waitFor("Import 0 songs")
+    }
+
+    @Test
+    fun `a new song that was left out stays out if the phone is turned while the others are added`() {
+        show { ReviewScreen(vm, {}, {}, {}) }
+        waitFor("Add 2 songs")
+        compose.onNodeWithText("Song 1").performClick()
+        waitFor("Add 1 song")
+        compose.onNodeWithText("Add 1 song").performClick()
+        waitUntil { vm.review == null }
+        turn()
+        waitFor("1 file you left out before")
+        compose.onNodeWithText("Add 1 song").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a folder that was turned on stays on if the phone is turned while it's imported`() {
+        runBlocking { app.library.importFolders(emptySet(), setOf("Music"), skipShortClips = true) }
+        show { FolderPickerScreen(vm, {}, {}) }
+        waitFor("Use these folders, 0 songs")
+        compose.onNodeWithText("Music").performClick()
+        waitFor("Use these folders, 2 songs")
+        compose.onNodeWithText("Use these folders, 2 songs").performClick()
+        waitUntil { !vm.importing && runBlocking { app.database.trackDao().countScanned() } == 2 }
+        turn()
+        waitUntil { vm.folders?.single()?.included == true }
+        waitFor("Use these folders, 2 songs")
     }
 
     @Test
@@ -130,10 +162,7 @@ class TurnedPhoneTest {
             app.playlists.create("Gigs", listOf(1))
         }
         vm.exportPlaylist(id, Uri.fromFile(file))
-        compose.waitUntil(5_000) {
-            shadowOf(Looper.getMainLooper()).idle()
-            vm.message != null
-        }
+        waitUntil { vm.message != null }
         assertEquals("Saved Gigs", vm.message)
         assertTrue(file.readText().contains("Tide"))
     }

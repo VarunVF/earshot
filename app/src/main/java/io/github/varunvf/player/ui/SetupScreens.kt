@@ -100,15 +100,21 @@ fun WelcomeScreen(vm: MainViewModel, onScan: () -> Unit, onSkip: () -> Unit) {
     }
 }
 
-/** What's in only one of the two sets. So it finds what the user changed in a suggestion, and also puts those changes back. */
-internal fun flip(one: Set<String>, other: Set<String>): Set<String> = (one - other) + (other - one)
+/** What's ticked: the suggestion with the user's changes, but only what's [offered]. */
+internal fun ticks(suggested: Set<String>, changes: Map<String, Boolean>, offered: Set<String>): Set<String> =
+    offered.filterTo(HashSet()) { changes[it] ?: (it in suggested) }
+
+/** Remembers what the user has just ticked or unticked. */
+internal fun MainViewModel.changeTicks(before: Set<String>, now: Set<String>) {
+    changedTicks = changedTicks + (now - before).associateWith { true } + (before - now).associateWith { false }
+}
 
 /** Starts from the suggestion each time a screen with ticks is opened, but not when the phone is turned. */
 @Composable
 internal fun ForgetTicksFromLastTime(vm: MainViewModel) {
     var opened by rememberSaveable { mutableStateOf(false) }
     if (!opened) {
-        remember { vm.unlikeSuggested = emptySet() }
+        remember { vm.changedTicks = emptyMap() }
         SideEffect { opened = true }
     }
 }
@@ -124,8 +130,8 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
     val skipShort by vm.skipShortClips.collectAsStateWithLifecycle()
     ForgetTicksFromLastTime(vm)
     val included = remember(folders) { folders.orEmpty().filter { it.included }.mapTo(HashSet()) { it.path } }
-    val chosen = remember(folders, vm.unlikeSuggested) {
-        flip(included, vm.unlikeSuggested).intersect(folders.orEmpty().mapTo(HashSet()) { it.path })
+    val chosen = remember(folders, vm.changedTicks) {
+        ticks(included, vm.changedTicks, folders.orEmpty().mapTo(HashSet()) { it.path })
     }
     val songCount = folders.orEmpty()
         .filter { it.path in chosen }
@@ -202,7 +208,7 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
                         val ticked = folder.path in chosen
                         ListItem(
                             checked = ticked,
-                            onCheckedChange = { on -> vm.unlikeSuggested = flip(included, if (on) chosen + folder.path else chosen - folder.path) },
+                            onCheckedChange = { on -> vm.changeTicks(chosen, if (on) chosen + folder.path else chosen - folder.path) },
                             supportingContent = {
                                 val note = if (folder.likelyNotMusic) " · looks like recordings or sounds" else ""
                                 Text((if (folder.count == 1) "1 file" else "%,d files".format(folder.count)) + note)
