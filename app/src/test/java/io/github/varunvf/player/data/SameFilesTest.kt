@@ -46,6 +46,35 @@ class SameFilesTest {
         assertEquals(mapOf(1L to "Drums", 2L to "Bass"), updates.associate { it.id to it.title })
     }
 
+    /** Android keeps a file's number when it's renamed, so the notes go along, even if the new name was another song's. */
+    @Test
+    fun `renamed songs keep their own notes when they take over each other's names`() {
+        val first = track(1, "Take 1")
+        val second = track(2, "Take 2")
+        fun files(vararg now: FoundAudio) =
+            LibrarySync.compare(listOf(first, second), now.toList(), emptyMap(), emptySet(), false).updates.associate { it.id to it.uri }
+        // The first was deleted, and the second was given its name. Without tags, the title is the file's name.
+        assertEquals(mapOf(2L to second.uri), files(found(2, "Take 1")))
+        // Two songs with tags have swapped names.
+        assertEquals(
+            mapOf(1L to first.uri, 2L to second.uri),
+            files(found(1, "Take 1", path = second.path), found(2, "Take 2", path = first.path)),
+        )
+    }
+
+    /** The song that was deleted since comes later in the backup, and may not take the other's file. */
+    @Test
+    fun `a renamed song's notes come back to it, not to the song that had its name before`() = runBlocking {
+        val renamed = track(7, "Tide", path = "/storage/emulated/0/Music/Tide (1).mp3")
+        val deleted = track(8, "Tide", path = "/storage/emulated/0/Music/Tide.mp3")
+        oldPhone.trackDao().insertAll(listOf(renamed, deleted))
+        oldPhone.noteDao().save(Note(trackId = 7, positionMs = null, text = "Capo 2", createdAt = 3))
+        backups(oldPhone).backUp(uri)
+        newPhone.trackDao().insertAll(listOf(renamed.copy(id = 1, path = deleted.path)))
+        backups(newPhone).restore(uri)
+        assertEquals(listOf(1L), newPhone.noteDao().getAll().map { it.trackId })
+    }
+
     /** A copy that has been deleted since can come before the song in the backup. */
     @Test
     fun `a song's notes come back to its own file, not to a copy`() = runBlocking {

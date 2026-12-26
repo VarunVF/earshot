@@ -138,7 +138,22 @@ object LibrarySync {
         // Songs saved by 0.1.0 have no path to check against.
         pass { track -> byUri[track.uri]?.takeIf { track.path == null || track.path == it.path } }
 
+        fun sameFile(track: Track, file: FoundAudio) = track.sizeBytes == file.sizeBytes && track.durationMs == file.durationMs
+
         val byPath = found.filter { it.path != null }.associateBy { it.path }
+        pass { track -> track.path?.let { byPath[it] }?.takeIf { sameFile(track, it) && track.title == it.title } }
+
+        // Renamed, maybe to the name another song had, so this comes before the path alone. The parts of a song can all
+        // have the same size and length, so without the same title, there has to be only one file and one song it could be.
+        val filesAlike = found.groupingBy { it.sizeBytes to it.durationMs }.eachCount()
+        val songsAlike = scanned.groupingBy { it.sizeBytes to it.durationMs }.eachCount()
+        pass { track ->
+            val key = track.sizeBytes to track.durationMs
+            byUri[track.uri]?.takeIf {
+                sameFile(track, it) && (track.title == it.title || (filesAlike[key] == 1 && songsAlike[key] == 1))
+            }
+        }
+
         pass { track -> track.path?.let { byPath[it] } }
 
         // Moved: the same size, length and title, with only one file and one song it could be.
@@ -153,8 +168,8 @@ object LibrarySync {
             if (lostTracks[key]?.size == 1) spareFiles[key]?.singleOrNull() else null
         }
 
-        // Moved, and given another title. This comes late, as the parts of a song can all have the same size and length.
-        pass { track -> byUri[track.uri]?.takeIf { track.sizeBytes == it.sizeBytes && track.durationMs == it.durationMs } }
+        // Moved, and given another title, with others it could be. The ones above are surer, so this comes late.
+        pass { track -> byUri[track.uri]?.takeIf { sameFile(track, it) } }
 
         // Moved and edited at once: the address still leads to a file with the same name or title.
         pass { track ->

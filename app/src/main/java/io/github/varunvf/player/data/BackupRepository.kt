@@ -585,11 +585,17 @@ class BackupRepository(
         private val byPath = library.filter { it.path?.startsWith("/") == true }.associateBy { it.path }
         private val byFile = library.groupBy(::fileKey)
 
-        /** The library's song for each of these, if it has one. Songs in the same place go first, so that a copy can't take their file. */
+        /**
+         * The library's song for each of these, if it has one. Songs whose file is still in the same place go first,
+         * so that a copy can't take their file. The place alone isn't enough, as another song may have its name now.
+         */
         fun find(saved: List<Track>): List<Track?> {
-            val samePlace = saved.map { song -> byPath[song.path]?.takeIf { free.remove(it.id) != null } }
-            return saved.zip(samePlace) { song, found -> found ?: sameFile(song) }
+            val unmoved = saved.map { song -> samePlace(song) { fileKey(it) == fileKey(song) } }
+            return saved.zip(unmoved) { song, found -> found ?: samePlace(song) { true } ?: sameFile(song) }
         }
+
+        private fun samePlace(saved: Track, fits: (Track) -> Boolean): Track? =
+            byPath[saved.path]?.takeIf { it.id in free && fits(it) }?.also { free.remove(it.id) }
 
         private fun sameFile(saved: Track): Track? = byFile[fileKey(saved)]?.filter { it.id in free }
             ?.let { same -> same.firstOrNull { it.uri == saved.uri } ?: same.singleOrNull() }
