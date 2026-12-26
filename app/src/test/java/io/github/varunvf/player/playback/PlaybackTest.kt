@@ -701,6 +701,29 @@ class PlaybackTest {
         waitFor(null) { queues.resumePoint(2) }
     }
 
+    /** Looking up where it stopped takes a moment, in which the user can choose a place too. */
+    @Test
+    fun `a long song that was taken back to its start isn't moved by a slow look-up`() {
+        val gate = CompletableDeferred<Unit>()
+        var isAsked = false
+        val slow = object : QueueDao by db.queueDao() {
+            override suspend fun resumePoint(trackId: Long): Long? {
+                isAsked = true
+                return gate.await().let { 45_000L }
+            }
+        }
+        val keeper = PlaybackKeeper(player, QueueRepository(slow), scope, onPlayed = {})
+        keeper.resumeFromMs = 60_000
+        player.addListener(keeper)
+        load(songs[0], songs[1])
+        player.seekTo(1, 45_000)
+        until { isAsked }
+        player.seekTo(0)
+        gate.complete(Unit)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, player.currentPosition)
+    }
+
     @Test
     fun `a queue that was emptied stays empty`() {
         player.addListener(keeper)
@@ -709,5 +732,20 @@ class PlaybackTest {
         waitFor(true) { queues.hasSomethingToPlay() }
         player.clearMediaItems()
         waitFor(false) { queues.hasSomethingToPlay() }
+    }
+
+    @Test
+    fun `a new queue takes the place of one that was emptied`() {
+        player.addListener(keeper)
+        read { queues.start("Evening", asNew = false) }
+        load(songs[0], songs[1])
+        read { queues.markEdited() }
+        val emptied = queues.activeId!!
+        waitFor(listOf(1L, 2L)) { db.queueDao().songIds(emptied) }
+        player.clearMediaItems()
+        // Whether or not that has been written down yet.
+        read { queues.start("Morning", asNew = true) }
+        load(songs[2])
+        waitFor(listOf("Morning" to listOf(3L))) { db.queueDao().getAll().map { it.name to db.queueDao().songIds(it.id) } }
     }
 }

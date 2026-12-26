@@ -83,7 +83,6 @@ class PlaybackServiceTest {
         waitUntil("shuffling") { app.livePlayer?.shuffleModeEnabled == true }
     }
 
-    /** Closing the app lets go of the player, and opening it again connects anew. */
     @Test
     fun `closes with the app once the queue is over`() {
         connection.playTracks(songs, 2, "All songs")
@@ -93,6 +92,7 @@ class PlaybackServiceTest {
         assertTrue(shadowOf(service.get()).isStoppedBySelf)
     }
 
+    /** Closing the app lets go of the player, and opening it again connects anew. */
     @Test
     fun showsWhatIsPlayingWhenTheAppIsOpenedAgain() {
         connection.playTracks(songs, 2, "All songs")

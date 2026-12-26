@@ -33,6 +33,7 @@ class PlaybackKeeper(
     var resumeFromMs: Long? = null
 
     private var ticker: Job? = null
+    private var resuming: Job? = null
     private var hearing: Hearing? = null
     private var meter = HeardMeter(0)
 
@@ -107,6 +108,7 @@ class PlaybackKeeper(
 
     /** The user chose a place in the song. While it's paused, nothing else would write that down. */
     private fun movedWithin(new: Player.PositionInfo) {
+        resuming?.cancel() // It may still be looking up where the song stopped, and would move it from here.
         // Back to the start on purpose, so it shouldn't jump ahead again the next time.
         if (new.positionMs < STILL_AT_START_MS) trackId(new.mediaItem)?.let { saveResumePoint(it, 0, new.mediaItem?.mediaMetadata?.durationMs) }
         if (!player.isPlaying) save()
@@ -116,7 +118,7 @@ class PlaybackKeeper(
     private fun resume(item: MediaItem?) {
         val id = trackId(item) ?: return
         if (!isLong(item?.mediaMetadata?.durationMs)) return
-        scope.launch {
+        resuming = scope.launch {
             val point = queues.resumePoint(id) ?: return@launch
             if (trackId(player.currentMediaItem) == id && player.currentPosition < STILL_AT_START_MS) player.seekTo(point)
         }

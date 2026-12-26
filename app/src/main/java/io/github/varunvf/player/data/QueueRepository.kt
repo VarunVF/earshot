@@ -50,9 +50,11 @@ class QueueRepository(private val dao: QueueDao) {
 
     private suspend fun startNow(name: String, asNew: Boolean): Long {
         val current = activeId ?: dao.lastUsed()?.id
-        val built = current?.let { dao.get(it) }?.takeIf { it.edited && dao.tracks(it.id).isNotEmpty() }
+        // There's nothing in it to go back to, so it would only be in the way among the other queues.
+        val isEmptied = current != null && (unsaved[current] ?: dao.songIds(current)).isEmpty()
+        val built = current?.let { dao.get(it) }?.takeIf { it.edited && dao.tracks(it.id).isNotEmpty() && !isEmptied }
         if (built != null) _kept.tryEmit(built.name)
-        if (current == null || asNew || built != null) {
+        if (current == null || asNew && !isEmptied || built != null) {
             return dao.insert(SavedQueue(name = name, lastUsedAt = System.currentTimeMillis()))
         }
         dao.rename(current, name)
