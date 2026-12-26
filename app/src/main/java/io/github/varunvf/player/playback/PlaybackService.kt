@@ -399,6 +399,10 @@ class PlaybackService : MediaLibraryService() {
             isForPlayback: Boolean,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = answer {
             val saved = app.queues.loadLastUsed() ?: throw UnsupportedOperationException("Nothing to carry on with")
+            if (isForPlayback) {
+                mediaSession.player.shuffleModeEnabled = saved.queue.shuffle
+                mediaSession.player.repeatMode = saved.queue.repeatMode
+            }
             MediaSession.MediaItemsWithStartPosition(
                 saved.tracks.map { it.toMediaItem() },
                 saved.queue.currentIndex,

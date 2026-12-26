@@ -38,13 +38,17 @@ class PlaybackServiceTest {
     @Before
     fun connect() {
         runBlocking { app.database.trackDao().insertAll(songs) }
+        startService()
+        connection = PlayerConnection(app, app.queues, app.practice, app.scope)
+        val ready = app.scope.async { connection.awaitConnection() }
+        waitUntil("connected") { ready.isCompleted }
+    }
+
+    private fun startService() {
         service = Robolectric.buildService(PlaybackService::class.java).create()
         val name = ComponentName(app, PlaybackService::class.java)
         val binder = service.get().onBind(Intent(MediaLibraryService.SERVICE_INTERFACE).setComponent(name))
         shadowOf(app).setComponentNameAndServiceForBindService(name, binder)
-        connection = PlayerConnection(app, app.queues, app.practice, app.scope)
-        val ready = app.scope.async { connection.awaitConnection() }
-        waitUntil("connected") { ready.isCompleted }
     }
 
     @After
@@ -259,6 +263,30 @@ class PlaybackServiceTest {
         waitUntil("answered") { answer.isDone }
         assertEquals(SessionResult.RESULT_SUCCESS, answer.get().resultCode)
         assertEquals(true, runBlocking { app.database.trackDao().get(1) }?.favourite)
+        future.get().release()
+    }
+
+    /** As with the play button on a headset, or in the notification area. */
+    @Test
+    fun carriesOnWithShuffleAndRepeatAfterItWasClosed() {
+        connection.playTracks(songs, 2, "All songs")
+        waitUntil("playing Lune") { connection.state.value.title == "Lune" && app.livePlayer?.playWhenReady == true }
+        connection.toggleShuffle()
+        connection.cycleRepeat()
+        waitUntil("shuffling and repeating") { app.livePlayer?.run { shuffleModeEnabled && repeatMode == Player.REPEAT_MODE_ALL } == true }
+        app.livePlayer?.pause()
+        waitUntil("saved") { runBlocking { app.queues.peekLastUsed() }?.queue?.run { shuffle && repeatMode == Player.REPEAT_MODE_ALL } == true }
+        connection.release()
+        service.destroy()
+
+        startService()
+        val name = ComponentName(app, PlaybackService::class.java)
+        val future = MediaController.Builder(app, SessionToken(app, name)).buildAsync()
+        waitUntil("connected") { future.isDone }
+        future.get().play()
+        waitUntil("carrying on") { app.livePlayer?.mediaItemCount == 3 }
+        assertEquals(true, app.livePlayer?.shuffleModeEnabled)
+        assertEquals(Player.REPEAT_MODE_ALL, app.livePlayer?.repeatMode)
         future.get().release()
     }
 }
