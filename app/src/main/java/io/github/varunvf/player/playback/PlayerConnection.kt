@@ -3,7 +3,6 @@ package io.github.varunvf.player.playback
 import android.content.ComponentName
 import android.content.Context
 import androidx.core.content.ContextCompat
-import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -14,11 +13,9 @@ import io.github.varunvf.player.data.QueueRepository
 import io.github.varunvf.player.data.Track
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
@@ -56,20 +53,11 @@ class PlayerConnection(
     /** The file from outside the library that's in the player, if there is one. */
     val queuedFile: StateFlow<Track?> = _queuedFile.asStateFlow()
 
-    private val _failures = MutableSharedFlow<String>(extraBufferCapacity = 1)
-
-    /** Titles of songs that couldn't be played. */
-    val failures: SharedFlow<String> = _failures.asSharedFlow()
-
     private var controller: MediaController? = null
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
             publish()
             if (events.contains(Player.EVENT_TIMELINE_CHANGED)) publishQueue()
-        }
-
-        override fun onPlayerError(error: PlaybackException) {
-            controller?.mediaMetadata?.title?.let { _failures.tryEmit(it.toString()) }
         }
     }
     private val future = MediaController.Builder(
@@ -78,9 +66,16 @@ class PlayerConnection(
     ).buildAsync()
 
     private val connected = CompletableDeferred<Unit>()
+    private var restoring: Job? = null
 
     /** Waits until there's a player to talk to. */
     suspend fun awaitConnection() = connected.await()
+
+    /** Also waits for the queue from last time, if that's being put back. */
+    suspend fun awaitQueue() {
+        awaitConnection()
+        restoring?.join()
+    }
 
     init {
         future.addListener(
@@ -122,7 +117,7 @@ class PlayerConnection(
 
     /** Puts back what was playing when Earshot was last open, without starting it. */
     private fun restoreLastQueue() {
-        scope.launch {
+        restoring = scope.launch {
             val saved = queues.loadLastUsed() ?: return@launch
             if (controller?.mediaItemCount != 0) return@launch
             // The player skips songs that it can't open, and the queue would lose its place before a scan finds them.
@@ -193,7 +188,7 @@ class PlayerConnection(
         c.shuffleModeEnabled = false
         c.repeatMode = Player.REPEAT_MODE_OFF
         // Already set up, such as when coming back to stage mode after looking something up.
-        if (_queue.value == songs.map { it.track.id }) {
+        if ((0 until c.mediaItemCount).map { c.getMediaItemAt(it).mediaId } == items.map { it.mediaId }) {
             items.forEachIndexed { i, item -> if (StageOptions.of(c.getMediaItemAt(i)) != options[i]) c.replaceMediaItem(i, item) }
             return
         }

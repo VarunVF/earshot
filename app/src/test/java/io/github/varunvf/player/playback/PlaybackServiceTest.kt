@@ -2,6 +2,7 @@ package io.github.varunvf.player.playback
 
 import android.content.ComponentName
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import androidx.media3.common.MediaItem
@@ -14,12 +15,16 @@ import androidx.media3.session.SessionToken
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.EarshotApp
+import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.outsideSong
 import io.github.varunvf.player.data.track
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.time.Duration
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -31,6 +36,7 @@ import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSystemClock
 
 /** Plays through the real service, connected to the way the screens connect to it. */
 @RunWith(AndroidJUnit4::class)
@@ -344,5 +350,31 @@ class PlaybackServiceTest {
         assertEquals(true, app.livePlayer?.shuffleModeEnabled)
         assertEquals(Player.REPEAT_MODE_ALL, app.livePlayer?.repeatMode)
         future.get().release()
+    }
+
+    @Test
+    fun `says which song it had to skip`() {
+        val skipped = ArrayList<String>()
+        val listening = app.scope.launch(Dispatchers.Main) { app.unplayable.collect(skipped::add) }
+        connection.playTracks(songs, 0, "All songs")
+        waitUntil("skipping the first song") {
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1)) // The player tries a few times first.
+            songs.first().title in skipped
+        }
+        listening.cancel()
+    }
+
+    @Test
+    fun `unplugging the headphones ends the wait before a loop`() {
+        connection.playTracks(songs, 2, "All songs")
+        waitUntil("playing Lune") { connection.state.value.title == "Lune" }
+        runBlocking { app.database.practiceDao().save(Practice(3, bpm = 40, bpmChosen = true, countInBeats = 8)) }
+        app.practice.start()
+        waitUntil("practising") { app.practice.state.value != null }
+        app.livePlayer?.pause()
+        app.practice.play()
+        assertEquals(true, app.practice.state.value?.countingIn)
+        app.sendBroadcast(Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+        waitUntil("the count-in to stop") { app.practice.state.value?.countingIn == false }
     }
 }

@@ -1,11 +1,16 @@
 package io.github.varunvf.player.playback
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.PowerManager
 import android.view.KeyEvent
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -89,7 +94,7 @@ class PlaybackService : MediaLibraryService() {
                 widget.onTick()
             },
         )
-        player.addListener(SkipUnplayable(player))
+        player.addListener(SkipUnplayable(player, app.unplayable::tryEmit))
         player.addListener(loudness)
         player.addListener(keeper)
         val stageStops = MutableStateFlow(false)
@@ -105,6 +110,9 @@ class PlaybackService : MediaLibraryService() {
         player.addListener(shuffler)
         app.practice.attach(player, renderers.loopSink?.let { SmoothLoops(player, it, scope, HeadRecorder(this)::record) })
         app.practice.isTimeToSleep = { (app.sleepTimer.remainingMs() == 0L).also { if (it) app.sleepTimer.cancel() } }
+        // A loop never gets to the end of the song, so the end of the loop has to do.
+        app.practice.isLastRepeat = { (app.sleepTimer.state.value == SleepState.EndOfSong).also { if (it) app.sleepTimer.cancel() } }
+        ContextCompat.registerReceiver(this, unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
         val awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "earshot:practice")
         awake.setReferenceCounted(false)
         app.practice.stayAwake = { if (it) awake.acquire(LONGEST_WAIT_MS) else awake.release() }
@@ -163,6 +171,13 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    /** The player pauses when headphones are unplugged, but not in the wait before a loop, when it's paused already. */
+    private val unplugged = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (app.practice.state.value?.countingIn == true) app.practice.cancelCountIn()
+        }
+    }
+
     /** The heart in the notification and on the lock screen. */
     private fun heart(favourite: Boolean): CommandButton =
         CommandButton.Builder(if (favourite) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
@@ -172,6 +187,10 @@ class PlaybackService : MediaLibraryService() {
 
     /** Does what stage mode has a headset button set to. Returns false to leave it to the player. */
     private fun onStageButton(key: KeyEvent): Boolean {
+        if (app.practice.state.value?.countingIn == true && key.keyCode in PAUSE_KEYS) {
+            app.practice.cancelCountIn() // The player is paused already, so it would take no notice.
+            return true
+        }
         if (!app.onStage.value) return false
         val button = HeadsetButton.forKey(key.keyCode) ?: return false
         val action = headset[button] ?: button.usual
@@ -192,6 +211,8 @@ class PlaybackService : MediaLibraryService() {
     override fun onDestroy() {
         app.practice.detach()
         app.practice.isTimeToSleep = { false }
+        app.practice.isLastRepeat = { false }
+        unregisterReceiver(unplugged)
         app.practice.stayAwake = {}
         keeper.release()
         loudness.release()
@@ -247,7 +268,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /** Moves on when a file can't be played, unless nothing in the queue seems to work. */
-    private class SkipUnplayable(private val player: Player) : Player.Listener {
+    private class SkipUnplayable(private val player: Player, private val onFailure: (title: String) -> Unit) : Player.Listener {
         private var failuresInARow = 0
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -256,6 +277,7 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlayerError(error: PlaybackException) {
             failuresInARow++
+            player.mediaMetadata.title?.let { onFailure(it.toString()) }
             if (player.hasNextMediaItem() && failuresInARow < minOf(player.mediaItemCount, 10)) {
                 player.seekToNextMediaItem()
                 player.prepare()
@@ -437,6 +459,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private companion object {
+        val PAUSE_KEYS = setOf(KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_STOP)
+
         /** More than the longest gap and count-in take. */
         const val LONGEST_WAIT_MS = 5 * 60_000L
         val TOGGLE_FAVOURITE = SessionCommand("io.github.varunvf.player.TOGGLE_FAVOURITE", Bundle.EMPTY)

@@ -32,6 +32,9 @@ class PlaybackKeeper(
     /** Songs at least this long carry on from where they stopped. Null turns that off. */
     var resumeFromMs: Long? = null
 
+    /** What the player knows the song that's on by. */
+    private var lastId: String? = null
+
     private var ticker: Job? = null
     private var resuming: Job? = null
     private var hearing: Hearing? = null
@@ -88,6 +91,10 @@ class PlaybackKeeper(
     override fun onRepeatModeChanged(repeatMode: Int) = save()
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        // One of the song's parts takes the place of its recording, or the other way round.
+        val isSameSong = reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && mediaItem != null && mediaItem.mediaId == lastId
+        lastId = mediaItem?.mediaId
+        if (isSameSong) return save()
         saveHearing()
         hearing = null
         meter = HeardMeter(0)
@@ -117,7 +124,8 @@ class PlaybackKeeper(
     /** Takes a long song back to where it stopped, unless something chose a place in it already. */
     private fun resume(item: MediaItem?) {
         val id = trackId(item) ?: return
-        if (!isLong(item?.mediaMetadata?.durationMs)) return
+        // On stage, each song says where it starts.
+        if (!isLong(item?.mediaMetadata?.durationMs) || StageOptions.isOn(item)) return
         resuming = scope.launch {
             val point = queues.resumePoint(id) ?: return@launch
             if (trackId(player.currentMediaItem) == id && player.currentPosition < STILL_AT_START_MS) player.seekTo(point)

@@ -748,4 +748,56 @@ class PlaybackTest {
         load(songs[2])
         waitFor(listOf("Morning" to listOf(3L))) { db.queueDao().getAll().map { it.name to db.queueDao().songIds(it.id) } }
     }
+
+    @Test
+    fun `practice starts a song again that was over`() {
+        load(songs[0])
+        practice.attach(player)
+        player.seekTo(9_900)
+        player.play()
+        until { player.playbackState == Player.STATE_ENDED }
+        practice.start()
+        until { practice.state.value != null }
+        practice.play()
+        until { player.isPlaying }
+    }
+
+    @Test
+    fun `the end of a loop does for a timer that waits for the end of the song`() {
+        load(songs[0])
+        startPractice()
+        practice.change { it.copy(loopStartMs = 1_000, loopEndMs = 2_000) }
+        var asked = false
+        practice.isLastRepeat = { true.also { asked = true } }
+        practice.goToLoopStart()
+        practice.play()
+        until { asked && !player.playWhenReady }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(player.playWhenReady)
+    }
+
+    @Test
+    fun `a part that was made too late does not take another song's place`() {
+        load(songs[0], songs[1])
+        practice.attach(player)
+        player.seekToNextMediaItem()
+        practice.hear(Uri.parse(song(9, 10).uri), trackId = 1)
+        assertEquals(songs[1].uri, player.currentMediaItem?.localConfiguration?.uri.toString())
+    }
+
+    @Test
+    fun `hearing a part does not count the song again`() {
+        val heard = ArrayList<Hearing>()
+        val keeper = PlaybackKeeper(player, queues, scope, onPlayed = {}, onHeard = { heard += it })
+        player.addListener(keeper)
+        load(songs[1])
+        practice.attach(player)
+        player.play()
+        until { player.currentPosition > 6_000 }
+        practice.hear(Uri.parse(song(9, 10).uri))
+        until { player.currentPosition > 7_500 }
+        keeper.release()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, heard.map { it.startedAt }.distinct().size)
+    }
 }

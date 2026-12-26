@@ -90,8 +90,9 @@ class PlaybackLogicTest {
     @Test
     fun movingOneEndOfTheLoopStopsShortOfTheOther() {
         val practice = Practice(1, loopStartMs = 10_000, loopEndMs = 20_000)
-        assertEquals(19_500L, practice.startingAt(25_000).loopStartMs)
-        assertEquals(0L, practice.startingAt(-100).loopStartMs)
+        assertEquals(19_500L, practice.startingAt(25_000, 100_000).loopStartMs)
+        assertEquals(0L, practice.startingAt(-100, 100_000).loopStartMs)
+        assertEquals(99_500L, practice.copy(loopEndMs = null).startingAt(100_000, 100_000).loopStartMs)
         assertEquals(10_500L, practice.endingAt(3_000, 60_000).loopEndMs)
         assertEquals(60_000L, practice.endingAt(70_000, 60_000).loopEndMs)
     }

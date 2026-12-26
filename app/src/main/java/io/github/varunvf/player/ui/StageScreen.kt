@@ -61,7 +61,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,10 +77,14 @@ import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.playback.PlayerUiState
 import io.github.varunvf.player.playback.StageOptions
+import java.util.UUID
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+
+/** Different each time Android starts Earshot. */
+private val thisRun = UUID.randomUUID().toString()
 
 private val quiet = Color(0xFFB8B8C0)
 
@@ -101,22 +104,20 @@ fun StageScreen(vm: MainViewModel, playlistId: Long, onOpenTuner: (Track) -> Uni
     val playsOn by vm.stagePlaysOn.collectAsStateWithLifecycle()
     val explained by vm.stageExplained.collectAsStateWithLifecycle()
     val songs = saved?.filter { !it.track.isMissing }
-    var ready by rememberSaveable { mutableStateOf(false) }
+    // Once Android has closed Earshot, the queue is back without how each song starts and ends.
+    var preparedBy by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(songs == null, name == null) {
-        if (ready || songs == null || name == null) return@LaunchedEffect
+        if (preparedBy == thisRun || songs == null || name == null) return@LaunchedEffect
+        vm.player.awaitQueue()
         vm.player.prepareSetlist(songs, name)
-        ready = true
+        preparedBy = thisRun
     }
     DisposableEffect(playsOn) {
         vm.onStage(true)
         onDispose { vm.onStage(false) }
     }
-    val view = LocalView.current
-    DisposableEffect(view) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
+    KeepScreenOn()
 
     val lyrics = rememberLazyListState()
     val scope = rememberCoroutineScope()
