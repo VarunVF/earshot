@@ -27,7 +27,7 @@ All of them come from Google's Maven repository or Maven Central.
 | Library | Licence |
 | --- | --- |
 | AndroidX, including Compose, Media3, Room and DataStore | [Apache 2.0](../app/src/main/assets/licences/Apache-2.0.txt) |
-| Kotlin, its coroutines and atomicfu | [Apache 2.0](../app/src/main/assets/licences/Apache-2.0.txt) |
+| Kotlin, its coroutines, serialization and atomicfu | [Apache 2.0](../app/src/main/assets/licences/Apache-2.0.txt) |
 | Guava, Okio, JSpecify and the JetBrains annotations | [Apache 2.0](../app/src/main/assets/licences/Apache-2.0.txt) |
 | Protocol Buffers, inside DataStore | [BSD 3-Clause](../app/src/main/assets/licences/Protobuf-BSD.txt) |
 | [alphaTab](https://github.com/CoderLine/alphaTab) 1.9.0 | [MPL 2.0](../app/src/main/assets/licences/alphaTab-MPL-2.0.txt) |
@@ -35,4 +35,4 @@ All of them come from Google's Maven repository or Maven Central.
 
 ## Pictures
 
-The app's icon, its other icons and the patterned covers were drawn for Earshot. The heart is from Google's Material Symbols, under Apache 2.0. The songs, artists, lyrics and tabs in the screenshots and the tests are made up.
+The app's icon, most of its other icons and the patterned covers were drawn for Earshot. The heart is from Google's Material Symbols, and a few others are from Google's Material Icons, all under Apache 2.0. The songs, artists, lyrics and tabs in the screenshots and the tests are made up.
