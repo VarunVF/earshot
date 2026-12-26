@@ -476,7 +476,7 @@ fun SeekLine(durationMs: Long, position: Long, timed: List<Note>, onDrag: (Long?
 }
 
 @Composable
-private fun isLight() = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+internal fun isLight() = MaterialTheme.colorScheme.surface.luminance() > 0.5f
 
 private const val NOTE_SHOWN_MS = 6_000L
 

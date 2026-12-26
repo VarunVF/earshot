@@ -9,4 +9,6 @@
     <color name="widget_text">#16161A</color>
     <color name="widget_text_quiet">#5D5D66</color>
     <color name="widget_line">#C4401C</color>
+    <color name="widget_head">#C4401C</color>
+    <color name="widget_line_rest">#2916161A</color>
 </resources>

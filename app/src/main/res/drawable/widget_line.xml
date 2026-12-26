@@ -1,9 +1,37 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@android:id/background"
+        android:height="3dp"
+        android:gravity="center_vertical|fill_horizontal">
+        <shape>
+            <solid android:color="@color/widget_line_rest" />
+            <corners android:radius="1.5dp" />
+        </shape>
+    </item>
+    <!-- As wide as the part that has played, with the playhead halfway over its end. -->
     <item android:id="@android:id/progress">
-        <clip>
-            <shape>
-                <solid android:color="@color/widget_line" />
-            </shape>
-        </clip>
+        <scale
+            android:scaleWidth="100%"
+            android:scaleGravity="left">
+            <layer-list>
+                <item
+                    android:height="3dp"
+                    android:gravity="center_vertical|fill_horizontal">
+                    <shape>
+                        <solid android:color="@color/widget_line" />
+                        <corners android:radius="1.5dp" />
+                    </shape>
+                </item>
+                <item
+                    android:width="12dp"
+                    android:height="12dp"
+                    android:gravity="center_vertical|right"
+                    android:right="-6dp">
+                    <shape android:shape="oval">
+                        <solid android:color="@color/widget_head" />
+                    </shape>
+                </item>
+            </layer-list>
+        </scale>
     </item>
 </layer-list>
