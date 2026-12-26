@@ -51,6 +51,7 @@ class NotesButtonTest {
             EarshotTheme {
                 val all by remember { vm.notesFor(1) }.collectAsStateWithLifecycle(null)
                 NotesButton(vm, song, all?.size, position = { 26_000L }, onOpen = { opened++ })
+                NoteEditor(vm)
             }
         }
     }

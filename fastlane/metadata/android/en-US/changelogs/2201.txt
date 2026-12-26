@@ -1,0 +1,6 @@
+Keeps a note you're writing.
+
+- A note you're writing no longer disappears when the next song starts, when you turn the phone, or when you tap beside it
+- It's saved to the song you started it on
+
+Updating keeps your library.
