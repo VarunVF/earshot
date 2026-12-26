@@ -217,7 +217,8 @@ private val noteSaver = listSaver<Note?, Any?>(
 fun NoteEditor(vm: MainViewModel) {
     var note by rememberSaveable(stateSaver = noteSaver) { mutableStateOf<Note?>(null) }
     LaunchedEffect(vm.openingNote) {
-        vm.openingNote?.let { note = it }
+        // One that's already being written stays. Two quick taps can ask for two notes.
+        if (note == null) note = vm.openingNote
         vm.openingNote = null
     }
     note?.let { NoteDialog(it, onSave = vm::saveNote, onDismiss = { note = null }, isNew = it.id == 0L) }
@@ -309,8 +310,8 @@ private fun NoteDialog(note: Note, onSave: (Note) -> Unit, onDismiss: () -> Unit
     LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
         onDismissRequest = onDismiss,
-        // A tap beside the keyboard shouldn't throw away what was written.
-        properties = DialogProperties(dismissOnClickOutside = text == note.text),
+        // A tap beside the keyboard shouldn't throw away what was written or picked.
+        properties = DialogProperties(dismissOnClickOutside = text == note.text && at == note.positionMs),
         title = { Text(at?.let { "Note at ${formatPosition(it)}" } ?: "Note about the song") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

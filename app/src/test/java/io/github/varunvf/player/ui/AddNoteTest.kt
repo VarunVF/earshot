@@ -106,6 +106,38 @@ class AddNoteTest {
     }
 
     @Test
+    fun keepsANewNoteWhenThePhoneIsTurned() {
+        compose.onNodeWithText("Add a note at 0:26").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("Bass comes in")
+        turned.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("At 0:26").assertIsSelected()
+        compose.onNodeWithText("Bass comes in").assertExists()
+        val note = save("")
+        assertEquals(Triple(1L, 26_000L, "Bass comes in"), Triple(note.trackId, note.positionMs, note.text))
+    }
+
+    @Test
+    fun anotherNoteDoesNotReplaceTheOneBeingWritten() {
+        val dao = app.database.noteDao()
+        runBlocking { for (text in listOf("Capo 2", "Slow down")) dao.save(Note(trackId = 1, positionMs = null, text = text, createdAt = 1)) }
+        val (first, second) = runBlocking { dao.getAll() }
+        vm.openingNote = first
+        compose.onNode(hasSetTextAction()).performTextReplacement("Capo 3")
+        vm.openingNote = second
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntil(5_000) { runBlocking { dao.getAll() } != listOf(first, second) }
+        assertEquals(listOf("Capo 3", "Slow down"), runBlocking { dao.getAll() }.map { it.text })
+    }
+
+    @Test
+    fun aTapBesideKeepsAChangeToWhatTheNoteIsAbout() {
+        compose.onNodeWithText("Add a note at 0:26").performClick()
+        compose.onNodeWithText("Whole song").performClick()
+        tapOutside()
+        compose.onNodeWithText("Whole song").assertIsSelected()
+    }
+
+    @Test
     fun onlyATapBesideAnUnchangedNoteClosesIt() {
         compose.onNodeWithText("Add a note at 0:26").performClick()
         compose.onNode(hasSetTextAction()).performTextInput("Bass comes in")
