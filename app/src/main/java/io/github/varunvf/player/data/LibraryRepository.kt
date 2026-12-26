@@ -298,14 +298,16 @@ class LibraryRepository(
             val addresses = all.values.mapTo(HashSet()) { it.uri }
             removed.count { file ->
                 val song = all[file.trackId]?.takeIf { it.isRemoved } ?: return@count false
-                // One from a restored backup never had its file on this phone.
-                if (!song.isMissing) tracks.setRemoved(listOf(song.id), null)
+                // One from a restored backup never had its file on this phone, and others may have been moved since.
+                if (!song.isMissing && canOpen(song.uri)) tracks.setRemoved(listOf(song.id), null)
                 else if (addresses.add(file.uri)) tracks.bringBackPicked(song.id, file.uri, file.folder, file.name)
                 else return@count false
                 true
             }
         }
     }
+
+    private fun canOpen(uri: String) = runCatching { context.contentResolver.openFileDescriptor(uri.toUri(), "r")?.close() != null }.getOrDefault(false)
 
     /** Tells which files, by address, name and size, a folder doesn't need to add. That includes songs the user removed. */
     private fun presentIn(all: List<Track>): (String, String?, Long) -> Boolean {

@@ -83,10 +83,12 @@ class PickedFilesTest {
         fillFolder("Tide.ogg")
         fillFolder("Lune.ogg")
         fillFolder("Harbour.ogg")
+        fillFolder("Moved.ogg")
         db.trackDao().insertAll(
             listOf(
                 waiting(1, "Tide.ogg"),
-                track(2, "Lune", path = "Music/Lune.ogg", sizeBytes = file.length()),
+                track(2, "Lune", path = "Music/Lune.ogg", uri = uri.toString(), sizeBytes = file.length()),
+                track(6, "Moved", path = "Music/Moved.ogg", uri = "file:///gone/Moved.ogg", sizeBytes = file.length()),
                 track(3, "Not here", path = "Music/Not here.ogg", sizeBytes = file.length()),
                 // Two songs of one file, of which only one was removed.
                 track(4, "Harbour", path = "Music/Harbour.ogg", sizeBytes = file.length()),
@@ -94,16 +96,17 @@ class PickedFilesTest {
             ),
         )
         db.noteDao().save(Note(trackId = 1, positionMs = null, text = "Capo 2", createdAt = 1))
-        db.trackDao().setRemoved(listOf(1, 2, 3, 4), 5)
+        db.trackDao().setRemoved(listOf(1, 2, 3, 4, 6), 5)
         val result = library.addPickedFolder(FolderProvider.TREE)
-        assertEquals(0 to listOf(1L, 2L), result.added to result.removed.map { it.trackId }.sorted())
+        assertEquals(0 to listOf(1L, 2L, 6L), result.added to result.removed.map { it.trackId }.sorted())
         assertEquals(listOf(5L), db.trackDao().getLibrary().map { it.id })
 
         val before = db.trackDao().get(2)!!.uri
-        assertEquals(2, library.bringBackFrom(result.removed))
+        assertEquals(3, library.bringBackFrom(result.removed))
         val songs = db.trackDao().getLibrary().associateBy { it.id }
-        assertEquals(setOf(1L, 2L, 5L), songs.keys)
+        assertEquals(setOf(1L, 2L, 5L, 6L), songs.keys)
         assertEquals(false, songs.getValue(1).isMissing)
+        assertTrue(songs.getValue(6).uri.startsWith("content://"))
         assertEquals(before, songs.getValue(2).uri)
         assertEquals("Capo 2", db.noteDao().getAll().single().text)
         assertEquals(0, library.bringBackFrom(result.removed))
