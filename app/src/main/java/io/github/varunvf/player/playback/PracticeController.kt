@@ -73,6 +73,12 @@ class PracticeController(
             if (_state.value == null) player?.pauseAtEndOfMediaItems = value else prepareJumps()
         }
 
+    /** Whether the sleep timer has run out, asked when the music would go on by itself. Asking also turns the timer off. */
+    var isTimeToSleep: () -> Boolean = { false }
+
+    /** Keeps the phone awake with the screen off. The player only does so while it plays, not in the wait before a loop. */
+    var stayAwake: (Boolean) -> Unit = {}
+
     private val handler = Handler(looper)
     private var player: ExoPlayer? = null
     private var smooth: SmoothLoops? = null
@@ -87,7 +93,7 @@ class PracticeController(
     private var saving: Job? = null
     private val startMusic = Runnable {
         setCountingIn(false)
-        player?.play()
+        if (!isTimeToSleep()) player?.play()
     }
     private val startCountIn = Runnable { countIn() }
 
@@ -263,6 +269,11 @@ class PracticeController(
 
     /** Starts the music, after the count-in if there is one. */
     fun play() {
+        isTimeToSleep() // A timer that ran out while nothing played shouldn't stop it now.
+        playOn()
+    }
+
+    private fun playOn() {
         val state = _state.value
         val player = player ?: return
         if (state == null || state.practice.countInBeats == 0) {
@@ -303,6 +314,7 @@ class PracticeController(
 
     private fun setCountingIn(on: Boolean, beats: CountInBeats? = null) {
         _state.value = _state.value?.copy(countingIn = on, countIn = beats)
+        stayAwake(on)
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -333,14 +345,16 @@ class PracticeController(
         applySpeed()
         if (practice.trainer) save(practice)
         val gapMs = state.practice.gapMs
-        if (state.practice.countInBeats > 0 || gapMs > 0) player.pause()
+        val sleeps = isTimeToSleep()
+        if (sleeps || state.practice.countInBeats > 0 || gapMs > 0) player.pause()
         jumpTo(state.practice.loopStartMs ?: 0)
         prepareJumps()
+        if (sleeps) return
         if (gapMs > 0) {
             setCountingIn(true)
             handler.postDelayed(startCountIn, gapMs.toLong())
         } else {
-            play()
+            playOn()
         }
     }
 

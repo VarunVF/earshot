@@ -3,6 +3,7 @@ package io.github.varunvf.player.playback
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
+import android.os.PowerManager
 import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.core.content.IntentCompat
@@ -103,6 +104,10 @@ class PlaybackService : MediaLibraryService() {
         val shuffler = Shuffler(player)
         player.addListener(shuffler)
         app.practice.attach(player, renderers.loopSink?.let { SmoothLoops(player, it, scope, HeadRecorder(this)::record) })
+        app.practice.isTimeToSleep = { (app.sleepTimer.remainingMs() == 0L).also { if (it) app.sleepTimer.cancel() } }
+        val awake = getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "earshot:practice")
+        awake.setReferenceCounted(false)
+        app.practice.stayAwake = { if (it) awake.acquire(LONGEST_WAIT_MS) else awake.release() }
         player.addListener(EqualiserAttacher())
         if (player.audioSessionId != C.AUDIO_SESSION_ID_UNSET) app.equaliser.attach(player.audioSessionId)
         app.livePlayer = player
@@ -185,6 +190,8 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         app.practice.detach()
+        app.practice.isTimeToSleep = { false }
+        app.practice.stayAwake = {}
         keeper.release()
         loudness.release()
         app.equaliser.release()
@@ -211,6 +218,7 @@ class PlaybackService : MediaLibraryService() {
     private inner class SleepAtEndOfSong : Player.Listener {
         /** Turns the "end of this song" timer off once it has done its job. */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (playWhenReady) startAfresh()
             if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
                 if (app.sleepTimer.state.value != SleepState.EndOfSong) return
                 app.practice.stop()
@@ -219,8 +227,8 @@ class PlaybackService : MediaLibraryService() {
         }
 
         /** A timer that ran out while the music was paused shouldn't stop it now. */
-        override fun onIsPlayingChanged(isPlaying: Boolean) {
-            if (isPlaying && app.sleepTimer.remainingMs() == 0L) app.sleepTimer.cancel()
+        private fun startAfresh() {
+            if (app.sleepTimer.remainingMs() == 0L) app.sleepTimer.cancel()
         }
     }
 
@@ -419,6 +427,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private companion object {
+        /** More than the longest gap and count-in take. */
+        const val LONGEST_WAIT_MS = 5 * 60_000L
         val TOGGLE_FAVOURITE = SessionCommand("io.github.varunvf.player.TOGGLE_FAVOURITE", Bundle.EMPTY)
     }
 }
