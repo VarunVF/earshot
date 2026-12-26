@@ -38,6 +38,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.Track
@@ -194,7 +196,6 @@ private fun NoteAdder(
     lifecycle: androidx.lifecycle.Lifecycle = shownLifecycle(),
     button: @Composable (now: Long?, add: () -> Unit) -> Unit,
 ) {
-    var adding by remember(track.id) { mutableStateOf<Note?>(null) }
     val now by produceState(position?.invoke(), track.id, position) {
         while (position != null) {
             lifecycle.awaitShown()
@@ -202,15 +203,34 @@ private fun NoteAdder(
             delay(500)
         }
     }
-    button(now) { adding = Note(trackId = track.id, positionMs = now, text = "", createdAt = System.currentTimeMillis()) }
-    adding?.let { NoteDialog(it, isNew = true, onSave = vm::saveNote, onDismiss = { adding = null }) }
+    button(now) { vm.openingNote = Note(trackId = track.id, positionMs = now, text = "", createdAt = System.currentTimeMillis()) }
+}
+
+private val noteSaver = listSaver<Note?, Any?>(
+    save = { note -> note?.run { listOf(id, trackId, positionMs, text, createdAt) }.orEmpty() },
+    restore = { (id, trackId, at, text, createdAt) -> Note(id as Long, trackId as Long, at as Long?, text as String, createdAt as Long) },
+)
+
+/**
+ * Where notes are written. It sits above the screens, so that what's being written stays when the next song
+ * starts or the phone is turned.
+ */
+@Composable
+fun NoteEditor(vm: MainViewModel) {
+    var note by rememberSaveable(stateSaver = noteSaver) { mutableStateOf<Note?>(null) }
+    LaunchedEffect(vm.openingNote) {
+        // One that's already being written stays. Two quick taps can ask for two notes.
+        if (note == null) note = vm.openingNote
+        vm.openingNote = null
+    }
+    note?.let { NoteDialog(it, onSave = vm::saveNote, onDismiss = { note = null }, isNew = it.id == 0L) }
 }
 
 private const val SHORT_NOTE_LINES = 4
 
 @Composable
 fun NoteCard(vm: MainViewModel, note: Note, onSeek: (Long) -> Unit, isReached: Boolean = false) {
-    var editing by remember { mutableStateOf(false) }
+    val edit = { vm.openingNote = note }
     var expanded by rememberSaveable { mutableStateOf(false) }
     var isLong by remember(note.text) { mutableStateOf(false) }
     val context = LocalContext.current
@@ -223,7 +243,7 @@ fun NoteCard(vm: MainViewModel, note: Note, onSeek: (Long) -> Unit, isReached: B
             .clip(NoteShape)
             .background(if (isReached) colours.secondaryContainer else colours.surfaceContainer)
             .clickable(onClickLabel = if (time == null) "Edit" else "Go to ${formatPosition(time)}") {
-                if (time == null) editing = true else onSeek(time)
+                if (time == null) edit() else onSeek(time)
             }
             .semantics { if (isReached) stateDescription = "Playing now" }
             .padding(start = 14.dp),
@@ -276,23 +296,24 @@ fun NoteCard(vm: MainViewModel, note: Note, onSeek: (Long) -> Unit, isReached: B
             }
         }
         OverflowMenu(
-            listOf("Edit" to { editing = true }, "Delete" to { vm.deleteNote(note) }),
+            listOf("Edit" to edit, "Delete" to { vm.deleteNote(note) }),
             description = "Options for this note",
         )
     }
-    if (editing) NoteDialog(note, onSave = vm::saveNote, onDismiss = { editing = false })
 }
 
 private val NoteShape = RoundedCornerShape(16.dp)
 
 @Composable
-private fun NoteDialog(note: Note, onSave: (Note) -> Unit, onDismiss: () -> Unit, isNew: Boolean = false) {
+private fun NoteDialog(note: Note, onSave: (Note) -> Unit, onDismiss: () -> Unit, isNew: Boolean) {
     var text by rememberSaveable { mutableStateOf(note.text) }
     var at by rememberSaveable { mutableStateOf(note.positionMs) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
         onDismissRequest = onDismiss,
+        // A tap beside the keyboard shouldn't throw away what was written or picked.
+        properties = DialogProperties(dismissOnClickOutside = text == note.text && at == note.positionMs),
         title = { Text(at?.let { "Note at ${formatPosition(it)}" } ?: "Note about the song") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

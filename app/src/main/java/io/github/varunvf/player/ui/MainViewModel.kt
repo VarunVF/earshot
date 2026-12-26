@@ -173,6 +173,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** A song that the user is choosing a cover for. */
     var changingCover by mutableStateOf<Track?>(null)
 
+    /** A note to write or change. One without an id is new. */
+    var openingNote by mutableStateOf<Note?>(null)
+
     /** A song whose info screen should open. */
     var openingInfo by mutableStateOf<Long?>(null)
 

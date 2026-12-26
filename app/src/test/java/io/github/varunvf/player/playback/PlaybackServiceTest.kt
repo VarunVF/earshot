@@ -171,6 +171,82 @@ class PlaybackServiceTest {
         assertEquals(2, runBlocking { app.database.queueDao().getAll() }.size)
     }
 
+    /** Makes every change to the queues fail, as it does when the phone is full. */
+    private fun setFull(full: Boolean) {
+        val db = app.database.openHelper.writableDatabase
+        for (table in listOf("queues", "queue_entries")) for (change in listOf("INSERT", "UPDATE", "DELETE")) {
+            val name = "full_${table}_$change"
+            db.execSQL(
+                if (full) "CREATE TRIGGER $name BEFORE $change ON $table BEGIN SELECT RAISE(ABORT, 'full'); END"
+                else "DROP TRIGGER $name",
+            )
+        }
+    }
+
+    private fun savedSongs(queue: Long) = runBlocking { app.database.queueDao().songIds(queue) }
+
+    @Test
+    fun playsWhatIsPickedWhenThePhoneIsFull() {
+        connection.playTracks(songs, 2, "All songs")
+        waitUntil("playing Lune") { connection.state.value.title == "Lune" }
+        connection.moveInQueue(0, 1) // Makes it a queue of the user's own.
+        val own = app.queues.activeId!!
+        waitUntil("saved") { savedSongs(own) == listOf(2L, 1L, 3L) && runBlocking { app.database.queueDao().get(own) }!!.edited }
+
+        setFull(true)
+        connection.playTracks(songs.take(1), 0, "Tide")
+        waitUntil("playing Tide") { connection.state.value.title == "Tide" && connection.queue.value == listOf(1L) }
+        connection.enqueue(songs.drop(2), next = false)
+        waitUntil("queued") { connection.queue.value == listOf(1L, 3L) }
+        connection.moveInQueue(0, 1)
+        waitUntil("moved") { connection.queue.value == listOf(3L, 1L) }
+
+        // Once there's room, the user's own queue is still as it was, and what's playing gets one too.
+        setFull(false)
+        connection.toggleShuffle()
+        waitUntil("shuffling") { app.livePlayer?.shuffleModeEnabled == true }
+        connection.enqueue(songs.subList(1, 2), next = false)
+        waitUntil("saved") { app.queues.activeId?.let { it != own && savedSongs(it) == listOf(3L, 1L, 2L) } == true }
+        assertEquals(listOf(2L, 1L, 3L), savedSongs(own))
+    }
+
+    @Test
+    fun switchesQueuesWhenThePhoneIsFull() {
+        connection.playTracks(songs, 2, "All songs")
+        waitUntil("playing Lune") { connection.state.value.title == "Lune" }
+        val first = app.queues.activeId!!
+        waitUntil("saved") { savedSongs(first) == listOf(1L, 2L, 3L) }
+        connection.playTracks(songs.take(1), 0, "Tide", asNew = true)
+        waitUntil("playing Tide") { connection.state.value.title == "Tide" }
+
+        setFull(true)
+        connection.switchQueue(first)
+        waitUntil("back to the first") { connection.queue.value == listOf(1L, 2L, 3L) }
+        val file = outsideSong("content://files/7", "Take 3")
+        connection.playOutside(file)
+        waitUntil("playing Take 3") { connection.state.value.outside == file }
+    }
+
+    /** The songs couldn't be written down, and then there's room again just as something else takes over. */
+    @Test
+    fun savesTheSongsOfAQueueThatIsLeft() {
+        connection.playTracks(songs, 2, "All songs")
+        waitUntil("playing Lune") { connection.state.value.title == "Lune" }
+        val queue = app.queues.activeId!!
+        waitUntil("saved") { savedSongs(queue) == listOf(1L, 2L, 3L) }
+        app.livePlayer?.pause()
+        setFull(true)
+        connection.removeFromQueue(0)
+        waitUntil("removed") { connection.queue.value == listOf(2L, 3L) }
+        repeat(10) { ShadowLooper.idleMainLooper(); Thread.sleep(20) } // The saves that fail.
+        assertEquals(listOf(1L, 2L, 3L), savedSongs(queue))
+        setFull(false)
+        connection.playOutside(outsideSong("content://files/7", "Take 3"))
+        waitUntil("playing Take 3") { connection.state.value.outside != null }
+        assertEquals(listOf(2L, 3L), savedSongs(queue))
+        assertEquals(1, runBlocking { app.database.queueDao().get(queue) }?.currentIndex)
+    }
+
     /** As the heart in the notification does. */
     @Test
     fun lovesTheSongThatIsPlaying() {

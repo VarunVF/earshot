@@ -177,7 +177,7 @@ class PlayerConnection(
         val leaving = queues.activeId ?: return
         if (c.mediaItemCount == 0) return
         val (index, position) = c.placeInLibrary()
-        queues.savePlace(leaving, index, position, c.shuffleModeEnabled, c.repeatMode)
+        trySave { queues.savePlace(leaving, index, position, c.shuffleModeEnabled, c.repeatMode) }
     }
 
     /** Gets a setlist ready to play in order, without starting it. */
@@ -255,12 +255,12 @@ class PlayerConnection(
             // Only a file from outside is on, which no queue has. These songs get one of their own.
             if (queues.activeId == null) queues.start(QUEUE_NAME, asNew = true)
             if (next) c.addMediaItems(c.currentMediaItemIndex + 1, items) else c.addMediaItems(items)
-            queues.markEdited()
+            trySave { queues.markEdited() }
         }
     }
 
     /** From now on the queue is the user's own, so playing something else sets it aside. */
-    private fun markEdited() { scope.launch { queues.markEdited() } }
+    private fun markEdited() { scope.launchSave { queues.markEdited() } }
 
     fun moveInQueue(from: Int, to: Int) {
         controller?.moveMediaItem(from, to)
