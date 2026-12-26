@@ -531,7 +531,7 @@ class PlaybackTest {
 
     @Test
     fun shuffleLeavesLongSongsUntilLast() {
-        val last = LongSongsLast(player).apply { longFromMs = 60_000 }
+        val last = Shuffler(player).apply { longFromMs = 60_000 }
         player.addListener(last)
         load(songs[1], songs[0], songs[2], index = 1)
         player.shuffleModeEnabled = true
