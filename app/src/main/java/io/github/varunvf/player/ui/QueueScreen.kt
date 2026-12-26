@@ -86,7 +86,8 @@ fun QueueScreen(vm: MainViewModel, onBack: () -> Unit) {
 
     // A file from outside plays by itself, and the last queue waits with the others.
     val onlyFile = ids == listOf(PlayerConnection.OUTSIDE_ID)
-    val others = if (onlyFile) queues else queues.drop(1)
+    // There's nothing to go back to in a queue that was emptied.
+    val others = (if (onlyFile) queues else queues.drop(1)).filter { it.songCount > 0 }
     Scaffold(
         topBar = {
             TopAppBar(

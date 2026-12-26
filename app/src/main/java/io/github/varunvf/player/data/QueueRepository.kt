@@ -75,9 +75,9 @@ class QueueRepository(private val dao: QueueDao) {
     /** Like [loadLastUsed], without making it the current queue. */
     suspend fun peekLastUsed(): LoadedQueue? = dao.lastUsed()?.let { LoadedQueue(it, dao.tracks(it.id)) }
 
-    /** Makes another queue the current one. */
+    /** Makes another queue the current one, unless there are no songs in it. */
     suspend fun switchTo(id: Long): LoadedQueue? = lock.withLock {
-        dao.get(id)?.let {
+        dao.get(id)?.takeIf { dao.tracks(id).isNotEmpty() }?.let {
             trySave { dao.markUsed(id, System.currentTimeMillis()) }
             load(it)
         }
