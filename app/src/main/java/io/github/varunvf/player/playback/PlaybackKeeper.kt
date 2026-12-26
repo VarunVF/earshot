@@ -34,9 +34,6 @@ class PlaybackKeeper(
 
     private var ticker: Job? = null
     private var hearing: Hearing? = null
-
-    /** The songs of queues until they're written down. A queue's place means nothing without them, so they go together. */
-    private val unsaved = HashMap<Long, List<Long>>()
     private var meter = HeardMeter(0)
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -73,7 +70,7 @@ class PlaybackKeeper(
         if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED || timeline.isEmpty) return
         val queue = queues.activeId ?: return
         val ids = (0 until player.mediaItemCount).mapNotNull { trackId(player.getMediaItemAt(it)) }
-        unsaved[queue] = ids
+        queues.changeTracks(queue, ids)
         save()
     }
 
@@ -126,13 +123,7 @@ class PlaybackKeeper(
         val (index, position) = player.placeInLibrary()
         val shuffle = player.shuffleModeEnabled
         val repeat = player.repeatMode
-        queues.activeId?.let { queue ->
-            scope.launchSave {
-                val songs = unsaved[queue]
-                queues.savePlace(queue, index, position, shuffle, repeat, songs)
-                if (unsaved[queue] === songs) unsaved -= queue
-            }
-        }
+        queues.activeId?.let { queue -> scope.launchSave { queues.savePlace(queue, index, position, shuffle, repeat) } }
         // Leaves the saved place alone while the song is only just starting.
         if (position >= STILL_AT_START_MS) trackId(item)?.let { saveResumePoint(it, position, item.mediaMetadata.durationMs) }
     }

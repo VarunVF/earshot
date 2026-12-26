@@ -163,10 +163,15 @@ class PlaybackTest {
     fun keepsTheLatestPlaceWhenTheQueueIsSlowToSave() {
         val gates = List(20) { CompletableDeferred<Unit>() }
         var writes = 0
+        var places = 0
         val slow = object : QueueDao by db.queueDao() {
             override suspend fun replaceTracks(id: Long, trackIds: List<Long>) {
                 gates[writes++].await()
                 db.queueDao().replaceTracks(id, trackIds)
+            }
+            override suspend fun savePlace(id: Long, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) {
+                db.queueDao().savePlace(id, index, positionMs, shuffle, repeatMode)
+                places++
             }
         }
         val queues = QueueRepository(slow)
@@ -176,7 +181,7 @@ class PlaybackTest {
         load(songs[0], songs[1])
         until { writes == 1 }
         gates[0].complete(Unit)
-        until { writes == 2 }
+        until { writes == 2 || places > 0 }
         player.seekTo(1, 5_000)
         until { player.playbackState == Player.STATE_READY }
         gates.forEach { it.complete(Unit) }
@@ -513,11 +518,11 @@ class PlaybackTest {
     @Test
     fun keepsAQueueTheUserPutTogether() {
         player.addListener(keeper)
-        val built = read { queues.start("Road trip", asNew = false) }
+        val built = read { queues.start("Road trip", asNew = false) }!!
         load(songs[0], songs[1])
         waitFor(2) { db.queueDao().tracks(built).size }
         read { queues.markEdited() }
-        val album = read { queues.start("Low Pressure", asNew = false) }
+        val album = read { queues.start("Low Pressure", asNew = false) }!!
         assertTrue(album != built)
         assertEquals("Road trip", read { db.queueDao().get(built) }?.name)
         // The album isn't the user's own work, so the next one can take its place.

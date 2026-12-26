@@ -1,6 +1,8 @@
 package io.github.varunvf.player.data
 
 import androidx.media3.common.Player
+import io.github.varunvf.player.playback.trySave
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -20,10 +22,16 @@ class QueueRepository(private val dao: QueueDao) {
     /** Names of queues that were set aside because the user had put them together. */
     val kept: SharedFlow<String> = _kept.asSharedFlow()
 
-    /** The queue the player is using. Null until something is played, and while a file from outside plays by itself. */
+    /**
+     * The queue the player is using. Null until something is played, while a file from outside plays by itself,
+     * and when there was no room on the phone to start a queue.
+     */
     @Volatile
     var activeId: Long? = null
         private set
+
+    /** The songs of queues until they're written down. A queue's place means nothing without them, so they go together. */
+    private val unsaved = ConcurrentHashMap<Long, List<Long>>()
 
     /** Keeps saves in the order they were made. */
     private val lock = Mutex()
@@ -31,21 +39,26 @@ class QueueRepository(private val dao: QueueDao) {
     /**
      * Puts what's about to play in the current queue, or in a new one so the current one is kept.
      * A queue the user has put together is always kept.
+     * If that can't be written down, the songs play without a queue, so they can't end up in place of another's.
      */
-    suspend fun start(name: String, asNew: Boolean): Long = lock.withLock {
+    suspend fun start(name: String, asNew: Boolean): Long? = lock.withLock {
+        var started: Long? = null
+        trySave { started = startNow(name, asNew) }
+        activeId = started
+        started
+    }
+
+    private suspend fun startNow(name: String, asNew: Boolean): Long {
         val current = activeId ?: dao.lastUsed()?.id
         val built = current?.let { dao.get(it) }?.takeIf { it.edited && dao.tracks(it.id).isNotEmpty() }
         if (built != null) _kept.tryEmit(built.name)
-        val id = if (current == null || asNew || built != null) {
-            dao.insert(SavedQueue(name = name, lastUsedAt = System.currentTimeMillis()))
-        } else {
-            dao.rename(current, name)
-            dao.setEdited(current, false)
-            dao.markUsed(current, System.currentTimeMillis())
-            current
+        if (current == null || asNew || built != null) {
+            return dao.insert(SavedQueue(name = name, lastUsedAt = System.currentTimeMillis()))
         }
-        activeId = id
-        id
+        dao.rename(current, name)
+        dao.setEdited(current, false)
+        dao.markUsed(current, System.currentTimeMillis())
+        return current
     }
 
     /** Sets the current queue aside, as what's about to play isn't from the library and so can't be saved in one. */
@@ -62,7 +75,10 @@ class QueueRepository(private val dao: QueueDao) {
 
     /** Makes another queue the current one. */
     suspend fun switchTo(id: Long): LoadedQueue? = lock.withLock {
-        dao.get(id)?.let { dao.markUsed(id, System.currentTimeMillis()); load(it) }
+        dao.get(id)?.let {
+            trySave { dao.markUsed(id, System.currentTimeMillis()) }
+            load(it)
+        }
     }
 
     suspend fun hasSomethingToPlay(): Boolean = dao.lastUsed()?.let { dao.tracks(it.id).isNotEmpty() } ?: false
@@ -74,12 +90,17 @@ class QueueRepository(private val dao: QueueDao) {
         return LoadedQueue(queue.copy(currentIndex = queue.currentIndex.coerceIn(tracks.indices)), tracks)
     }
 
+    /** Notes a queue's new songs, which are written down with its next place. */
+    fun changeTracks(id: Long, trackIds: List<Long>) { unsaved[id] = trackIds }
+
     /** Also saves the queue's songs if they've changed, in one go so that an older place can't end up on top of a newer one. */
-    suspend fun savePlace(id: Long, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int, trackIds: List<Long>? = null) =
-        lock.withLock {
-            if (trackIds != null) dao.replaceTracks(id, trackIds)
-            dao.savePlace(id, index, positionMs, shuffle, repeatMode)
+    suspend fun savePlace(id: Long, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) = lock.withLock {
+        unsaved[id]?.let {
+            dao.replaceTracks(id, it)
+            unsaved.remove(id, it) // Unless they've changed again meanwhile.
         }
+        dao.savePlace(id, index, positionMs, shuffle, repeatMode)
+    }
 
     /**
      * Moves the queue used last to its next or previous song while there's no player to do it, so that's
