@@ -240,8 +240,8 @@ object TextTab {
     /** Everything that can be written on a string. */
     private val NOTATION = Regex("""[-0-9hHpPbrxXtTsSvV/\\~|.()<>^=* ]""")
 
-    /** A string's name if it has one, then mostly dashes. */
-    private val STRING = Regex("""\s*([A-Ga-g][#b]?)?\s*[|:]?((?=[^-]*-[^-]*-)$NOTATION{6,})""")
+    /** A string's name if it has one, then mostly dashes. The *+ keeps a line of mostly spaces from being tried in every way. */
+    private val STRING = Regex("""\s*+(?:([A-Ga-g][#b]?)\s*+)?[|:]?((?=[^-]*-[^-]*-)$NOTATION{6,})""")
 
     private val PREFIX = Regex("""^\s*([A-Ga-g][#b]?\d?)?\s*[|:]?""")
 

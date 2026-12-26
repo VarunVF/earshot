@@ -1,5 +1,6 @@
 package io.github.varunvf.player.chords
 
+import io.github.varunvf.player.score.TextTab
 import kotlin.system.measureTimeMillis
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,5 +35,11 @@ class StrangeSheetsTest {
         val name = "C" + "sus4".repeat(12_000)
         assertEquals(name, ChordText.read(name).sheet.lines.single().text)
         assertEquals(null, Chord.read(name))
+    }
+
+    @Test
+    fun `looks for a tab among many spaces quickly`() {
+        val took = measureTimeMillis { TextTab.toAlphaTex("a\n" + " ".repeat(3_000) + "x\nb", "Tide", 90) }
+        assertTrue("$took ms", took < 1_000)
     }
 }
