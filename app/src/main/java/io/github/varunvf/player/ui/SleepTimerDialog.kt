@@ -17,8 +17,10 @@ import kotlinx.coroutines.delay
 @Composable
 fun SleepTimerDialog(timer: SleepTimer, onDismiss: () -> Unit) {
     val state by timer.state.collectAsStateWithLifecycle()
+    val lifecycle = shownLifecycle()
     val left by produceState(timer.remainingMs(), state) {
         while (true) {
+            lifecycle.awaitShown()
             value = timer.remainingMs()
             delay(1_000)
         }

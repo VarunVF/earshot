@@ -803,7 +803,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun startWhenLoaded(trackId: Long) {
-        while (earshot.livePlayer?.currentMediaItem?.mediaId != trackId.toString()) delay(20)
+        while (earshot.livePlayer?.currentMediaItem?.mediaId != trackId.toString()) {
+            delay(20)
+            // Another song may stay on for as long as the phone's locked, so this doesn't look again until it's this one's turn.
+            player.state.first { it.mediaId == trackId.toString() }
+        }
         practice.start()?.join()
     }
 

@@ -193,10 +193,12 @@ private fun NoteAdder(
     vm: MainViewModel,
     track: Track,
     position: (() -> Long)?,
+    lifecycle: androidx.lifecycle.Lifecycle = shownLifecycle(),
     button: @Composable (now: Long?, add: () -> Unit) -> Unit,
 ) {
     val now by produceState(position?.invoke(), track.id, position) {
         while (position != null) {
+            lifecycle.awaitShown()
             value = position()
             delay(500)
         }

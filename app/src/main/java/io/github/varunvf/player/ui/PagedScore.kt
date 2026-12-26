@@ -115,8 +115,10 @@ fun rememberPagePlace(vm: MainViewModel, scores: ScoreViewModel, pages: ScorePag
     fun now() = turns.shown(vm.exactPosition(), ahead, parts, song.durationMs)
     val place = remember(pages) { PagePlace(pages, kept.takeIf { it >= 0 }).apply { playing = now() } }
     LaunchedEffect(place) { snapshotFlow { place.looking }.collect { kept = it ?: -1 } }
+    val lifecycle = shownLifecycle()
     LaunchedEffect(place, turns, parts, ahead) {
         while (true) {
+            lifecycle.awaitShown()
             val now = now()
             val before = place.playing
             if (before != null && now?.turn != before.turn) place.looking = null

@@ -1,0 +1,5 @@
+Uses less battery in the background.
+
+- The screens stop checking where the song is while the phone is locked or another app is in front
+
+Updating keeps your library.
