@@ -225,8 +225,10 @@ private fun Playing(
     val changes = remember(sheet, songMs) { sheet.changes(songMs) }
     val lyrics = remember(sheet) { sheet.lyrics }
     var position by remember { mutableLongStateOf(vm.exactPosition()) }
+    val lifecycle = shownLifecycle()
     LaunchedEffect(Unit) {
         while (true) {
+            lifecycle.awaitShown()
             position = vm.exactPosition()
             delay(LOOK_EVERY_MS)
         }

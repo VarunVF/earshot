@@ -16,6 +16,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.swipeLeft
+import androidx.lifecycle.Lifecycle
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -233,5 +235,22 @@ class PdfScoreTest {
         goTo(60_000)
         compose.onNodeWithContentDescription("Page 1 of the score, playing").assertIsDisplayed()
         compose.onNodeWithContentDescription("Page 3 of the score").assertIsDisplayed()
+    }
+
+    @Test
+    fun `rests while the app is hidden`() {
+        open()
+        var asked = 0
+        app.livePlayer = object : ForwardingPlayer(player) {
+            override fun getCurrentPosition() = super.getCurrentPosition().also { asked++ }
+        }
+        until { asked > 20 }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.mainClock.advanceTimeBy(1_000)
+        val before = asked
+        compose.mainClock.advanceTimeBy(10_000)
+        assertEquals("times asked while hidden", 0, asked - before)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        until { asked - before > 20 }
     }
 }

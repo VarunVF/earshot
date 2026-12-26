@@ -102,8 +102,10 @@ fun NowPlayingScreen(
     var pane by rememberSaveable { mutableStateOf(if (practising) PlayerPane.Practice else PlayerPane.Cover) }
     var position by remember { mutableLongStateOf(0L) }
 
+    val lifecycle = shownLifecycle()
     LaunchedEffect(state.mediaId, state.isPlaying) {
         while (true) {
+            lifecycle.awaitShown()
             position = vm.player.position()
             delay(250)
         }

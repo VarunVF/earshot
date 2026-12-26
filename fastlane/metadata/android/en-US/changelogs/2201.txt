@@ -1,8 +1,6 @@
-Move through a song from the mini-player and the widget.
+Keeps a note you're writing.
 
-- Drag the playhead on the mini-player. The time shows as you go
-- Tap along the line on the widget to go to that part. On a short widget the line only shows the position
-- Only the cover and title of the widget open Earshot now, so near misses do nothing
-- The line stays clear of the corners and shows how much is left, and a thin border sets the mini-player apart
+- A note you're writing no longer disappears when the next song starts, when you turn the phone, or when you tap beside it
+- It's saved to the song you started it on
 
 Updating keeps your library.

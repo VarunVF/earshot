@@ -173,6 +173,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** A song that the user is choosing a cover for. */
     var changingCover by mutableStateOf<Track?>(null)
 
+    /** A note to write or change. One without an id is new. */
+    var openingNote by mutableStateOf<Note?>(null)
+
     /** A song whose info screen should open. */
     var openingInfo by mutableStateOf<Long?>(null)
 
@@ -800,7 +803,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun startWhenLoaded(trackId: Long) {
-        while (earshot.livePlayer?.currentMediaItem?.mediaId != trackId.toString()) delay(20)
+        while (earshot.livePlayer?.currentMediaItem?.mediaId != trackId.toString()) {
+            delay(20)
+            // Another song may stay on for as long as the phone's locked, so this doesn't look again until it's this one's turn.
+            player.state.first { it.mediaId == trackId.toString() }
+        }
         practice.start()?.join()
     }
 

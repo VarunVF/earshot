@@ -628,6 +628,7 @@ private fun ScoreTiming.barsIn(startMs: Long, endMs: Long): IntRange = barAt(sta
 private fun cursor(vm: MainViewModel, layout: SheetLayout, timing: ScoreTiming, playing: Boolean, speed: Int): State<CursorAt?> {
     val at = remember(layout) { mutableStateOf(layout.cursor(timing.scoreMs(vm.exactPosition().toDouble()))) }
     val isPlaying by rememberUpdatedState(playing)
+    val lifecycle = shownLifecycle()
     LaunchedEffect(layout, timing, speed) {
         while (true) {
             val clock = SongClock()
@@ -640,6 +641,7 @@ private fun cursor(vm: MainViewModel, layout: SheetLayout, timing: ScoreTiming, 
             }
             // It can still be moved while it's paused.
             while (!isPlaying) {
+                lifecycle.awaitShown()
                 at.value = layout.cursor(timing.scoreMs(vm.exactPosition().toDouble()))
                 withTimeoutOrNull(PAUSED_MS) { snapshotFlow { isPlaying }.first { it } }
             }
@@ -719,8 +721,10 @@ fun PractiseControls(vm: MainViewModel, above: @Composable () -> Unit, moves: Bo
 private fun MoveThrough(vm: MainViewModel, durationMs: Long, modifier: Modifier) {
     var position by remember { mutableLongStateOf(vm.exactPosition()) }
     var dragging by remember { mutableStateOf<Long?>(null) }
+    val lifecycle = shownLifecycle()
     LaunchedEffect(vm) {
         while (true) {
+            lifecycle.awaitShown()
             position = vm.exactPosition()
             delay(PAUSED_MS)
         }

@@ -1,0 +1,8 @@
+Move through a song from the mini-player and the widget.
+
+- Drag the playhead on the mini-player. The time shows as you go
+- Tap along the line on the widget to go to that part. On a short widget the line only shows the position
+- Only the cover and title of the widget open Earshot now, so near misses do nothing
+- The line stays clear of the corners and shows how much is left, and a thin border sets the mini-player apart
+
+Updating keeps your library.
