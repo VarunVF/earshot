@@ -80,6 +80,7 @@ class ScoreScreenTest {
     private val app get() = ApplicationProvider.getApplicationContext<EarshotApp>()
     private val song = track(1, "Harbour Steps", "Earshot", durationMs = 64_000)
     private lateinit var player: ExoPlayer
+    private lateinit var vm: MainViewModel
     private lateinit var scores: ScoreViewModel
     private lateinit var connection: PlayerConnection
     private var left = false
@@ -108,7 +109,7 @@ class ScoreScreenTest {
         app.practice.start()
         player.seekTo(6_000)
         app.livePlayer = player
-        val vm = MainViewModel(app)
+        vm = MainViewModel(app)
         connection = vm.player
         // Nothing's connected to the service, so say what it would.
         val state = vm.player.javaClass.getDeclaredField("_state").apply { isAccessible = true }
@@ -412,6 +413,15 @@ class ScoreScreenTest {
         until { runBlocking { app.database.tuningDao().get(song.id) } == SongTuning(song.id, "38 45 50 55 59 64", capo = 2) }
         until { compose.onAllNodesWithText("Save Drop D").fetchSemanticsNodes().isEmpty() }
         assertEquals(40, lowest())
+    }
+
+    @Test
+    fun `a full phone's message doesn't cover the score's own`() {
+        scores.message = "Lined up with the song"
+        vm.message = "Couldn't save that"
+        fun bounds(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot
+        until { listOf(scores.message, vm.message).all { compose.onAllNodesWithText(checkNotNull(it)).fetchSemanticsNodes().isNotEmpty() } }
+        assertTrue(!bounds("Lined up with the song").overlaps(bounds("Couldn't save that")))
     }
 
     @Test

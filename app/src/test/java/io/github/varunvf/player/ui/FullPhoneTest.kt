@@ -14,7 +14,10 @@ import io.github.varunvf.player.playback.PlaybackService
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -88,5 +91,25 @@ class FullPhoneTest {
             app.database.chordsDao().get(1)?.sheet
         }
         assertEquals(high.write(), sheet)
+    }
+
+    @Test
+    fun anImportThatCouldNotBeSavedCanBeTriedAgain() {
+        fun until(done: () -> Boolean) {
+            repeat(200) { if (!done()) { ShadowLooper.idleMainLooper(); Thread.sleep(20) } }
+            assertTrue("Took too long", done())
+        }
+        vm.scan()
+        until { vm.folders != null && !vm.scanning }
+        vm.checkForNewMusic()
+        until { vm.review != null && !vm.checking }
+        app.database.openHelper.writableDatabase.execSQL("DROP TABLE folders")
+        var done = false
+        saysSoAfter { vm.importFolders(emptySet()) { done = true } }
+        assertFalse(vm.importing)
+        saysSoAfter { vm.applyReview(emptySet()) { done = true } }
+        assertFalse(vm.importing)
+        assertNotNull(vm.review)
+        assertFalse(done)
     }
 }

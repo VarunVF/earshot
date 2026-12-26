@@ -154,7 +154,12 @@ fun StageScreen(vm: MainViewModel, playlistId: Long, onOpenTuner: (Track) -> Uni
             }
         }
     }
-    if (explained == false) StageExplanation(onDismiss = vm::setStageExplained)
+    // It goes away even if a full phone can't remember that.
+    var dismissed by rememberSaveable { mutableStateOf(false) }
+    if (explained == false && !dismissed) StageExplanation {
+        dismissed = true
+        vm.setStageExplained()
+    }
 }
 
 /** Says what stage mode is for, the first time it's opened. */

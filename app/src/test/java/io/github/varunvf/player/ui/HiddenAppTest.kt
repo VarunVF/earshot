@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelStore
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
@@ -159,6 +160,17 @@ class HiddenAppTest {
     fun stageRests() {
         val id = runBlocking { app.database.playlistDao().create(Playlist(name = "Evening", createdAt = 1), listOf(1)) }
         assertRestsWhileHidden { StageScreen(vm, id, {}, {}) }
+    }
+
+    @Test
+    fun stageExplanationGoesAwayEvenIfThatCannotBeSaved() {
+        until { vm.stageExplained.value == false }
+        ViewModelStore().apply { put("vm", vm) }.clear() // Nothing it's asked to save is saved from now on.
+        show { StageScreen(vm, 1, {}, {}) }
+        until { compose.onAllNodesWithText("Got it").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Got it").performClick()
+        until { compose.onAllNodesWithText("Got it").fetchSemanticsNodes().isEmpty() }
+        assertEquals(false, vm.stageExplained.value)
     }
 
     @Test
