@@ -532,8 +532,10 @@ fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit, atBottom: Boolean = 
     val state by vm.player.state.collectAsStateWithLifecycle()
     val track by vm.currentTrack.collectAsStateWithLifecycle()
     if (state.mediaId == null) return
+    val lifecycle = shownLifecycle()
     val played by produceState(0f, state.mediaId, state.isPlaying, state.durationMs) {
         while (true) {
+            lifecycle.awaitShown()
             value = if (state.durationMs > 0) (vm.player.position().toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f
             delay(500)
         }

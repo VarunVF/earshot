@@ -196,8 +196,10 @@ private fun Setlist(
     lyrics: LazyListState,
 ) {
     var position by remember { mutableLongStateOf(0L) }
+    val lifecycle = shownLifecycle()
     LaunchedEffect(state.mediaId, state.isPlaying) {
         while (true) {
+            lifecycle.awaitShown()
             position = vm.player.position()
             delay(200)
         }
