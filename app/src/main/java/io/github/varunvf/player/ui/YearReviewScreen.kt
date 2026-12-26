@@ -68,7 +68,7 @@ fun YearReviewScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlayer: () -> 
             val review = result.getOrNull()
             if (review == null) {
                 Text(
-                    "Nothing in $year yet. This fills in as you listen, and it stays on this phone.",
+                    "Nothing in $year yet. This fills in as you listen, and Earshot never sends it anywhere.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(16.dp),
                 )

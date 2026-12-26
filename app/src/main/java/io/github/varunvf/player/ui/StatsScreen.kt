@@ -77,7 +77,7 @@ fun StatsScreen(vm: MainViewModel, onBack: () -> Unit, onOpenPlayer: () -> Unit,
             if (stats.songs.isEmpty()) {
                 item(key = "empty") {
                     Text(
-                        "Nothing yet. Earshot counts what you listen to from version 0.5.0 on. It stays on this phone.",
+                        "Nothing yet. Earshot counts what you listen to from version 0.5.0 on, and never sends it anywhere.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(16.dp),
                     )
