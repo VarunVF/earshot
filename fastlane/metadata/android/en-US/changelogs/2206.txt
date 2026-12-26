@@ -1,0 +1,5 @@
+Adds the missing licence texts.
+
+- The licences of the open source parts that Earshot uses now all come with the app
+
+Nothing else in the app changes. Updating keeps your library.
