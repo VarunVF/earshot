@@ -28,6 +28,7 @@ import androidx.compose.ui.test.swipe
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.EarshotApp
+import io.github.varunvf.player.data.AppDatabase
 import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.SongSort
 import io.github.varunvf.player.data.SortOrder
@@ -39,6 +40,7 @@ import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -108,6 +110,15 @@ class LibraryFlowTest {
             Thread.sleep(50)
         }
         assertEquals(titles.toList(), saved)
+    }
+
+    /** The library has come from another phone, so Earshot asks to look for its songs, but only once. */
+    @Test
+    fun asksOnceToFindSongsOnANewPhone() {
+        val asked = AppDatabase.songsToFind(app).apply { createNewFile() }
+        app.isOnNewPhone.value = true
+        waitFor("New music")
+        assertFalse(app.isOnNewPhone.value || asked.exists())
     }
 
     @Test

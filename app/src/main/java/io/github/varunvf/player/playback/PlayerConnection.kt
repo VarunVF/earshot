@@ -8,6 +8,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import io.github.varunvf.player.data.LoadedQueue
+import io.github.varunvf.player.data.MISSING_PREFIX
 import io.github.varunvf.player.data.PlaylistTrack
 import io.github.varunvf.player.data.QueueRepository
 import io.github.varunvf.player.data.Track
@@ -123,16 +124,18 @@ class PlayerConnection(
     private fun restoreLastQueue() {
         scope.launch {
             val saved = queues.loadLastUsed() ?: return@launch
-            if (controller?.mediaItemCount == 0) load(saved)
+            if (controller?.mediaItemCount != 0) return@launch
+            // The player skips songs that it can't open, and the queue would lose its place before a scan finds them.
+            load(saved, prepare = !saved.tracks[saved.queue.currentIndex].isMissing)
         }
     }
 
-    private fun load(saved: LoadedQueue) {
+    private fun load(saved: LoadedQueue, prepare: Boolean = true) {
         val c = controller ?: return
         c.shuffleModeEnabled = saved.queue.shuffle
         c.repeatMode = saved.queue.repeatMode
         c.setMediaItems(saved.tracks.map { it.toMediaItem() }, saved.queue.currentIndex, saved.queue.positionMs)
-        c.prepare()
+        if (prepare) c.prepare()
     }
 
     fun position(): Long = controller?.currentPosition ?: 0L
@@ -221,6 +224,23 @@ class PlayerConnection(
             val item = c.getMediaItemAt(i)
             if (item.mediaId == track.id.toString()) c.replaceMediaItem(i, track.toMediaItem(StageOptions.of(item)))
         }
+    }
+
+    /** Gives the player the files of songs that a scan has found since they were queued. Until then it can't play them. */
+    fun useFoundFiles(library: List<Track>) {
+        val c = controller ?: return
+        val items = (0 until c.mediaItemCount).map(c::getMediaItemAt)
+        val waiting = items.indices.filter { items[it].requestMetadata.mediaUri.toString().startsWith(MISSING_PREFIX) }
+        if (waiting.isEmpty()) return
+        val songs = library.filterNot { it.isMissing }.associateBy { it.id.toString() }
+        val found = waiting.mapNotNull { i -> songs[items[i].mediaId]?.let { i to it.toMediaItem(StageOptions.of(items[i])) } }.toMap()
+        if (c.currentMediaItemIndex !in found) {
+            found.forEach { (i, item) -> c.replaceMediaItem(i, item) }
+            return
+        }
+        // Replacing the current song by itself would lose the place in it.
+        c.setMediaItems(items.mapIndexed { i, item -> found[i] ?: item }, c.currentMediaItemIndex, c.currentPosition)
+        if (!c.playWhenReady) c.prepare() // Otherwise it would start by itself, long after the user pressed play.
     }
 
     fun shuffleTracks(tracks: List<Track>, name: String) {

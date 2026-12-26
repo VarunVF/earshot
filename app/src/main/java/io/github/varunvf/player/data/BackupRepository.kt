@@ -56,7 +56,7 @@ class BackupRepository(
 
     /** The PDFs and pictures that backups have room for, and the ones that they don't. */
     private suspend fun sortPaged(): Pair<List<String>, List<String>> {
-        val sizes = database.scoreDao().filesInUse().filter(ScoreShelf::isPagedName).mapNotNull { name -> scores.pagedBytes(name)?.let { name to it } }
+        val sizes = database.scoreDao().filesInUse().filter(ScoreShelf::isPagedName).mapNotNull { name -> scores.fileBytes(name)?.let { name to it } }
         var total = 0L
         // The smallest first, so that as many as possible fit.
         return sizes.sortedWith(compareBy({ it.second }, { it.first })).partition { (_, size) ->
@@ -426,8 +426,13 @@ class BackupRepository(
     private suspend fun importScores(json: JSONObject, songs: Map<Long, Long>) {
         val dao = database.scoreDao()
         val present = dao.getAll().mapTo(HashSet()) { it.trackId }
+        val withoutFile = dao.getAll().filter { !it.isPaged && scores.fileBytes(it.file) == null }.mapTo(HashSet()) { it.trackId }
         for (saved in json.objects("scores")) {
             val trackId = songs[saved.getLong("song")] ?: continue
+            if (trackId in withoutFile) {
+                // Android's own backup leaves files out. If this isn't the same one, it's cleared away afterwards.
+                runCatching { Base64.decode(saved.getString("file"), Base64.NO_WRAP) }.getOrNull()?.let(scores::unpack)
+            }
             if (trackId in present) continue
             val paged = saved.optString("pdf").ifEmpty { saved.optString("pictures") }
             if (ScoreShelf.isPagedName(paged)) {

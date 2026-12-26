@@ -98,9 +98,11 @@ class AutoBackup(
     suspend fun turnOn(folder: Uri) = withContext(Dispatchers.IO) {
         lock.withLock {
             val before = state.first()
+            val hadAccess = context.contentResolver.persistedUriPermissions.any { it.uri == folder && it.isWritePermission }
             context.contentResolver.takePersistableUriPermission(folder, READ_AND_WRITE)
             // Backups in another folder stay there, and are the user's from then on.
-            if (before?.folder != folder.toString()) {
+            // So do those from before Android put Earshot back, as they can have scores that this phone doesn't.
+            if (before?.folder != folder.toString() || !hadAccess) {
                 before?.let(::letGo)
                 settings.setAutoBackup(AutoBackupState(folder.toString(), nameOf(folder)))
             }

@@ -37,6 +37,13 @@ class EarshotApp : Application() {
 
     /** Set when Android has brought the library from another phone, until the user is asked to find its songs here. */
     val isOnNewPhone = MutableStateFlow(false)
+
+    /** A widget or headset can open the library first, so until this is called Earshot remembers to ask, even once it's closed. */
+    fun askedToFindSongs() {
+        isOnNewPhone.value = false
+        AppDatabase.songsToFind(this).delete()
+    }
+
     val settings: SettingsStore by lazy { SettingsStore(this) }
     val library: LibraryRepository by lazy { LibraryRepository(this, database) }
     val playlists: PlaylistRepository by lazy { PlaylistRepository(this, database) }

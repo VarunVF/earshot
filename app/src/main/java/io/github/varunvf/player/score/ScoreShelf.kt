@@ -102,7 +102,14 @@ class ScoreShelf(
     suspend fun add(track: Track, text: String): OpenScore = change { addSheet(track, text.toByteArray()) }
 
     private suspend fun addSheet(track: Track, file: ByteArray): OpenSheet {
-        val before = scores.get(track.id)?.takeIf { !it.isPaged }?.let { open(track) } as? OpenSheet
+        val known = scores.get(track.id)
+        if (known?.file == nameOf(file) && fileBytes(known.file) == null) {
+            // Android's own backup leaves files out. This is it coming back, and its bars were kept.
+            val opened = read(file, known, track)
+            save(file)
+            return opened
+        }
+        val before = known?.takeIf { !it.isPaged }?.let { open(track) } as? OpenSheet
         var fresh = read(file, SavedScore(track.id, nameOf(file)), track)
         // The choice of tuning stands for as long as the letters do.
         if (before?.saved?.prefersSongTuning == true && before.tuning?.written == fresh.tuning?.written) fresh = read(file, fresh.saved.copy(prefersSongTuning = true), track)
@@ -202,8 +209,8 @@ class ScoreShelf(
     fun unpack(packed: ByteArray): String? =
         runCatching { GZIPInputStream(packed.inputStream()).use { it.readUpTo(BIGGEST) } }.getOrNull()?.let(::save)
 
-    /** How big a PDF or a song's pictures are, or null if they aren't there. */
-    fun pagedBytes(file: String): Long? = File(folder, file).takeIf { it.isFile }?.length()
+    /** How big a score's file is, or null if it isn't there. */
+    fun fileBytes(file: String): Long? = File(folder, file).takeIf { it.isFile }?.length()
 
     /** A PDF or a song's pictures for a backup. They're already about as small as they get. */
     fun paged(file: String): ByteArray? = runCatching { File(folder, file).readBytes() }.getOrNull()

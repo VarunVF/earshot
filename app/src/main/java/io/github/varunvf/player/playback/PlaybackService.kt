@@ -415,7 +415,7 @@ class PlaybackService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
             isForPlayback: Boolean,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = answer {
-            val saved = app.queues.loadLastUsed() ?: throw UnsupportedOperationException("Nothing to carry on with")
+            val saved = app.queues.takeIf { it.hasSomethingToPlay() }?.loadLastUsed() ?: throw UnsupportedOperationException("Nothing to carry on with")
             if (isForPlayback) {
                 mediaSession.player.shuffleModeEnabled = saved.queue.shuffle
                 mediaSession.player.repeatMode = saved.queue.repeatMode

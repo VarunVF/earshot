@@ -94,6 +94,33 @@ class PlaybackServiceTest {
         assertEquals(listOf(1L, 2L, 3L), connection.queue.value)
     }
 
+    /** As when Android has brought the library to a new phone, where a scan has yet to find the songs. */
+    @Test
+    fun keepsAQueuesPlaceUntilItsSongsAreFound() {
+        val dao = app.database.queueDao()
+        connection.release()
+        service.destroy()
+        runBlocking {
+            songs.forEach { app.database.trackDao().releaseUri(it.id) }
+            val queue = checkNotNull(app.queues.start("All songs", asNew = false))
+            app.queues.changeTracks(queue, listOf(1, 2, 3))
+            app.queues.savePlace(queue, 1, 61_000, shuffle = false, repeatMode = Player.REPEAT_MODE_OFF)
+            // A headset's button would start a player that can't play anything.
+            assertEquals(false, app.queues.hasSomethingToPlay())
+        }
+        startService()
+        connection = PlayerConnection(app, app.queues, app.practice, app.scope)
+        waitUntil("the queue is back") { connection.queue.value.size == 3 }
+        repeat(25) { ShadowLooper.idleMainLooper(); Thread.sleep(20) }
+        assertEquals("Harbour" to 61_000L, connection.state.value.title to connection.position())
+
+        connection.useFoundFiles(songs)
+        val player = app.livePlayer!!
+        waitUntil("using the files") { (0..2).all { player.getMediaItemAt(it).localConfiguration?.uri.toString() == songs[it].uri } }
+        assertEquals(1 to 61_000L, player.currentMediaItemIndex to player.currentPosition)
+        assertEquals(1 to 61_000L, runBlocking { dao.lastUsed() }?.let { it.currentIndex to it.positionMs })
+    }
+
     @Test
     fun showsNewDetailsWithoutStartingTheSongAgain() {
         connection.playTracks(songs, 2, "All songs")

@@ -41,7 +41,11 @@ class NewPhoneTest {
             assertEquals("content://media/9", db.trackDao().get(1)?.uri)
             assertEquals("Capo 2", db.noteDao().getAll().single().text)
         }
+        // A widget can open the library before the user opens Earshot, so it keeps saying so until they've been asked.
         open { db -> assertEquals(false, db.trackDao().get(1)?.isMissing) }
-        assertEquals(1, noticed)
+        assertEquals(2, noticed)
+        AppDatabase.songsToFind(context).delete()
+        open { db -> assertEquals(false, db.trackDao().get(1)?.isMissing) }
+        assertEquals(2, noticed)
     }
 }

@@ -269,6 +269,17 @@ class BackupTest {
         assertEquals(listOf("Violin", "Piano"), restored.sheet.parts.map { it.name })
         assertEquals(oldPhone.scoreDao().get(11)?.copy(trackId = there.id), restored.saved)
         assertEquals(listOf(BarMark(0, 2400.0), BarMark(8, 15_730.5)), BarMark.read(restored.saved.marks))
+
+        // Android's own backup leaves the files out, and this one puts them back.
+        val files = File(context.filesDir, "new-scores")
+        files.deleteRecursively()
+        BackupRepository(context, newPhone, settings, newCovers, newScores).restore(uri)
+        assertEquals(restored.saved, newScores.open(there)?.saved)
+        // So does picking the file again, with its bars where they were.
+        files.deleteRecursively()
+        newScores.add(there, listOf(Uri.fromFile(score)))
+        assertEquals(restored.saved, newScores.open(there)?.saved)
+
         // The file goes when no song uses it.
         newScores.remove(there.id)
         assertEquals(emptyList<String>(), File(context.filesDir, "new-scores").list()?.toList())

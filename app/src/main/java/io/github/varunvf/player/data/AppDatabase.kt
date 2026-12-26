@@ -136,22 +136,27 @@ abstract class AppDatabase : RoomDatabase() {
      *
      * The database has a number that goes with it, and [here] has the same one in a file that Android never copies.
      */
-    private class NewPhone(private val here: File, private val onNewPhone: () -> Unit) : Callback() {
+    private class NewPhone(private val here: File, private val toFind: File, private val onNewPhone: () -> Unit) : Callback() {
         override fun onOpen(db: SupportSQLiteDatabase) {
             try {
                 val number = db.query("PRAGMA application_id").use { if (it.moveToFirst()) it.getInt(0) else 0 }
                 if (number == 0) {
                     val new = Random.nextInt(1, Int.MAX_VALUE)
-                    here.writeText("$new")
+                    // Written out in full first. If a power cut left it empty, this would pass for a new phone.
+                    here.outputStream().use {
+                        it.write("$new".toByteArray())
+                        it.fd.sync()
+                    }
                     db.execSQL("PRAGMA application_id = $new")
                 } else if (!here.exists() || here.readText() != "$number") {
+                    toFind.createNewFile()
                     db.execSQL(
                         "UPDATE tracks SET uri = '$MISSING_PREFIX' || id, source = '$SOURCE_MEDIASTORE', mediaStoreId = NULL " +
                             "WHERE uri NOT LIKE '$MISSING_PREFIX%'",
                     )
                     here.writeText("$number")
-                    onNewPhone()
                 }
+                if (toFind.exists()) onNewPhone()
             } catch (e: SQLException) {
                 Log.w("AppDatabase", "Couldn't note which phone this is", e) // It tries again next time.
             } catch (e: IOException) {
@@ -163,11 +168,17 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         const val FILE_NAME = "earshot.db"
 
-        /** [onNewPhone] is called if Android has brought the library here from another phone, or from its own backup. */
+        /** It's there from when the library arrives on another phone until the user has been asked to find its songs. */
+        fun songsToFind(context: Context) = File(context.noBackupFilesDir, "songs-to-find")
+
+        /**
+         * [onNewPhone] is called if Android has brought the library here from another phone, or from its own backup, and
+         * each time it's opened after that for as long as [songsToFind] is there.
+         */
         fun build(context: Context, onNewPhone: () -> Unit = {}): AppDatabase =
             Room.databaseBuilder(context, AppDatabase::class.java, FILE_NAME)
                 .addMigrations(StageNotesToNotes)
-                .addCallback(NewPhone(File(context.noBackupFilesDir, "library"), onNewPhone))
+                .addCallback(NewPhone(File(context.noBackupFilesDir, "library"), songsToFind(context), onNewPhone))
                 .build()
     }
 }
