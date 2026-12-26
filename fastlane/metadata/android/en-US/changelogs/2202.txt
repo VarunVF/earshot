@@ -1,0 +1,7 @@
+Reconnects songs after you restore a backup.
+
+- On a new phone, adding a song's file or folder brings the song back with its notes, playlists and practice settings
+- Songs you removed stay removed when you add a folder
+- Fixes a crash when adding a file that Earshot already knew
+
+Updating keeps your library.
