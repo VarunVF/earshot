@@ -17,7 +17,8 @@ object ChordText {
 
     private val inBrackets = Regex("""\[([^\[\]]+)]""")
     private val siteTags = Regex("""\[/?(?:ch|tab)]""", RegexOption.IGNORE_CASE)
-    private val directive = Regex("""^\{\s*([a-zA-Z_]+)\s*(?::\s*(.*?))?\s*\}$""")
+    /** The spaces around the value stay in, as looking for them here takes very long if there are many. */
+    private val directive = Regex("""^\{\s*([a-zA-Z_]+)\s*(?::(.*))?\}$""")
     private const val PART = "(?:pre-?\\s?chorus|intro|verse|chorus|bridge|outro|solo|interlude|instrumental|refrain|coda|ending)(?:\\s*\\d+)?"
     private val heading = Regex("^(?:$PART)\\s*:?$", RegexOption.IGNORE_CASE)
     private val headingFirst = Regex("""^\s*(?:\[([^\[\]]+)]\s*:?|($PART)\s*:)(?=\s+\S)""", RegexOption.IGNORE_CASE)
@@ -72,7 +73,7 @@ object ChordText {
             val told = directive.find(trimmed)
             if (told != null) {
                 letGo()
-                nameOf(told.groupValues[1].lowercase(), told.groupValues[2])?.let { lines += ChordLine(null, "[$it]") }
+                nameOf(told.groupValues[1].lowercase(), told.groupValues[2].trim())?.let { lines += ChordLine(null, "[$it]") }
                 return@forEachIndexed
             }
             if (isTab(trimmed)) {

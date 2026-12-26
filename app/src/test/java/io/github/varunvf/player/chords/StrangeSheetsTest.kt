@@ -19,4 +19,20 @@ class StrangeSheetsTest {
         val read = ChordText.read("Out on the water \n\u3000[Em]")
         assertEquals(listOf("Em"), read.sheet.lines.flatMap { it.chords }.map { it.name })
     }
+
+    @Test
+    fun `reads many spaces in curly brackets quickly`() {
+        for (line in listOf("{c:" + " ".repeat(2_000) + "x", "{c" + " ".repeat(40_000) + "x")) {
+            val took = measureTimeMillis { ChordText.read(line) }
+            assertTrue("$took ms", took < 1_000)
+        }
+        assertEquals("[Play softly]", ChordText.read("{ c :  Play softly  }").sheet.lines.single().text)
+    }
+
+    @Test
+    fun `reads a chord name that goes on and on as words`() {
+        val name = "C" + "sus4".repeat(12_000)
+        assertEquals(name, ChordText.read(name).sheet.lines.single().text)
+        assertEquals(null, Chord.read(name))
+    }
 }
