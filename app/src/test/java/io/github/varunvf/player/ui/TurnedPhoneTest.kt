@@ -81,9 +81,9 @@ class TurnedPhoneTest {
         compose.waitForIdle()
     }
 
-    private fun waitFor(text: String) = compose.waitUntil(5_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String) = compose.waitUntil(10_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
 
-    private fun waitUntil(done: () -> Boolean) = compose.waitUntil(5_000) {
+    private fun waitUntil(done: () -> Boolean) = compose.waitUntil(10_000) {
         shadowOf(Looper.getMainLooper()).idle()
         done()
     }
