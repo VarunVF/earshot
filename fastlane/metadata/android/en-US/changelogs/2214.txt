@@ -1,0 +1,5 @@
+Pasting a very long line into a chord sheet no longer freezes Earshot.
+
+- A long line with an open bracket could stop the app for seconds, or minutes, after each letter you typed
+
+Updating keeps your library.

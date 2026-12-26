@@ -28,11 +28,15 @@ data class Chord(
         // The order matters: "6/9" isn't a chord over another note.
         private val name = Regex("^($NOTE)((?:$KIND)?(?:6/9|69|13|11|9|7|6|5|4|2)?(?:$EXTRA)*)(?:/($NOTE))?$")
 
+        /** Longer than any chord. Looking for one in thousands of letters can crash, as each part of a name takes some of the stack. */
+        private const val LONGEST = 100
+
         /** Whether [text] is written like a chord, even if Earshot doesn't know which notes are in it. */
-        fun isName(text: String): Boolean = text in none || name.matches(text)
+        fun isName(text: String): Boolean = text in none || text.length <= LONGEST && name.matches(text)
 
         /** Null if it isn't a chord, or if Earshot doesn't know which notes are in it. */
         fun read(text: String): Chord? {
+            if (text.length > LONGEST) return null
             val (root, kind, bass) = name.find(text)?.destructured ?: return null
             val notes = kinds[usual(kind)] ?: return null
             val (optional, needed) = notes.split(' ').partition { it.startsWith("(") }
