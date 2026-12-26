@@ -3,6 +3,7 @@
 package io.github.varunvf.player.ui
 
 import android.animation.ValueAnimator
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.horizontalScroll
@@ -67,9 +68,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -539,10 +542,13 @@ fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit, atBottom: Boolean = 
         }
     }
     val line = MaterialTheme.colorScheme.primary
+    val rest = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
     Surface(
         onClick = onOpenPlayer,
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
+        // Sets it apart from the list behind it, which is nearly the same colour.
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
         modifier = Modifier
             .then(if (atBottom) Modifier.navigationBarsPadding() else Modifier)
             .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -550,12 +556,16 @@ fun MiniPlayer(vm: MainViewModel, onOpenPlayer: () -> Unit, atBottom: Boolean = 
         Row(
             Modifier
                 .fillMaxWidth()
-                .drawWithContent {
-                    drawContent()
+                .drawBehind {
+                    // Starts and ends clear of the rounded corners, so none of it is cut off.
                     val thick = 3.dp.toPx()
-                    drawRect(line, Offset(0f, size.height - thick), Size(size.width * played, thick))
+                    val from = Offset(16.dp.toPx(), size.height - 5.dp.toPx() - thick)
+                    val full = size.width - 2 * from.x
+                    val round = CornerRadius(thick / 2)
+                    drawRoundRect(rest, from, Size(full, thick), round)
+                    if (played > 0f) drawRoundRect(line, from, Size((full * played).coerceAtLeast(thick), thick), round)
                 }
-                .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                .padding(start = 10.dp, end = 4.dp, top = 10.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CoverArt(track ?: state.outside, size = 44.dp, corner = 10.dp)

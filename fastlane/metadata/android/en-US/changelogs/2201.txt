@@ -1,0 +1,6 @@
+Makes the mini-player easier to see.
+
+- The line that shows how far a song has got no longer starts under the rounded corner, and a faint line behind it shows how much is left. The home screen widget has it too
+- A thin border sets the mini-player apart from the list behind it
+
+Updating keeps your library.
