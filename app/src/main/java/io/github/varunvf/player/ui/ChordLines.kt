@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -20,12 +21,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.varunvf.player.chords.Chord
@@ -53,17 +56,29 @@ fun ChordWords(
         return
     }
     val words = line.words
-    FlowRow(modifier, itemVerticalAlignment = Alignment.Bottom) {
-        for (i in 0..words.size) {
-            val above = line.chords.indices.filter { line.chords[it].word == i }
-            if (i == words.size && above.isEmpty() && !showsEnd) continue
-            Column {
-                // Keeps the names of chords above short words apart.
-                if (above.isNotEmpty()) Row(Modifier.padding(end = 6.dp), Arrangement.spacedBy(4.dp)) { above.forEach { chord(it) } }
-                Text(if (i == words.size) "   " else words[i] + " ", word(i), style = style, color = colour)
+    // The rest of Earshot goes from left to right, but the words of a song go the way its language does.
+    CompositionLocalProvider(LocalLayoutDirection provides if (goesLeft(words)) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+        FlowRow(modifier, itemVerticalAlignment = Alignment.Bottom) {
+            for (i in 0..words.size) {
+                val above = line.chords.indices.filter { line.chords[it].word == i }
+                if (i == words.size && above.isEmpty() && !showsEnd) continue
+                Column {
+                    // Keeps the names of chords above short words apart.
+                    if (above.isNotEmpty()) Row(Modifier.padding(end = 6.dp), Arrangement.spacedBy(4.dp)) { above.forEach { chord(it) } }
+                    Text(if (i == words.size) "   " else words[i] + " ", word(i), style = style, color = colour)
+                }
             }
         }
     }
+}
+
+/** Whether these words are read from the right, as Arabic and Hebrew are. The first letter decides. */
+internal fun goesLeft(words: List<String>): Boolean {
+    for (letter in words.joinToString(" ")) when (Character.getDirectionality(letter)) {
+        Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
+        Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> return true
+    }
+    return false
 }
 
 /** A chord's name above a word, filled in while it's the one to play. */
