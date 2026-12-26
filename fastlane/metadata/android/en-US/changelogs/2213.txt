@@ -1,0 +1,7 @@
+Notes stay with the right song when files look alike.
+
+- Parts of one song, such as exported stems, can have the same size and length. Their notes, lyrics and practice settings no longer swap when Android renumbers your files
+- Restoring a backup no longer gives a song's notes to a deleted copy of it
+- Restoring no longer doubles a playlist when two have the same name
+
+Updating keeps your library.

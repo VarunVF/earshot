@@ -283,10 +283,12 @@ class BackupRepository(
         val editor = SongEditor(database)
         val edited = database.fileDetailsDao().getAll().mapTo(HashSet()) { it.trackId }
         var missing = 0
-        for (song in json.objects("songs")) {
+        val inBackup = json.objects("songs")
+        val found = finder.find(inBackup.map(::songFromJson))
+        for ((i, song) in inBackup.withIndex()) {
             val saved = songFromJson(song)
             val backupId = song.getLong("id")
-            val existing = finder.find(saved)
+            val existing = found[i]
             if (existing != null) {
                 dao.setHistory(
                     existing.id,
@@ -325,8 +327,8 @@ class BackupRepository(
 
     private suspend fun importPlaylists(json: JSONObject, songs: Map<Long, Long>): Int {
         val dao = database.playlistDao()
-        val present = dao.getAll().associate { it.name to dao.trackIds(it.id) }
-        val names = present.keys.toMutableList()
+        val present = dao.getAll().map { it.name to dao.trackIds(it.id) }
+        val names = present.mapTo(ArrayList()) { it.first }
         var added = 0
         for (playlist in json.objects("playlists")) {
             val name = playlist.getString("name")
@@ -346,10 +348,9 @@ class BackupRepository(
                 }
             }
             val trackIds = saved.map { it.trackId }
-            if (present[name] == trackIds) continue
+            // An earlier restore may already have added it under a new name.
+            if (present.any { (n, ids) -> ids == trackIds && (n == name || n.startsWith("$name (")) }) continue
             val unique = PlaylistRepository.uniqueName(name, names)
-            // An earlier restore may already have added it under its new name.
-            if (names.any { it.startsWith("$name (") && present[it] == trackIds }) continue
             dao.createWithEntries(Playlist(name = unique, createdAt = playlist.getLong("createdAt")), saved)
             names += unique
             added++
@@ -584,12 +585,21 @@ class BackupRepository(
         private val byPath = library.filter { it.path?.startsWith("/") == true }.associateBy { it.path }
         private val byFile = library.groupBy(::fileKey)
 
-        fun find(saved: Track): Track? {
-            val match = byPath[saved.path]?.takeIf { it.id in free }
-                ?: byFile[fileKey(saved)]?.filter { it.id in free }
-                    ?.let { same -> same.firstOrNull { it.uri == saved.uri } ?: same.singleOrNull() }
-            return match?.also { free.remove(it.id) }
+        /**
+         * The library's song for each of these, if it has one. Songs whose file is still in the same place go first,
+         * so that a copy can't take their file. The place alone isn't enough, as another song may have its name now.
+         */
+        fun find(saved: List<Track>): List<Track?> {
+            val unmoved = saved.map { song -> samePlace(song) { fileKey(it) == fileKey(song) } }
+            return saved.zip(unmoved) { song, found -> found ?: samePlace(song) { true } ?: sameFile(song) }
         }
+
+        private fun samePlace(saved: Track, fits: (Track) -> Boolean): Track? =
+            byPath[saved.path]?.takeIf { it.id in free && fits(it) }?.also { free.remove(it.id) }
+
+        private fun sameFile(saved: Track): Track? = byFile[fileKey(saved)]?.filter { it.id in free }
+            ?.let { same -> same.firstOrNull { it.uri == saved.uri } ?: same.singleOrNull() }
+            ?.also { free.remove(it.id) }
 
         private fun fileKey(t: Track) = Triple(t.sizeBytes, t.durationMs, t.title)
     }

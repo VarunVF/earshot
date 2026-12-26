@@ -135,15 +135,25 @@ object LibrarySync {
         }
 
         val byUri = found.associateBy { it.uri }
+        // Songs saved by 0.1.0 have no path to check against.
+        pass { track -> byUri[track.uri]?.takeIf { track.path == null || track.path == it.path } }
+
+        fun sameFile(track: Track, file: FoundAudio) = track.sizeBytes == file.sizeBytes && track.durationMs == file.durationMs
+
+        val byPath = found.filter { it.path != null }.associateBy { it.path }
+        pass { track -> track.path?.let { byPath[it] }?.takeIf { sameFile(track, it) && track.title == it.title } }
+
+        // Renamed, maybe to the name another song had, so this comes before the path alone. The parts of a song can all
+        // have the same size and length, so without the same title, there has to be only one file and one song it could be.
+        val filesAlike = found.groupingBy { it.sizeBytes to it.durationMs }.eachCount()
+        val songsAlike = scanned.groupingBy { it.sizeBytes to it.durationMs }.eachCount()
         pass { track ->
+            val key = track.sizeBytes to track.durationMs
             byUri[track.uri]?.takeIf {
-                // Songs saved by 0.1.0 have no path to check against.
-                track.path == null || track.path == it.path ||
-                    (track.sizeBytes == it.sizeBytes && track.durationMs == it.durationMs)
+                sameFile(track, it) && (track.title == it.title || (filesAlike[key] == 1 && songsAlike[key] == 1))
             }
         }
 
-        val byPath = found.filter { it.path != null }.associateBy { it.path }
         pass { track -> track.path?.let { byPath[it] } }
 
         // Moved: the same size, length and title, with only one file and one song it could be.
@@ -157,6 +167,9 @@ object LibrarySync {
             val key = Triple(track.sizeBytes, track.durationMs, track.title)
             if (lostTracks[key]?.size == 1) spareFiles[key]?.singleOrNull() else null
         }
+
+        // Moved, and given another title, with others it could be. The ones above are surer, so this comes late.
+        pass { track -> byUri[track.uri]?.takeIf { sameFile(track, it) } }
 
         // Moved and edited at once: the address still leads to a file with the same name or title.
         pass { track ->
