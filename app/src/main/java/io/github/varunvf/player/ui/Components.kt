@@ -131,14 +131,14 @@ fun MessageHost(vm: MainViewModel) {
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(vm.message) {
         vm.message?.let {
-            val canUndo = vm.undoFor(it) != null
+            val undo = vm.undoFor(it)
             val result = snackbar.showSnackbar(
                 it,
-                actionLabel = if (canUndo) "Undo" else null,
-                duration = if (canUndo) SnackbarDuration.Long else SnackbarDuration.Short,
+                actionLabel = undo?.label,
+                duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
             )
             vm.message = null
-            if (result == SnackbarResult.ActionPerformed) vm.undoFor(it)?.invoke()
+            if (result == SnackbarResult.ActionPerformed) undo?.action()
         }
     }
     SnackbarHost(snackbar)

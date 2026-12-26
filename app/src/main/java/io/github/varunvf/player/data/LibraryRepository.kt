@@ -33,6 +33,16 @@ data class ScanReview(
     val missing: List<Track>,
 )
 
+/** What came of adding a folder. */
+data class AddedFolder(
+    val added: Int,
+    /** Songs that the user removed before, whose files are in the folder. */
+    val removed: List<RemovedFile>,
+)
+
+/** A song that the user removed, with its file. */
+data class RemovedFile(val trackId: Long, val uri: String, val folder: String, val name: String?)
+
 class LibraryRepository(
     private val context: Context,
     private val database: AppDatabase,
@@ -238,9 +248,10 @@ class LibraryRepository(
 
     /**
      * Adds the songs in a folder the user picked, which can be one that Android's media index
-     * leaves out. Songs that are in the library already are left alone. Returns how many were added.
+     * leaves out. Songs that are in the library already are left alone. Ones the user removed stay
+     * out too, but the result has them, so the user can bring them back.
      */
-    suspend fun addPickedFolder(tree: Uri): Int = withContext(Dispatchers.IO) {
+    suspend fun addPickedFolder(tree: Uri): AddedFolder = withContext(Dispatchers.IO) {
         keepAccess(tree)
         val files = DocumentTree.files(context, tree).filter { it.mimeType.startsWith("audio/") || it.mimeType == "application/ogg" }
         // Reading a file takes a while, so ones that are in the library already are left out first.
@@ -254,7 +265,38 @@ class LibraryRepository(
                 val presentNow = presentIn(all)
                 val added = songs.filterNot { presentNow(it.uri, it.path, it.sizeBytes) }
                 tracks.insertAll(reconnect(added, all.filter { it.waitsForFolder }))
-                added.size
+                AddedFolder(added.size, removedAmong(files, all))
+            }
+        }
+    }
+
+    /** The songs that the user removed whose files are among these, each with a file of its own. */
+    private fun removedAmong(files: List<DocumentFile>, all: List<Track>): List<RemovedFile> {
+        val inLibrary = presentIn(all.filterNot { it.isRemoved })
+        val left = files.filterNot { inLibrary(it.uri.toString(), it.name, it.sizeBytes) }
+        val byAddress = left.associateBy { it.uri.toString() }
+        val byName = left.groupBy { it.name to it.sizeBytes }
+        val claimed = HashSet<Uri>()
+        return all.filter { it.isRemoved && !it.comesBack }.mapNotNull { song ->
+            val file = byAddress[song.uri]?.takeIf { claimed.add(it.uri) }
+                ?: byName[song.fileName to song.sizeBytes]?.firstOrNull { claimed.add(it.uri) }
+                ?: return@mapNotNull null
+            RemovedFile(song.id, file.uri.toString(), file.folder, file.name)
+        }
+    }
+
+    /** Brings back songs that [addPickedFolder] left out. Returns how many came back. */
+    suspend fun bringBackFrom(removed: List<RemovedFile>): Int = exclusive {
+        database.withTransaction {
+            val all = tracks.getAll().associateBy { it.id }
+            val addresses = all.values.mapTo(HashSet()) { it.uri }
+            removed.count { file ->
+                val song = all[file.trackId]?.takeIf { it.isRemoved } ?: return@count false
+                // One from a restored backup never had its file on this phone.
+                if (!song.isMissing) tracks.setRemoved(listOf(song.id), null)
+                else if (addresses.add(file.uri)) tracks.bringBackPicked(song.id, file.uri, file.folder, file.name)
+                else return@count false
+                true
             }
         }
     }

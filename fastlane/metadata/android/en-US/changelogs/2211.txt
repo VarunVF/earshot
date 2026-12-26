@@ -1,0 +1,6 @@
+Adding a folder no longer hides that it skipped songs.
+
+- If a folder you add has songs you removed before, the message now says how many were left out, with a button to bring them back. They return with their notes and playlist places
+- Scanning for new music still leaves removed songs alone
+
+Updating keeps your library.
