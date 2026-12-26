@@ -1,6 +1,8 @@
 package io.github.varunvf.player.ui
 
 import android.content.ComponentName
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -37,6 +39,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowContentResolver
 
 /**
@@ -194,6 +197,7 @@ class TurnedPhoneTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `a song of unknown length can have sections`() {
         val song = track(1, "Tide", durationMs = 0)
         runBlocking {
@@ -206,6 +210,11 @@ class TurnedPhoneTest {
         app.livePlayer = player
         show { PracticePane(vm, song) { 0 } }
         waitFor("Verse")
+        // The song's shape only works out where the names go when it's drawn, which tests don't do by themselves.
+        compose.runOnUiThread {
+            val window = compose.activity.window.decorView
+            window.draw(Canvas(Bitmap.createBitmap(window.width, window.height, Bitmap.Config.ARGB_8888)))
+        }
         app.livePlayer = null
         app.practice.detach()
         player.release()

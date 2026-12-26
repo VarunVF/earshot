@@ -26,10 +26,12 @@ fun rememberPractisedSong(vm: MainViewModel, trackId: Long, onBack: () -> Unit, 
     // Practice mode ends when the next song starts, and this is for the song that was practised.
     val over = song == null || practice == null
     val shown = remember { mutableStateOf(false) }
+    val left = remember { mutableStateOf(false) }
     var started by rememberSaveable { mutableStateOf(false) }
     val leave = {
         // Closing practice mode below makes it over while this screen fades out, which mustn't go back a second time.
         shown.value = false
+        left.value = true
         onLeave()
         if (started) vm.practice.close()
         onBack()
@@ -39,7 +41,8 @@ fun rememberPractisedSong(vm: MainViewModel, trackId: Long, onBack: () -> Unit, 
             started = true
             vm.startPractising(trackId)
             // Another song has come on since, such as while the tuner was open. There's nothing to show here.
-            if (vm.practice.state.value?.practice?.trackId != trackId) leave()
+            // Going back while practice mode is starting stops it too, and that mustn't go back a second time.
+            if (!left.value && vm.practice.state.value?.practice?.trackId != trackId) leave()
         }
     }
     BackHandler { leave() }

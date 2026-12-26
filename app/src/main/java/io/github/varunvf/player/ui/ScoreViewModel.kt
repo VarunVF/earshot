@@ -123,13 +123,16 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
         if (this.track?.id == track.id && !hasNone) return
         this.track = track
         opened = false
+        // It was picked for this song, so it mustn't wait for another one if the user leaves before this has opened.
+        val add = onceOpened
+        onceOpened = null
         show(null)
         viewModelScope.launch {
             val score = shelf.open(track)
             if (isStillFor(track, score)) {
                 show(score)
                 opened = true
-                onceOpened?.let { add -> onceOpened = null; add() }
+                add?.invoke()
             }
         }
         followingTuning?.cancel()

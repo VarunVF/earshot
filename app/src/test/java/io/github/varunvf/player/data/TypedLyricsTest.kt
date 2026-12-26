@@ -113,4 +113,19 @@ class TypedLyricsTest {
         assertNull(notes.savedLyrics(3).first())
         db.close()
     }
+
+    @Test
+    fun `lyrics go to the right album with a picked folder, or with folders for each disc`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storage = FolderProvider(File(context.filesDir, "Discs")).apply { register(context) }
+        val albums = listOf("One", "Two", "Three/CD1", "Four/CD1")
+        for (album in albums) File(storage.folder, album).apply { mkdirs() }.resolve("01.lrc").writeText("[00:01]From $album")
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        // A song from a picked folder only has its file's name as its path.
+        db.trackDao().insertAll(albums.mapIndexed { i, album -> track(i + 1L, "Song", folder = "Music/$album", path = if (i < 2) "01.mp3" else "/x/$album/01.mp3") })
+        val notes = NotesRepository(context, db)
+        assertEquals(4, notes.addLyricsFolder(FolderProvider.TREE))
+        albums.forEachIndexed { i, album -> assertEquals(lyrics(1000L to "From $album"), notes.savedLyrics(i + 1L).first()) }
+        db.close()
+    }
 }
