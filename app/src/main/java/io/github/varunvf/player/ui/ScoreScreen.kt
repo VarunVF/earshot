@@ -186,7 +186,10 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
                 },
             )
         },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = {
+            MessageHost(vm)
+            SnackbarHost(snackbar)
+        },
         bottomBar = {
             val timing = scores.timing
             if (sheet != null && timing != null) {

@@ -10,8 +10,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.data.BackupRepository
 import io.github.varunvf.player.data.SavedScore
@@ -45,7 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** The tab or score of the song that's being practised. */
-class ScoreViewModel(app: Application) : AndroidViewModel(app) {
+class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     private val earshot = app as EarshotApp
     private val shelf = earshot.scores
 

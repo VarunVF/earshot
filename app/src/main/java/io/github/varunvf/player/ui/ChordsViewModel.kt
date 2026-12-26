@@ -1,8 +1,6 @@
 package io.github.varunvf.player.ui
 
 import android.app.Application
-import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.chords.ChordShape
 import io.github.varunvf.player.chords.ChordSheet
@@ -25,7 +23,7 @@ class FoundChords(val saved: SavedChords?) {
 }
 
 /** The chord sheets that the user adds to songs. */
-class ChordsViewModel(app: Application) : AndroidViewModel(app) {
+class ChordsViewModel(app: Application) : EarshotViewModel(app) {
     private val earshot = app as EarshotApp
     private val dao = earshot.database.chordsDao()
 

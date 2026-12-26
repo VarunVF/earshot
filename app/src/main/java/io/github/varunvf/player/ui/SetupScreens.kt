@@ -121,6 +121,7 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
                 navigationIcon = { BackButton(onCancel) },
             )
         },
+        snackbarHost = { MessageHost(vm) },
         bottomBar = {
             if (!permission.denied && !folders.isNullOrEmpty()) {
                 Column(
