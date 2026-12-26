@@ -1,7 +1,9 @@
 package io.github.varunvf.player.data
 
+import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.io.File
@@ -40,6 +42,62 @@ class MigrationTest {
         db.version = version
         return db
     }
+
+    /** Every version there has been, with something in each of its tables. Room itself checks that the tables come out right. */
+    @Test
+    fun updatingFromAnyVersionKeepsEveryRow() {
+        val current = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build().run {
+            openHelper.readableDatabase.version.also { close() }
+        }
+        for (version in 1 until current) {
+            context.deleteDatabase(AppDatabase.FILE_NAME)
+            val before = createOldDatabase(version).use { old ->
+                // The songs come first, as the rest belong to them.
+                val tables = old.tables().sortedBy { listOf("tracks", "playlists", "queues").indexOf(it).let { at -> if (at < 0) 9 else at } }
+                for (table in tables) for (row in 1..2) old.fill(table, row)
+                tables.associateWith { old.rows(it) }
+            }
+
+            val db = AppDatabase.build(context)
+            db.openHelper.writableDatabase
+            db.close()
+            SQLiteDatabase.openDatabase(context.getDatabasePath(AppDatabase.FILE_NAME).path, null, SQLiteDatabase.OPEN_READONLY).use { new ->
+                assertEquals("from $version", current, new.version)
+                for ((table, rows) in before) {
+                    val now = new.rows(table)
+                    rows.forEachIndexed { i, row ->
+                        // Stage notes moved to the songs, and a tempo from before version 7 is taken to be the user's.
+                        for ((column, value) in row - "note") assertEquals("$table.$column from $version", value, now[i][column])
+                    }
+                    // Stage notes became notes, which are the only rows that an update adds.
+                    val moved = if (table == "notes" && version in 5..8) 2 else 0
+                    assertEquals("$table from $version", rows.size + moved, now.size)
+                }
+                if (version in 5..8) assertTrue("from $version", new.rows("notes").map { it["text"] }.containsAll(listOf("note 1", "note 2")))
+            }
+        }
+    }
+
+    private fun SQLiteDatabase.tables(): List<String> =
+        rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('android_metadata', 'room_master_table')", null)
+            .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
+
+    /** Puts something in every column. Ids are 1 and 2, and so is whatever points to them. */
+    private fun SQLiteDatabase.fill(table: String, row: Int) {
+        val values = ContentValues()
+        rawQuery("PRAGMA table_info(`$table`)", null).use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(1)
+                if (c.getString(2) == "INTEGER") values.put(name, row) else values.put(name, "$name $row")
+            }
+        }
+        insertOrThrow(table, null, values)
+    }
+
+    private fun SQLiteDatabase.rows(table: String): List<Map<String, String?>> =
+        rawQuery("SELECT * FROM `$table` ORDER BY 1", null).use { c ->
+            buildList { while (c.moveToNext()) add(c.columnNames.indices.associate { c.getColumnName(it) to c.getString(it) }) }
+        }
 
     @Test
     fun updatingFrom010KeepsTheLibrary() = runBlocking {
