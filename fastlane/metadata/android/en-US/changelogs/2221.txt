@@ -1,0 +1,10 @@
+Fixes for scores, lyrics, backups and small screens.
+
+- Practice opens for songs whose length isn't known
+- Lyrics files go to songs from the same album when others have the same file name
+- Sharing a backup carries on when you turn the phone
+- Choices in dialogs can be scrolled on small screens
+- A score that came with a restored backup shows straight away
+- Earshot says when you've picked more single files than Android can keep
+
+Updating keeps your library.

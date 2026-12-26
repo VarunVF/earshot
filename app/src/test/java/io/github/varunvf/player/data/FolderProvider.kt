@@ -48,7 +48,8 @@ class FolderProvider(val folder: File) : DocumentsProvider() {
 
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<String>?, sortOrder: String?): Cursor {
         if (!folder.exists()) throw FileNotFoundException()
-        return list(names.map { "$TOP/$it" }, projection)
+        val inside = if (parentDocumentId == TOP) names else file(parentDocumentId).list().orEmpty().sorted()
+        return list(inside.map { "$parentDocumentId/$it" }, projection)
     }
 
     private fun list(ids: List<String>, projection: Array<String>?): Cursor {

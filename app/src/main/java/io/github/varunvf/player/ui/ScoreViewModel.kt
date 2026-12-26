@@ -118,7 +118,9 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     private data class Page(val widthPx: Int, val density: Float, val colours: SheetColours, val labelled: Boolean)
 
     fun open(track: Track) {
-        if (this.track?.id == track.id) return
+        // One that wasn't there the last time can have come with a backup.
+        val hasNone = opened && !adding && sheet == null && pages == null
+        if (this.track?.id == track.id && !hasNone) return
         this.track = track
         opened = false
         show(null)
@@ -127,6 +129,7 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
             if (isStillFor(track, score)) {
                 show(score)
                 opened = true
+                onceOpened?.let { add -> onceOpened = null; add() }
             }
         }
         followingTuning?.cancel()
@@ -134,6 +137,9 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     }
 
     private var followingTuning: Job? = null
+
+    /** What the user picked, if Android closed Earshot meanwhile and the song isn't open yet. */
+    private var onceOpened: (() -> Unit)? = null
 
     /** Whether to play a text tab in the song's tuning, rather than the one that its letters say. */
     fun preferSongTuning(prefer: Boolean) {
@@ -187,7 +193,10 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     fun add(text: String) = add("There's no tab in that. It needs a line of dashes for each string") { shelf.add(it, text) }
 
     private fun add(problem: String, fromFile: Boolean = false, added: suspend (Track) -> OpenScore?) {
-        val track = track ?: return
+        val track = track ?: run {
+            onceOpened = { add(problem, fromFile, added) }
+            return
+        }
         viewModelScope.launch {
             adding = true
             val pagesBefore = pages?.sizes?.size
@@ -416,6 +425,7 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
                 val file = withContext(desk) { shelf.sound(track.id, sheet, chosen, timing) { making = it } }
                 earshot.practice.hear(file.toUri(), track.id)
             } catch (e: CancellationException) {
+                if (hearing == null) making = null // It can have got a little further since.
                 throw e
             } catch (_: Exception) {
                 hearing = null

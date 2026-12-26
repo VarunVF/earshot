@@ -27,18 +27,20 @@ fun rememberPractisedSong(vm: MainViewModel, trackId: Long, onBack: () -> Unit, 
     val over = song == null || practice == null
     val shown = remember { mutableStateOf(false) }
     var started by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (vm.practice.state.value?.practice?.trackId != trackId) {
-            started = true
-            vm.startPractising(trackId)
-        }
-    }
     val leave = {
         // Closing practice mode below makes it over while this screen fades out, which mustn't go back a second time.
         shown.value = false
         onLeave()
         if (started) vm.practice.close()
         onBack()
+    }
+    LaunchedEffect(Unit) {
+        if (vm.practice.state.value?.practice?.trackId != trackId) {
+            started = true
+            vm.startPractising(trackId)
+            // Another song has come on since, such as while the tuner was open. There's nothing to show here.
+            if (vm.practice.state.value?.practice?.trackId != trackId) leave()
+        }
     }
     BackHandler { leave() }
     LaunchedEffect(over) { if (over && shown.value) leave() else if (!over) shown.value = true }

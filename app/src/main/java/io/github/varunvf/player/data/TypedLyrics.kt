@@ -71,9 +71,10 @@ fun Lyrics.shifted(byMs: Long): Lyrics {
 }
 
 
-/** Changes a line's words. It keeps its time, and any further lines go after it without one. */
+/** Changes a line's words. It keeps its time, and any further lines go after it without one. Does nothing if the line has gone. */
 fun Lyrics.withWords(index: Int, words: List<String>) =
-    Lyrics(lines.take(index) + lines[index].copy(text = words.first()) + words.drop(1).map { LyricLine(null, it) } + lines.drop(index + 1))
+    if (index !in lines.indices) this
+    else Lyrics(lines.take(index) + lines[index].copy(text = words.first()) + words.drop(1).map { LyricLine(null, it) } + lines.drop(index + 1))
 
 /** Puts lines in before the one at [index]. They have no times, and every other line keeps its own. */
 fun Lyrics.withLines(index: Int, words: List<String>) = Lyrics(lines.take(index) + words.map { LyricLine(null, it) } + lines.drop(index))

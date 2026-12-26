@@ -192,4 +192,22 @@ class TurnedPhoneTest {
         app.practice.detach()
         player.release()
     }
+
+    @Test
+    fun `a song of unknown length can have sections`() {
+        val song = track(1, "Tide", durationMs = 0)
+        runBlocking {
+            app.database.trackDao().insertAll(listOf(song))
+            app.database.practiceDao().saveSection(Section(0, 1, "Verse", 10_000, 20_000))
+        }
+        val player = ExoPlayer.Builder(app).build()
+        player.setMediaItem(MediaItem.Builder().setMediaId("1").setUri("asset:///none").build())
+        app.practice.attach(player)
+        app.livePlayer = player
+        show { PracticePane(vm, song) { 0 } }
+        waitFor("Verse")
+        app.livePlayer = null
+        app.practice.detach()
+        player.release()
+    }
 }

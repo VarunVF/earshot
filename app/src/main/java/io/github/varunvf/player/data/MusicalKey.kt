@@ -63,7 +63,7 @@ data class TempoAndKey(val bpm: Int? = null, val key: MusicalKey? = null) {
                 }
                 if (value == null) continue
                 when (name.uppercase()) {
-                    in tempoTags -> bpm = bpm ?: value.trim().replace(',', '.').toFloatOrNull()?.roundToInt()?.takeIf { it in 30..300 }
+                    in tempoTags -> bpm = bpm ?: value.trim().replace(',', '.').toFloatOrNull()?.takeIf { it.isFinite() }?.roundToInt()?.takeIf { it in 30..300 }
                     in keyTags -> key = key ?: MusicalKey.parse(value)
                 }
             }

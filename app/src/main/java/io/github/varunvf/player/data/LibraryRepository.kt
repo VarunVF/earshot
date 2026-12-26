@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import androidx.room.withTransaction
@@ -32,6 +33,11 @@ data class ScanReview(
     val leftOut: List<FoundAudio>,
     val missing: List<Track>,
 )
+
+/** Android can't keep access to more than [most] files and folders that were picked. */
+class TooManyFilesException(val most: Int) : Exception()
+
+private val MOST_KEPT = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) 512 else 128
 
 /** What came of adding a folder. */
 data class AddedFolder(
@@ -200,8 +206,13 @@ class LibraryRepository(
     private suspend fun <T> exclusive(block: suspend () -> T): T =
         withContext(Dispatchers.IO) { lock.withLock { block() } }
 
-    /** Adds files the user picked with the system file picker, keeping access after reboots. */
+    /**
+     * Adds files the user picked with the system file picker, keeping access after reboots. Throws [TooManyFilesException]
+     * if Android wouldn't keep access to them all, as it would then forget the first ones without a word.
+     */
     suspend fun addPickedFiles(uris: List<Uri>): Int = withContext(Dispatchers.IO) {
+        val kept = context.contentResolver.persistedUriPermissions.mapTo(HashSet()) { it.uri }
+        if ((kept + uris).size > MOST_KEPT) throw TooManyFilesException(MOST_KEPT)
         val picked = uris.mapNotNull { uri ->
             keepAccess(uri)
             val file = describe(uri)

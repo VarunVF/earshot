@@ -103,8 +103,8 @@ class ScoreShelf(
 
     private suspend fun addSheet(track: Track, file: ByteArray): OpenSheet {
         val known = scores.get(track.id)
-        if (known?.file == nameOf(file) && fileBytes(known.file) == null) {
-            // Android's own backup leaves files out. This is it coming back, and its bars were kept.
+        if (known?.file == nameOf(file)) {
+            // The same one again, so its bars stay where they are. Android's own backup leaves files out, and this brings it back.
             val opened = read(file, known, track)
             save(file)
             return opened

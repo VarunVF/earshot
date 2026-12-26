@@ -57,7 +57,9 @@ import io.github.varunvf.player.playback.PlayerUiState
 import io.github.varunvf.player.playback.toMediaItem
 import io.github.varunvf.player.score.BarMark
 import io.github.varunvf.player.ui.theme.EarshotTheme
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.GZIPOutputStream
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
@@ -464,5 +466,34 @@ class ScoreScreenTest {
         assertEquals("times asked while hidden", 0, asked - before)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         until { asked - before > 20 }
+    }
+
+    @Test
+    fun `shows a score that came with a backup since`() {
+        val saved = runBlocking { app.database.scoreDao().getAll().single() }
+        scores.remove()
+        until { scores.sheet == null && runBlocking { app.database.scoreDao().getAll().isEmpty() } }
+        runBlocking { app.database.scoreDao().save(saved) }
+        app.scores.unpack(ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(File(app.cacheDir, "Harbour Steps.gp").readBytes()) } }.toByteArray())
+        opened++
+        until { scores.sheet != null }
+    }
+
+    @Test
+    fun `adds what was picked before the score was open again`() {
+        val again = ScoreViewModel(app)
+        again.add("e|--0--1--3--|\nB|-----------|\nG|-----------|\nD|-----------|\nA|-----------|\nE|-----------|")
+        again.open(song)
+        until { again.text != null }
+    }
+
+    @Test
+    fun `the same file again keeps its bars where they are`() {
+        val marks = listOf(BarMark(0, 4000.0))
+        runBlocking {
+            app.scores.saveMarks(song.id, marks)
+            app.scores.add(song, listOf(Uri.fromFile(File(app.cacheDir, "Harbour Steps.gp"))))
+            assertEquals(marks, app.scores.open(song)?.saved?.marks?.let(BarMark::read))
+        }
     }
 }

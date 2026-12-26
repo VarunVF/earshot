@@ -52,6 +52,7 @@ class NewDetailsTest {
     fun readsTempoAndKeyFromEitherKindOfTag() {
         val id3 = listOf(TextInformationFrame("TBPM", null, listOf("127.6")), TextInformationFrame("TKEY", null, listOf("Ebm")))
         assertEquals(TempoAndKey(128, MusicalKey(3, minor = true)), TempoAndKey.from(id3))
+        assertEquals(TempoAndKey(null, null), TempoAndKey.from(listOf(VorbisComment("bpm", "NaN"))))
         val vorbis = listOf(VorbisComment("bpm", "0"), VorbisComment("INITIALKEY", "G"))
         assertEquals(TempoAndKey(null, MusicalKey(7, minor = false)), TempoAndKey.from(vorbis))
     }

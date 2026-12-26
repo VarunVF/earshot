@@ -47,17 +47,23 @@ class NotesRepository(private val context: Context, database: AppDatabase) {
 
     /**
      * Finds the .lrc files in a folder and those inside it, and adds each to the song with the
-     * same file name. Lyrics that the user typed or timed stay. Returns how many songs got lyrics.
+     * same file name. Where several have it, such as the first songs of two albums, the folders they're in decide.
+     * Lyrics that the user typed or timed stay. Returns how many songs got lyrics.
      */
     suspend fun addLyricsFolder(tree: Uri): Int = withContext(Dispatchers.IO) {
         val typed = lyrics.getAll().filter { it.typed }.mapTo(HashSet()) { it.trackId }
         val songs = tracks.getLibrary().filter { it.path != null && it.id !in typed }.groupBy { baseName(it.path!!) }
         val found = ArrayList<SavedLyrics>()
-        for (file in DocumentTree.files(context, tree)) {
-            if (!file.name.endsWith(".lrc", ignoreCase = true)) continue
-            val matches = songs[baseName(file.name)] ?: continue
-            val text = runCatching { readLyrics(file.uri) }.getOrNull()
-            if (text != null) matches.mapTo(found) { SavedLyrics(it.id, text) }
+        val files = DocumentTree.files(context, tree).filter { it.name.endsWith(".lrc", ignoreCase = true) }.groupBy { baseName(it.name) }
+        for ((name, alike) in files) {
+            val matches = songs[name] ?: continue
+            for (file in alike) {
+                val near = matches.filter { folderName(it.path!!.substringBeforeLast('/', "")) == folderName(file.folder) }
+                val its = near.ifEmpty { if (alike.size == 1) matches else emptyList() }
+                if (its.isEmpty()) continue
+                val text = runCatching { readLyrics(file.uri) }.getOrNull()
+                if (text != null) its.mapTo(found) { SavedLyrics(it.id, text) }
+            }
         }
         val unique = found.distinctBy { it.trackId }
         lyrics.saveAll(unique)
@@ -65,6 +71,8 @@ class NotesRepository(private val context: Context, database: AppDatabase) {
     }
 
     private fun baseName(path: String) = path.substringAfterLast('/').substringBeforeLast('.').lowercase()
+
+    private fun folderName(path: String) = path.trimEnd('/').substringAfterLast('/').lowercase()
 
     /** The file's text, or null if it isn't lyrics. */
     private fun readLyrics(uri: Uri): String? {
