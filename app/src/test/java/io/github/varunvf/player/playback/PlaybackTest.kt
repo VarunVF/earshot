@@ -789,7 +789,15 @@ class PlaybackTest {
     private fun countingKeeper(heard: MutableList<Hearing>): PlaybackKeeper {
         var time = 0L
         var starts = 0L
-        return PlaybackKeeper(player, queues, scope, onPlayed = {}, onHeard = { heard += it }, clock = { time += 10_000; time }, now = { ++starts })
+        return PlaybackKeeper(player, queues, scope, onPlayed = {}, onHeard = { heard += it }, onTick = { ticks++ }, clock = { time += 10_000; time }, now = { ++starts })
+    }
+
+    private var ticks = 0
+
+    /** Until the keeper has noticed that music plays, however far the player has got by then. */
+    private fun hearSome() {
+        val before = ticks
+        until { ticks > before }
     }
 
     @Test
@@ -800,10 +808,11 @@ class PlaybackTest {
         load(songs[1])
         practice.attach(player)
         player.play()
-        until { player.currentPosition > 3_000 }
-        practice.hear(Uri.parse(song(9, 100).uri))
-        val from = player.currentPosition // Further on than that, as it's quick here.
-        until { player.currentPosition > from + 3_000 }
+        hearSome()
+        val part = Uri.parse(song(9, 100).uri)
+        practice.hear(part)
+        until { player.currentMediaItem?.localConfiguration?.uri == part }
+        hearSome()
         keeper.release()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1, heard.map { it.startedAt }.distinct().size)
@@ -816,9 +825,10 @@ class PlaybackTest {
         player.addListener(keeper)
         load(songs[1], songs[1])
         player.play()
-        until { player.currentPosition > 6_500 }
+        hearSome()
         player.seekToNextMediaItem()
-        until { player.currentMediaItemIndex == 1 && player.currentPosition > 6_500 }
+        until { player.currentMediaItemIndex == 1 }
+        hearSome()
         keeper.release()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(2, heard.map { it.startedAt }.distinct().size)
