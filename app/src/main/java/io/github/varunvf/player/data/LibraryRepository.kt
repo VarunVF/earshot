@@ -276,13 +276,19 @@ class LibraryRepository(
         val left = files.filterNot { inLibrary(it.uri.toString(), it.name, it.sizeBytes) }
         val byAddress = left.associateBy { it.uri.toString() }
         val byName = left.groupBy { it.name to it.sizeBytes }
+        val removed = all.filter { it.isRemoved && !it.comesBack }
+        val found = HashMap<Long, DocumentFile>()
         val claimed = HashSet<Uri>()
-        return all.filter { it.isRemoved && !it.comesBack }.mapNotNull { song ->
-            val file = byAddress[song.uri]?.takeIf { claimed.add(it.uri) }
-                ?: byName[song.fileName to song.sizeBytes]?.firstOrNull { claimed.add(it.uri) }
-                ?: return@mapNotNull null
-            RemovedFile(song.id, file.uri.toString(), file.folder, file.name)
+        fun pass(candidates: (Track) -> List<DocumentFile>) {
+            for (song in removed) {
+                if (song.id !in found) candidates(song).firstOrNull { claimed.add(it.uri) }?.let { found[song.id] = it }
+            }
         }
+        // Copies of a file look the same, so the songs that surely had these files choose before the others.
+        pass { listOfNotNull(byAddress[it.uri]) }
+        pass { song -> byName[song.fileName to song.sizeBytes].orEmpty().filter { it.folder == song.folder } }
+        pass { byName[it.fileName to it.sizeBytes].orEmpty() }
+        return found.map { (id, file) -> RemovedFile(id, file.uri.toString(), file.folder, file.name) }
     }
 
     /** Brings back songs that [addPickedFolder] left out. Returns how many came back. */

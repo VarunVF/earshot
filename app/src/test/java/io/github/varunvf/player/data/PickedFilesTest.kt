@@ -109,6 +109,27 @@ class PickedFilesTest {
         assertEquals(0, library.bringBackFrom(result.removed))
     }
 
+    /** Copies look the same, so a file goes to the song it was before, and then to one from its folder. */
+    @Test
+    fun aFolderOffersTheRemovedCopiesThatWereInIt() = runBlocking {
+        fillFolder("Tide.ogg")
+        fillFolder("Lune.ogg")
+        val address = DocumentTree.files(context, FolderProvider.TREE).single { it.name == "Tide.ogg" }.uri.toString()
+        db.trackDao().insertAll(
+            listOf(
+                waiting(1, "Tide.ogg"),
+                track(2, "Tide", path = "Tide.ogg", uri = address, source = SOURCE_PICKED, sizeBytes = file.length()),
+                track(3, "Lune", path = "Music/Lune.ogg", folder = "Music", sizeBytes = file.length()),
+                track(4, "Lune", path = "Documents/Earshot/Lune.ogg", folder = "Documents/Earshot", sizeBytes = file.length()),
+            ),
+        )
+        db.trackDao().setRemoved(listOf(1, 2, 3, 4), 5)
+        val removed = library.addPickedFolder(FolderProvider.TREE).removed
+        assertEquals(setOf(2L, 4L), removed.mapTo(HashSet()) { it.trackId })
+        assertEquals(2, library.bringBackFrom(removed))
+        assertEquals(setOf(2L, 4L), db.trackDao().getLibrary().mapTo(HashSet()) { it.id })
+    }
+
     @Test
     fun pickingTheFileOfARemovedSongBringsThatOneBackWhenACopyWaitsForItsFile() = runBlocking {
         db.trackDao().insertAll(

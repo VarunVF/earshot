@@ -373,6 +373,22 @@ class LibraryFlowTest {
         assertEquals(listOf("Harbour", "Lune"), songs.map { it.title })
     }
 
+    /** Removing two copies of a song says the same thing twice, and the message stays up. */
+    @Test
+    fun undoesTheLatestOfTwoRemovalsThatReadTheSame() {
+        runBlocking { app.database.trackDao().insertAll(listOf(track(4, "Tide", path = "Music/Tide.mp3"))) }
+        val copies = runBlocking { app.database.trackDao().getAll() }.filter { it.title == "Tide" }.sortedBy { it.id }
+        waitFor("Harbour")
+        for (copy in copies) {
+            vm.removeFromLibrary(listOf(copy))
+            compose.waitUntil(5_000) { runBlocking { app.database.trackDao().getLibrary() }.none { it.id == copy.id } }
+            waitFor("Undo")
+        }
+        tap("Undo")
+        compose.waitUntil(5_000) { runBlocking { app.database.trackDao().getLibrary() }.any { it.title == "Tide" } }
+        assertEquals(4L, runBlocking { app.database.trackDao().getLibrary() }.single { it.title == "Tide" }.id)
+    }
+
     @Test
     fun offersRemovedSongsWhenTheirFolderIsAdded() {
         val storage = FolderProvider(File(app.filesDir, "Earshot")).apply { register(app) }

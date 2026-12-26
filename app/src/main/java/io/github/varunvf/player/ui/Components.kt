@@ -138,7 +138,8 @@ fun MessageHost(vm: MainViewModel) {
                 duration = if (undo != null) SnackbarDuration.Long else SnackbarDuration.Short,
             )
             vm.message = null
-            if (result == SnackbarResult.ActionPerformed) undo?.action()
+            // Looked up again, as something later can have said the same while this was showing.
+            if (result == SnackbarResult.ActionPerformed) vm.undoFor(it)?.action?.invoke()
         }
     }
     SnackbarHost(snackbar)
