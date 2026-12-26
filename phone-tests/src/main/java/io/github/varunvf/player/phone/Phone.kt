@@ -247,6 +247,8 @@ class Phone : TestRule {
     fun type(text: String) {
         val box = By.pkg(app).clazz("android.widget.EditText")
         waitFor(USUAL_MS) { device.findObject(box)?.also { it.text = text } } ?: throw AssertionError("There's no box to type in")
+        // The keyboard can take a while to come up, and moves the dialog when it does. A tap at that moment would miss.
+        waitFor(SHORT_MS) { device.findObject(By.pkg(Pattern.compile(".*inputmethod.*"))) }
     }
 
     fun menu(of: String, item: String) {
