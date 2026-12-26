@@ -100,14 +100,17 @@ class PlaybackServiceTest {
         val dao = app.database.queueDao()
         connection.release()
         service.destroy()
-        runBlocking {
+        // Without blocking, as the service may still be writing down the queue's place, which needs this thread to finish.
+        val saved = app.scope.async {
             songs.forEach { app.database.trackDao().releaseUri(it.id) }
             val queue = checkNotNull(app.queues.start("All songs", asNew = false))
             app.queues.changeTracks(queue, listOf(1, 2, 3))
             app.queues.savePlace(queue, 1, 61_000, shuffle = false, repeatMode = Player.REPEAT_MODE_OFF)
             // A headset's button would start a player that can't play anything.
-            assertEquals(false, app.queues.hasSomethingToPlay())
+            app.queues.hasSomethingToPlay()
         }
+        waitUntil("the queue is saved") { saved.isCompleted }
+        assertEquals(false, runBlocking { saved.await() })
         startService()
         connection = PlayerConnection(app, app.queues, app.practice, app.scope)
         waitUntil("the queue is back") { connection.queue.value.size == 3 }
