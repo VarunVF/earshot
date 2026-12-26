@@ -1,0 +1,5 @@
+The play button on your headset now carries on with your music as you left it.
+
+- If you'd closed Earshot, starting it again from a headset or the notification area turned shuffle and repeat off. They now stay on
+
+Updating keeps your library.
