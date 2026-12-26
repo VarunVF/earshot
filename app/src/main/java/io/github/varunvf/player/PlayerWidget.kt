@@ -12,8 +12,11 @@ import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Shader
+import android.os.Build
+import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
+import android.util.SizeF
 import android.view.KeyEvent
 import android.view.View
 import android.widget.RemoteViews
@@ -32,8 +35,14 @@ class PlayerWidget : AppWidgetProvider() {
         refresh(context)?.let(::stayAwakeFor)
     }
 
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) {
+        // Newer versions pick between the two heights by themselves.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) refresh(context)?.let(::stayAwakeFor)
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
+        if (intent.action == ACTION_GO_TO) return goTo(context, intent.getFloatExtra(EXTRA_PLAYED, 0f))
         val forward = when (intent.action) {
             ACTION_PREVIOUS -> false
             ACTION_NEXT -> true
@@ -54,6 +63,24 @@ class PlayerWidget : AppWidgetProvider() {
         )
     }
 
+    /** Moves to a part of the song, from 0 to 1. */
+    private fun goTo(context: Context, played: Float) {
+        val app = context.applicationContext as EarshotApp
+        val player = app.livePlayer?.takeIf { it.mediaItemCount > 0 }
+        if (player != null) {
+            if (player.duration <= 0) return // It isn't known until the song has loaded.
+            player.seekTo((player.duration * played).toLong())
+            refresh(app)?.let(::stayAwakeFor)
+            return
+        }
+        stayAwakeFor(
+            app.scope.launch {
+                app.queues.moveTo(played)
+                refresh(app)?.join()
+            },
+        )
+    }
+
     /** Android can close the app as soon as a broadcast has been handled, so this says to wait. */
     private fun stayAwakeFor(job: Job) {
         val pending = goAsync() ?: return
@@ -63,6 +90,16 @@ class PlayerWidget : AppWidgetProvider() {
     companion object {
         private const val ACTION_PREVIOUS = "io.github.varunvf.player.widget.PREVIOUS"
         private const val ACTION_NEXT = "io.github.varunvf.player.widget.NEXT"
+
+        private const val ACTION_GO_TO = "io.github.varunvf.player.widget.GO_TO"
+        private const val EXTRA_PLAYED = "played"
+
+        /** How many places there are to tap along the line. */
+        internal const val PARTS = 20
+        private const val FIRST_PART = 100
+
+        /** The least height with room for the song, the line, and a gap between them. */
+        private const val TALL_DP = 80
 
         /** Redraws every copy of the widget. Call it on the main thread. */
         fun refresh(context: Context): Job? {
@@ -80,7 +117,19 @@ class PlayerWidget : AppWidgetProvider() {
                 val track = outside ?: if (playingId != null) app.database.trackDao().get(playingId) else saved?.run { tracks.getOrNull(queue.currentIndex) }
                 val played = fraction(saved?.queue?.positionMs ?: position, track?.durationMs ?: 0)
                 val cover = track?.let { app.covers.load(it, CoverSize.Row).bitmap?.let(::rounded) }
-                manager.updateAppWidget(widgets, views(app, track?.title, track?.artist, cover, playing, played))
+                fun views(tall: Boolean) = views(app, track?.title, track?.artist, cover, playing, played, tall)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val sizes = mapOf(SizeF(100f, 40f) to views(tall = false), SizeF(100f, TALL_DP.toFloat()) to views(tall = true))
+                    manager.updateAppWidget(widgets, RemoteViews(sizes))
+                } else {
+                    for (id in manager.getAppWidgetIds(widgets)) {
+                        val options = manager.getAppWidgetOptions(id)
+                        // Widgets are at their lowest with the phone on its side.
+                        val onSide = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)
+                        val upright = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+                        manager.updateAppWidget(id, RemoteViews(views(onSide >= TALL_DP), views(upright >= TALL_DP)))
+                    }
+                }
             }
         }
 
@@ -100,13 +149,18 @@ class PlayerWidget : AppWidgetProvider() {
             return image
         }
 
-        internal fun views(context: Context, title: String?, artist: String?, cover: Bitmap?, playing: Boolean, played: Float) =
-            RemoteViews(context.packageName, R.layout.widget_player).apply {
+        internal fun views(context: Context, title: String?, artist: String?, cover: Bitmap?, playing: Boolean, played: Float, tall: Boolean) =
+            RemoteViews(context.packageName, if (tall) R.layout.widget_player else R.layout.widget_player_short).apply {
                 setTextViewText(R.id.widget_title, title ?: context.getString(R.string.app_name))
                 val under = artist ?: if (title == null) context.getString(R.string.widget_idle) else null
                 setTextViewText(R.id.widget_artist, under.orEmpty())
                 setViewVisibility(R.id.widget_artist, if (under == null) View.GONE else View.VISIBLE)
-                setProgressBar(R.id.widget_line, 1000, (played * 1000).toInt(), false)
+                // The playhead shows from 1 up, so not without a song.
+                setProgressBar(R.id.widget_line, 1000, if (title == null) 0 else (played * 1000).toInt().coerceAtLeast(1), false)
+                if (tall) {
+                    removeAllViews(R.id.widget_parts)
+                    if (title != null) for (part in 0 until PARTS) addView(R.id.widget_parts, partOfLine(context, part))
+                }
                 if (cover != null) setImageViewBitmap(R.id.widget_cover, cover)
                 else setImageViewResource(R.id.widget_cover, R.drawable.widget_cover)
                 setImageViewResource(R.id.widget_play, if (playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play)
@@ -114,11 +168,20 @@ class PlayerWidget : AppWidgetProvider() {
                     R.id.widget_play,
                     context.getString(if (playing) R.string.widget_pause else R.string.widget_play),
                 )
-                setOnClickPendingIntent(R.id.widget_root, openApp(context))
+                setOnClickPendingIntent(R.id.widget_open, openApp(context))
                 setOnClickPendingIntent(R.id.widget_play, playPause(context))
                 setOnClickPendingIntent(R.id.widget_previous, action(context, ACTION_PREVIOUS))
                 setOnClickPendingIntent(R.id.widget_next, action(context, ACTION_NEXT))
             }
+
+        /** A place to tap, which goes to the middle of its part of the song. The first goes to the start. */
+        private fun partOfLine(context: Context, part: Int) = RemoteViews(context.packageName, R.layout.widget_part).apply {
+            val played = if (part == 0) 0f else (part + 0.5f) / PARTS
+            val go = Intent(context, PlayerWidget::class.java).setAction(ACTION_GO_TO).putExtra(EXTRA_PLAYED, played)
+            val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            // Android tells these apart by their number, not by what they carry.
+            setOnClickPendingIntent(R.id.widget_part, PendingIntent.getBroadcast(context, FIRST_PART + part, go, flags))
+        }
 
         private fun openApp(context: Context) =
             PendingIntent.getActivity(context, 1, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)

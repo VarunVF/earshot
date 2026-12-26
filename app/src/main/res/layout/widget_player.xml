@@ -1,107 +1,50 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Looks like the mini-player in the app (MiniPlayer in Components.kt). Keep the two alike.
-     Only the border is left out: a widget sits on a wallpaper, and launchers cut its corners to their own shape. -->
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     Only the border is left out: a widget sits on a wallpaper, and launchers cut its corners to their own shape.
+     PlayerWidget.TALL_DP is the least height that this fits in. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_background"
     android:clipToOutline="true"
+    android:orientation="vertical"
     tools:ignore="UnusedAttribute">
 
-    <LinearLayout
+    <include
+        layout="@layout/widget_row"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:baselineAligned="false"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="10dp"
-        android:paddingEnd="4dp"
-        android:paddingBottom="6dp">
+        android:layout_height="0dp"
+        android:layout_weight="1" />
 
-        <ImageView
-            android:id="@+id/widget_cover"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+    <!-- A tap that just misses the line lands in the margin above it, which does nothing. -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="30dp"
+        android:layout_marginTop="6dp">
+
+        <ProgressBar
+            android:id="@+id/widget_line"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="12dp"
+            android:layout_marginBottom="6dp"
+            android:layout_gravity="bottom"
             android:importantForAccessibility="no"
-            android:scaleType="fitCenter"
-            android:src="@drawable/widget_cover" />
+            android:layoutDirection="ltr"
+            android:max="1000"
+            android:minHeight="12dp"
+            android:paddingHorizontal="@dimen/widget_line_inset"
+            android:progressDrawable="@drawable/widget_line" />
 
+        <!-- Widgets can't be dragged sideways, so PlayerWidget fills this with places to tap. -->
         <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="12dp"
-            android:layout_marginEnd="8dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
-
-            <!-- A long title only scrolls while it has the focus, so it takes it as the widget is made. -->
-            <TextView
-                android:id="@+id/widget_title"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="marquee"
-                android:fadingEdgeLength="8dp"
-                android:focusable="true"
-                android:focusableInTouchMode="true"
-                android:fontFamily="sans-serif-medium"
-                android:marqueeRepeatLimit="marquee_forever"
-                android:requiresFadingEdge="horizontal"
-                android:singleLine="true"
-                android:text="@string/app_name"
-                android:textColor="@color/widget_text"
-                android:textSize="14sp">
-
-                <requestFocus />
-            </TextView>
-
-            <TextView
-                android:id="@+id/widget_artist"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="@string/widget_idle"
-                android:textColor="@color/widget_text_quiet"
-                android:textSize="12sp" />
-        </LinearLayout>
-
-        <ImageButton
-            android:id="@+id/widget_previous"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/widget_previous"
-            android:src="@drawable/ic_widget_previous" />
-
-        <ImageButton
-            android:id="@+id/widget_play"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/widget_play"
-            android:src="@drawable/ic_widget_play" />
-
-        <ImageButton
-            android:id="@+id/widget_next"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/widget_next"
-            android:src="@drawable/ic_widget_next" />
-    </LinearLayout>
-
-    <ProgressBar
-        android:id="@+id/widget_line"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="3dp"
-        android:layout_gravity="bottom"
-        android:layout_marginHorizontal="@dimen/widget_line_inset"
-        android:layout_marginBottom="3dp"
-        android:importantForAccessibility="no"
-        android:max="1000"
-        android:minHeight="3dp"
-        android:progressDrawable="@drawable/widget_line" />
-</FrameLayout>
+            android:id="@+id/widget_parts"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:baselineAligned="false"
+            android:layoutDirection="ltr"
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/widget_line_inset" />
+    </FrameLayout>
+</LinearLayout>

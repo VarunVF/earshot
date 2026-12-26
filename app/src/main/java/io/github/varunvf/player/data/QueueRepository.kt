@@ -99,6 +99,13 @@ class QueueRepository(private val dao: QueueDao) {
         dao.savePlace(queue.id, index, 0, queue.shuffle, queue.repeatMode)
     }
 
+    /** Moves to a part of the song that plays next, from 0 to 1, while there's no player to do it. */
+    suspend fun moveTo(played: Float) = lock.withLock {
+        val queue = dao.lastUsed() ?: return@withLock
+        val song = dao.tracks(queue.id).getOrNull(queue.currentIndex) ?: return@withLock
+        dao.savePlace(queue.id, queue.currentIndex, (song.durationMs * played).toLong(), queue.shuffle, queue.repeatMode)
+    }
+
     /** The current queue can't be deleted, only replaced. */
     suspend fun delete(id: Long) = lock.withLock { if (id != activeId) dao.delete(id) }
 

@@ -1,6 +1,8 @@
-Makes the mini-player easier to see.
+Move through a song from the mini-player and the widget.
 
-- The line that shows how far a song has got no longer starts under the rounded corner, and a faint line behind it shows how much is left. The home screen widget has it too
-- A thin border sets the mini-player apart from the list behind it
+- Drag the playhead on the mini-player. The time shows as you go
+- Tap along the line on the widget to go to that part. On a short widget the line only shows the position
+- Only the cover and title of the widget open Earshot now, so near misses do nothing
+- The line stays clear of the corners and shows how much is left, and a thin border sets the mini-player apart
 
 Updating keeps your library.
