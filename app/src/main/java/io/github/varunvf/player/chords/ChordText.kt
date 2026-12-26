@@ -24,7 +24,8 @@ object ChordText {
     /** How to sing the words, not words to sing. */
     private val note = Regex("""^\((spoken|whispered|shouted|softly|quietly|hummed|humming|clapping)\)$""", RegexOption.IGNORE_CASE)
     /** Such as "(hold)" after the chords. */
-    private val remark = Regex("""\s\(([^()]*[a-zA-Z]{2,}[^()]*)\)$""")
+    private val remark = Regex("""\s\(([^()]*)\)$""")
+    private val word = Regex("[a-zA-Z]{2}")
     private val token = Regex("""[^\s|]+""")
     /** What people put between chords to show beats and repeats. */
     private val filler = Regex("""^(?:[-–—/.:%*~,]+|\(?[xX]\s?\d{1,2}\)?|\(?\d{1,2}\s?[xX]\)?)$""")
@@ -97,7 +98,7 @@ object ChordText {
                     line = rest
                 }
             }
-            remark.find(line)?.let { found ->
+            remark.find(line)?.takeIf { word.containsMatchIn(it.groupValues[1]) }?.let { found ->
                 val rest = line.take(found.range.first).trimEnd()
                 if (!Chord.isName(found.groupValues[1]) && chordsAlone(rest) != null) {
                     letGo()
@@ -137,7 +138,7 @@ object ChordText {
     }
 
     /** Whether [next] is the rest of a line that was too long for the screen it was copied from. */
-    private fun goesOn(before: String, next: String) = before.isNotEmpty() && !before.startsWith('[') && before.last() !in ".!?" && next.first().isLowerCase()
+    private fun goesOn(before: String, next: String) = before.isNotEmpty() && !before.startsWith('[') && before.last() !in ".!?" && next.firstOrNull()?.isLowerCase() == true
 
     /** Writes a sheet with the chords above the words, so that [read] gives the same again. */
     fun write(sheet: ChordSheet): String = sheet.lines.joinToString("\n") { line ->
