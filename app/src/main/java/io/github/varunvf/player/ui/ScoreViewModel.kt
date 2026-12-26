@@ -40,6 +40,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /** The tab or score of the song that's being practised. */
@@ -326,16 +328,23 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     fun listen() {
         val sheet = sheet ?: return
         val track = track ?: return
-        if (listening) return
-        listening = true
-        viewModelScope.launch {
-            val found = try {
-                earshot.waveforms.onsets(track)?.let { onsets ->
-                    val pitches = earshot.waveforms.pitches(track)
-                    withContext(Dispatchers.Default) { LineUp.find(sheet.bars, sheet.notes, onsets, pitches, sheet.bpm, onsets.tempo()) }
+        if (listening && listeningTo === sheet) return
+        listeningTo = sheet
+        lining?.cancel()
+        lining = viewModelScope.launch {
+            // Two at once could take too much memory, and one that's been cancelled still takes a while to stop.
+            val found = oneAtATime.withLock {
+                listening = true
+                try {
+                    earshot.waveforms.onsets(track)?.let { onsets ->
+                        val pitches = earshot.waveforms.pitches(track)
+                        withContext(Dispatchers.Default) { LineUp.find(sheet.bars, sheet.notes, onsets, pitches, sheet.bpm, onsets.tempo()) }
+                    }
+                } catch (_: OutOfMemoryError) {
+                    null // Long songs with many bars need a lot.
+                } finally {
+                    listening = false
                 }
-            } finally {
-                listening = false
             }
             if (this@ScoreViewModel.sheet !== sheet) return@launch
             if (found == null) message = "Earshot couldn't match this to the song. Line it up by hand below"
@@ -345,6 +354,10 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
             }
         }
     }
+
+    private val oneAtATime = Mutex()
+    private var lining: Job? = null
+    private var listeningTo: Sheet? = null
 
     /** Says that a bar starts at [songMs]. Marks after the first two keep the ones already there. */
     fun markBar(played: Int, songMs: Double) {

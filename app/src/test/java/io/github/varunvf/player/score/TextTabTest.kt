@@ -46,7 +46,7 @@ class TextTabTest {
         fun played(line: String) = Regex("""\((.*?)\)\.\d+""").findAll(bars(onG(line.padEnd(24, '-'))).single()).map { it.groupValues[1] }.toList()
         assertEquals(listOf("5.3{h}", "7.3{h}", "5.3"), played("5h7p5"))
         assertEquals(listOf("5.3{sl}", "7.3{ss}", "9.3{sod}"), played("5/7s9\\"))
-        assertEquals(listOf("7.3{sib}", "12.3{nh}", "3.3{gh}", "x.3"), played("/7--<12>--(3)--x"))
+        assertEquals(listOf("7.3{sib}", "12.3{nh}", "3.3{g}", "x.3"), played("/7--<12>--(3)--x"))
         assertEquals(listOf("7.3{b (0 4)}", "7.3{b (0 2 0)}", "5.3{v}"), played("7b9---7b8r7---5~~"))
     }
 

@@ -42,6 +42,16 @@ data class SheetNote(val part: Int, val startMs: Double, val endMs: Double, val 
 /** Colours for drawing a score, as Android colour numbers. */
 data class SheetColours(val notes: Int, val lines: Int, val quiet: Int)
 
+/** alphaTab couldn't read or play something. */
+class ScoreException(cause: Throwable) : Exception(cause)
+
+/** What alphaTab throws is neither an [Exception] nor an [Error], so it would get past everything that expects one of those. */
+private inline fun <T> catchable(work: () -> T): T = try {
+    work()
+} catch (e: Throwable) {
+    throw if (e is Exception || e is Error) e else ScoreException(e)
+}
+
 /** A tab or score. Not for use from several threads at once, apart from what's read when it's made. */
 class Sheet private constructor(private val score: Score) {
     val title: String = score.title
@@ -101,7 +111,7 @@ class Sheet private constructor(private val score: Score) {
      */
     fun layOut(
         context: Context, part: Int, notation: Notation, widthPx: Int, density: Float, colours: SheetColours, labelled: Boolean = false,
-    ): SheetLayout {
+    ): SheetLayout = catchable {
         SheetCanvas.register(context)
         val settings = Settings()
         settings.core.engine = SheetCanvas.ENGINE
@@ -164,14 +174,14 @@ class Sheet private constructor(private val score: Score) {
             }
             if (stops.size == here) stops += Stop(bars[played].startMs, box.left, played)
         }
-        return SheetLayout(renderer, widthPx, height.toInt(), pieces.sortedBy { it.y }, boxes, stops, bars, headings)
+        SheetLayout(renderer, widthPx, height.toInt(), pieces.sortedBy { it.y }, boxes, stops, bars, headings)
     }
 
     /**
      * Plays some of the [parts], by their numbers, on a synthesizer into a WAV file, lined up so that it can take the
      * recording's place.
      */
-    fun play(context: Context, parts: Set<Int>, timing: ScoreTiming, into: File, onProgress: (Float) -> Unit = {}, checkActive: () -> Unit = {}) {
+    fun play(context: Context, parts: Set<Int>, timing: ScoreTiming, into: File, onProgress: (Float) -> Unit = {}, checkActive: () -> Unit = {}) = catchable {
         // A mark at every bar, counted from the first one: the synthesizer always starts there.
         val startsAt = timing.songMs(bars.first().startMs)
         val marks = TabList<FlatSyncPoint>()
@@ -250,12 +260,12 @@ class Sheet private constructor(private val score: Score) {
         private const val CHUNK_MS = 500.0
 
         /** Reads a Guitar Pro, MusicXML or text tab file. Throws if it isn't one. */
-        fun read(bytes: ByteArray, text: () -> String? = { null }): Sheet {
+        fun read(bytes: ByteArray, text: () -> String? = { null }): Sheet = catchable {
             Logger.logLevel = LogLevel.None
             val known = runCatching { ScoreLoader.loadScoreFromBytes(Uint8Array(bytes.asUByteArray())) }
             val score = known.getOrElse { problem -> ScoreLoader.loadAlphaTex(text() ?: throw problem) }
             require(score.tracks.length > 0 && score.masterBars.length > 0) { "Nothing to show" }
-            return Sheet(score)
+            Sheet(score)
         }
 
         private fun Int.asColor() = Color(

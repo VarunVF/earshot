@@ -207,7 +207,7 @@ object TextTab {
         }
         if (shake.isNotEmpty()) add("v")
         if (open == "<" && fret.toIntOrNull() in HARMONICS) add("nh")
-        if (open == "(") add("gh")
+        if (open == "(") add("g")
     }
 
     private fun rests(slots: Int): List<String> {
