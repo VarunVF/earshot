@@ -1,0 +1,6 @@
+Keeps playing when your phone is full.
+
+- Earshot no longer closes in the middle of a song when the phone runs out of space
+- Picking songs, adding to the queue and switching queues work then too
+
+Updating keeps your library.
