@@ -91,6 +91,9 @@ class PracticeController(
     private var listening: Job? = null
     private var findingBeats: Job? = null
     private var saving: Job? = null
+
+    /** While [hear] has both of a song's sounds in the queue. */
+    private var swapping = false
     private val startMusic = Runnable {
         setCountingIn(false)
         if (!isTimeToSleep()) player?.play()
@@ -259,12 +262,25 @@ class PracticeController(
         val index = player.currentMediaItemIndex
         val position = player.currentPosition
         smooth?.set(emptyList()) // The loop's start was prepared from the other sound.
+        swapping = true
         // Replacing the item would move the player to the next song for a moment, which loses this one's place in a shuffled queue.
         player.addMediaItem(index + 1, item.buildUpon().setUri(uri).build())
         player.seekTo(index + 1, position)
         player.removeMediaItem(index)
+        swapping = false
         smooth?.set(emptyList()) // It may have started on the other sound again while both were in the queue.
         if (_state.value != null) watchLoopEnd()
+    }
+
+    /** Songs that were left while a part of them played would still have its sound when the queue comes back to them. */
+    private fun bringRecordingsBack() {
+        val player = player ?: return
+        for (i in 0 until player.mediaItemCount) {
+            val item = player.getMediaItemAt(i)
+            val recording = item.requestMetadata.mediaUri ?: continue
+            if (i == player.currentMediaItemIndex || item.localConfiguration?.uri == recording) continue
+            player.replaceMediaItem(i, item.buildUpon().setUri(recording).build())
+        }
     }
 
     /** Starts the music, after the count-in if there is one. */
@@ -319,6 +335,7 @@ class PracticeController(
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         if (mediaItem?.mediaId?.toLongOrNull() != _state.value?.practice?.trackId) stop()
+        if (!swapping) bringRecordingsBack()
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {

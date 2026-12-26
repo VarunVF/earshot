@@ -184,8 +184,9 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         app.practice.close() // Its screen has gone too.
-        // Swiping the app away keeps music going; stop only if nothing is playing.
-        if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()
+        // Swiping the app away keeps music going; stop only if nothing is playing. That includes a queue that has reached its end.
+        val isOver = player.playbackState == Player.STATE_ENDED || player.playbackState == Player.STATE_IDLE
+        if (!player.playWhenReady || player.mediaItemCount == 0 || isOver) stopSelf()
     }
 
     override fun onDestroy() {

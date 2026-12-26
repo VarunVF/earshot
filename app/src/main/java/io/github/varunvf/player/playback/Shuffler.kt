@@ -55,7 +55,7 @@ class Shuffler(private val player: ExoPlayer, private val random: Random = Rando
         val places = places()
         val current = places.getOrNull(player.currentMediaItemIndex) ?: return
         val long = places.filterIndexedTo(HashSet()) { i, _ -> isLong(player.getMediaItemAt(i).mediaMetadata.durationMs, longFromMs) }
-        val before = order?.let { swapped(it, places, current) }
+        val before = order?.let { swapped(it, places) }
         use(
             if (before == null || current !in before) shuffled(places, current, long, random)
             else changed(before, places, current, long, random),
@@ -85,11 +85,11 @@ class Shuffler(private val player: ExoPlayer, private val random: Random = Rando
             return listOf(current) + first + last
         }
 
-        /** The order with [current] in the place of the song it was swapped for, if that's all that changed. */
-        internal fun <T> swapped(before: List<T>, places: List<T>, current: T): List<T> {
-            if (before.size != places.size || current in before) return before
+        /** The order with a song in the place of the one it was swapped for, if that's all that changed. */
+        internal fun <T> swapped(before: List<T>, places: List<T>): List<T> {
             val gone = (before - places.toSet()).singleOrNull() ?: return before
-            return before.map { if (it == gone) current else it }
+            val new = (places - before.toSet()).singleOrNull() ?: return before
+            return before.map { if (it == gone) new else it }
         }
 
         /**

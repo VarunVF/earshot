@@ -656,4 +656,58 @@ class PlaybackTest {
         assertEquals(songs[before.first() % 3].uri, player.currentMediaItem?.localConfiguration?.uri.toString())
         assertEquals(before, toCome())
     }
+
+    @Test
+    fun `a song that was left while a part played has its recording back`() {
+        val other = song(9, 10)
+        player.addListener(Shuffler(player))
+        player.shuffleModeEnabled = true
+        load(songs[0], songs[1], songs[2])
+        practice.attach(player)
+        practice.start()
+        until { practice.state.value != null }
+        practice.hear(Uri.parse(other.uri))
+        val order = generateSequence(player.currentTimeline.getFirstWindowIndex(true)) { at ->
+            player.currentTimeline.getNextWindowIndex(at, Player.REPEAT_MODE_OFF, true).takeIf { it != C.INDEX_UNSET }
+        }.toList()
+
+        player.seekToNextMediaItem()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(songs.take(3).map { it.uri }.toSet(), (0 until 3).map { player.getMediaItemAt(it).localConfiguration?.uri.toString() }.toSet())
+        assertEquals(order[1], player.currentMediaItemIndex)
+        val now = generateSequence(player.currentTimeline.getFirstWindowIndex(true)) { at ->
+            player.currentTimeline.getNextWindowIndex(at, Player.REPEAT_MODE_OFF, true).takeIf { it != C.INDEX_UNSET }
+        }.toList()
+        assertEquals(order, now)
+    }
+
+    @Test
+    fun `a place chosen while paused is kept`() {
+        player.addListener(keeper)
+        read { queues.start("Evening", asNew = false) }
+        load(songs[0], songs[1])
+        player.seekTo(4_000)
+        waitFor(4_000L) { queues.peekLastUsed()?.queue?.positionMs }
+    }
+
+    @Test
+    fun `a long song that was taken back to its start stays there`() {
+        keeper.resumeFromMs = 60_000
+        player.addListener(keeper)
+        load(songs[0], songs[1])
+        player.seekTo(1, 45_000)
+        waitFor(45_000L) { queues.resumePoint(2) }
+        player.seekTo(0)
+        waitFor(null) { queues.resumePoint(2) }
+    }
+
+    @Test
+    fun `a queue that was emptied stays empty`() {
+        player.addListener(keeper)
+        read { queues.start("Evening", asNew = false) }
+        load(songs[0], songs[1])
+        waitFor(true) { queues.hasSomethingToPlay() }
+        player.clearMediaItems()
+        waitFor(false) { queues.hasSomethingToPlay() }
+    }
 }
