@@ -156,7 +156,10 @@ class LineTimer<T : Any>(
             val until = (lines.lines[line].timeMs ?: return@LaunchedEffect) + PASSED_MS
             if (chosen) return@LaunchedEffect
             // Going to a line takes the player a moment.
-            while (vm.exactPosition() >= until) delay(LOOK_EVERY_MS)
+            while (vm.exactPosition() >= until) {
+                lifecycle.awaitShown()
+                delay(LOOK_EVERY_MS)
+            }
             while (vm.exactPosition() < until) {
                 lifecycle.awaitShown()
                 delay(LOOK_EVERY_MS)
