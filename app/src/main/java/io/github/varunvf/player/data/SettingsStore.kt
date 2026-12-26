@@ -1,11 +1,13 @@
 package io.github.varunvf.player.data
 
 import android.content.Context
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -25,7 +27,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 
-private val Context.dataStore by preferencesDataStore(name = "settings")
+private val setupDoneKey = booleanPreferencesKey("setup_done")
+
+/**
+ * If the file is damaged, such as by a phone that ran out of power, the settings start again. Otherwise the app could never open.
+ * Setup stays done, as its welcome and its scan would look as if the library were gone.
+ */
+internal fun settingsFile() = preferencesDataStore(
+    name = "settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { preferencesOf(setupDoneKey to true) },
+)
+
+private val Context.dataStore by settingsFile()
 
 /** The library lists made of groups, each with its own saved order. */
 enum class GroupKind(val sorts: List<GroupSort>) {
@@ -36,7 +49,6 @@ enum class GroupKind(val sorts: List<GroupSort>) {
 }
 
 class SettingsStore(private val context: Context) {
-    private val setupDoneKey = booleanPreferencesKey("setup_done")
     private val skipShortKey = booleanPreferencesKey("skip_short_clips")
     private val checkOnOpenKey = booleanPreferencesKey("check_for_new_on_open")
     private val dismissedUntilKey = longPreferencesKey("new_files_dismissed_until")
