@@ -627,4 +627,33 @@ class PlaybackTest {
             assertEquals(before, toCome())
         }
     }
+
+    @Test
+    fun `the recording comes back in its place when practice ends with the song`() {
+        // As the sleep timer does. The player tells everyone about the changes afterwards, all at once.
+        player.addListener(object : Player.Listener {
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                if (!playWhenReady) practice.stop()
+            }
+        })
+        player.addListener(Shuffler(player))
+        player.shuffleModeEnabled = true
+        load(*Array(8) { songs[it % 3] })
+        practice.attach(player)
+        repeat(4) { player.seekToNextMediaItem() }
+        practice.start()
+        until { practice.state.value != null }
+        fun toCome() = generateSequence(player.currentMediaItemIndex) { at ->
+            player.currentTimeline.getNextWindowIndex(at, Player.REPEAT_MODE_OFF, true).takeIf { it != C.INDEX_UNSET }
+        }.toList()
+        val before = toCome()
+        assertEquals(4, before.size)
+        practice.hear(Uri.parse(song(9, 10).uri))
+        player.play()
+
+        player.pause()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(songs[before.first() % 3].uri, player.currentMediaItem?.localConfiguration?.uri.toString())
+        assertEquals(before, toCome())
+    }
 }

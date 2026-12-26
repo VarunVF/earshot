@@ -25,11 +25,11 @@ class Shuffler(private val player: ExoPlayer, private val random: Random = Rando
 
     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
         order = null
-        if (shuffleModeEnabled) arrange(player.currentTimeline)
+        if (shuffleModeEnabled) arrange()
     }
 
     override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-        if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED && player.shuffleModeEnabled) arrange(timeline)
+        if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED && player.shuffleModeEnabled) arrange()
     }
 
     /** A song that's picked from further on in the queue comes next, so that the ones before it are still played. */
@@ -41,26 +41,31 @@ class Shuffler(private val player: ExoPlayer, private val random: Random = Rando
         if (from < 0 || to <= from + 1) return
         // Going back from the first song to the last, while everything repeats.
         if (player.repeatMode == Player.REPEAT_MODE_ALL && from == 0 && to == order.lastIndex) return
-        use(order.toMutableList().apply { add(from + 1, removeAt(to)) }, player.currentTimeline)
+        use(order.toMutableList().apply { add(from + 1, removeAt(to)) })
     }
 
-    private fun arrange(timeline: Timeline) {
+    /** The queue as it is now. The one that a listener is told about can be older, if another listener changed it since. */
+    private fun places(): List<Any> {
+        val timeline = player.currentTimeline
         val window = Timeline.Window()
-        val places = List(timeline.windowCount) { timeline.getWindow(it, window).uid }
+        return List(timeline.windowCount) { timeline.getWindow(it, window).uid }
+    }
+
+    private fun arrange() {
+        val places = places()
         val current = places.getOrNull(player.currentMediaItemIndex) ?: return
         val long = places.filterIndexedTo(HashSet()) { i, _ -> isLong(player.getMediaItemAt(i).mediaMetadata.durationMs, longFromMs) }
-        val before = order
+        val before = order?.let { swapped(it, places, current) }
         use(
             if (before == null || current !in before) shuffled(places, current, long, random)
             else changed(before, places, current, long, random),
-            timeline,
         )
     }
 
-    private fun use(wanted: List<Any>, timeline: Timeline) {
+    private fun use(wanted: List<Any>) {
         order = wanted // First, as setting the order comes back here.
-        val window = Timeline.Window()
-        val places = List(timeline.windowCount) { timeline.getWindow(it, window).uid }
+        val timeline = player.currentTimeline
+        val places = places()
         val now = generateSequence(timeline.getFirstWindowIndex(true).takeIf { it != C.INDEX_UNSET }) { at ->
             timeline.getNextWindowIndex(at, Player.REPEAT_MODE_OFF, true).takeIf { it != C.INDEX_UNSET }
         }.map(places::get).toList()
@@ -78,6 +83,13 @@ class Shuffler(private val player: ExoPlayer, private val random: Random = Rando
         internal fun <T> shuffled(places: List<T>, current: T, long: Set<T>, random: Random): List<T> {
             val (last, first) = places.filter { it != current }.shuffled(random).partition { it in long }
             return listOf(current) + first + last
+        }
+
+        /** The order with [current] in the place of the song it was swapped for, if that's all that changed. */
+        internal fun <T> swapped(before: List<T>, places: List<T>, current: T): List<T> {
+            if (before.size != places.size || current in before) return before
+            val gone = (before - places.toSet()).singleOrNull() ?: return before
+            return before.map { if (it == gone) current else it }
         }
 
         /**
