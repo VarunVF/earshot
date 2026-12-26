@@ -115,3 +115,5 @@ If you change the database, raise its version number and add a migration, so upd
 The lettering is [Sora](https://github.com/sora-xor/sora-font) and [Inter](https://github.com/rsms/inter), both under the SIL Open Font License.
 
 Tabs and scores are read, laid out and played by [alphaTab](https://github.com/CoderLine/alphaTab), under the [MPL 2.0](https://www.mozilla.org/MPL/2.0/). The music symbols are [Bravura](https://github.com/steinbergmedia/bravura), under the SIL Open Font License, and the instruments are [GeneralUser GS](https://www.schristiancollins.com/generaluser.php) by S. Christian Collins, under [its own licence](app/src/main/assets/licences/GeneralUser-GS.txt).
+
+The [full list of what Earshot includes](docs/third-party.md) says where each font, sound and library comes from.

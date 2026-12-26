@@ -64,6 +64,12 @@ jobs:
             echo "::error::Write what's new in fastlane/metadata/android/en-US/changelogs/$code.txt first."
             exit 1
           fi
+          # F-Droid cuts off what's new after 500 characters.
+          length=$(python3 -c 'import sys; print(len(open(sys.argv[1], encoding="utf-8").read().strip()))' "fastlane/metadata/android/en-US/changelogs/$code.txt")
+          if (( length > 500 )); then
+            echo "::error::Shorten fastlane/metadata/android/en-US/changelogs/$code.txt to 500 characters. It has $length."
+            exit 1
+          fi
           # The code itself says which version it is, so that F-Droid can build the same thing from the tag.
           if ! grep -qx "earshotVersionName=$ver" gradle.properties || ! grep -qx "earshotVersionCode=$code" gradle.properties; then
             echo "::error::Set earshotVersionName=$ver and earshotVersionCode=$code in gradle.properties first."
