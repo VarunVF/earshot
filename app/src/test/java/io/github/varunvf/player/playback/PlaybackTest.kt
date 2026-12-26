@@ -27,6 +27,7 @@ import io.github.varunvf.player.data.track
 import java.io.DataOutputStream
 import java.io.File
 import java.time.Duration
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -155,6 +156,33 @@ class PlaybackTest {
         keeper.release()
         waitFor(listOf(2L, 1L)) { db.queueDao().songIds(queues.activeId!!) }
         watched.cancel()
+    }
+
+    /** Writing down a long queue takes a while, and the song can change meanwhile. */
+    @Test
+    fun keepsTheLatestPlaceWhenTheQueueIsSlowToSave() {
+        val gates = List(20) { CompletableDeferred<Unit>() }
+        var writes = 0
+        val slow = object : QueueDao by db.queueDao() {
+            override suspend fun replaceTracks(id: Long, trackIds: List<Long>) {
+                gates[writes++].await()
+                db.queueDao().replaceTracks(id, trackIds)
+            }
+        }
+        val queues = QueueRepository(slow)
+        val keeper = PlaybackKeeper(player, queues, scope, onPlayed = {})
+        player.addListener(keeper)
+        read { queues.start("All songs", asNew = true) }
+        load(songs[0], songs[1])
+        until { writes == 1 }
+        gates[0].complete(Unit)
+        until { writes == 2 }
+        player.seekTo(1, 5_000)
+        until { player.playbackState == Player.STATE_READY }
+        gates.forEach { it.complete(Unit) }
+        waitFor(listOf(1L, 2L)) { db.queueDao().songIds(queues.activeId!!) }
+        repeat(5) { read { queues.markEdited() } } // Each waits for its turn, so the saves above are done.
+        assertEquals(1 to 5_000L, read { db.queueDao().get(queues.activeId!!) }?.run { currentIndex to positionMs })
     }
 
     @Test

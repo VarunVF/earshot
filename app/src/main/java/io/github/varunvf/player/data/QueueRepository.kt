@@ -74,10 +74,12 @@ class QueueRepository(private val dao: QueueDao) {
         return LoadedQueue(queue.copy(currentIndex = queue.currentIndex.coerceIn(tracks.indices)), tracks)
     }
 
-    suspend fun saveTracks(id: Long, trackIds: List<Long>) = lock.withLock { dao.replaceTracks(id, trackIds) }
-
-    suspend fun savePlace(id: Long, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int) =
-        lock.withLock { dao.savePlace(id, index, positionMs, shuffle, repeatMode) }
+    /** Also saves the queue's songs if they've changed, in one go so that an older place can't end up on top of a newer one. */
+    suspend fun savePlace(id: Long, index: Int, positionMs: Long, shuffle: Boolean, repeatMode: Int, trackIds: List<Long>? = null) =
+        lock.withLock {
+            if (trackIds != null) dao.replaceTracks(id, trackIds)
+            dao.savePlace(id, index, positionMs, shuffle, repeatMode)
+        }
 
     /**
      * Moves the queue used last to its next or previous song while there's no player to do it, so that's
