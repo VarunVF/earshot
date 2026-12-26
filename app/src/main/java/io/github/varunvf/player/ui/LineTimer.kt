@@ -155,10 +155,9 @@ class LineTimer<T : Any>(
             val line = picked ?: return@LaunchedEffect
             val until = (lines.lines[line].timeMs ?: return@LaunchedEffect) + PASSED_MS
             if (chosen) return@LaunchedEffect
-            // Going to a line takes the player a moment.
-            while (vm.exactPosition() >= until) {
-                lifecycle.awaitShown()
-                delay(LOOK_EVERY_MS)
+            // Going to a line takes the player a moment. If it's still past it after that, it really is.
+            withTimeoutOrNull(MOVES_WITHIN_MS) {
+                while (vm.exactPosition() >= until) delay(LOOK_EVERY_MS)
             }
             while (vm.exactPosition() < until) {
                 lifecycle.awaitShown()
@@ -174,6 +173,9 @@ class LineTimer<T : Any>(
 
         /** How far past a line's time the song goes before the next line is up, when tapping along. */
         const val PASSED_MS = 2_000L
+
+        /** How long the player can take to go somewhere else in the song. */
+        const val MOVES_WITHIN_MS = 1_000L
         const val LOOK_EVERY_MS = 50L
     }
 }

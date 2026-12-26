@@ -60,7 +60,7 @@ fun ReviewScreen(vm: MainViewModel, onBack: () -> Unit, onDone: () -> Unit, onCh
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("New music") },
+                title = { Text("New music", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { BackButton(onBack) },
                 actions = { TextButton(onClick = onChooseFolders) { Text("Music folders") } },
             )

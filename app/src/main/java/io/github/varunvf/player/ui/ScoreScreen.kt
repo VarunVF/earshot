@@ -301,7 +301,7 @@ private fun TabDialog(before: String?, onDone: (String) -> Unit, onDismiss: () -
     LaunchedEffect(Unit) {
         if (text.isNotEmpty()) return@LaunchedEffect
         val copied = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
-        if (copied != null && TextTab.isTab(copied)) text = copied
+        if (copied != null && TextTab.isTab(copied)) text = copied.take(MOST_TAB_TEXT)
     }
     val isTab = remember(text) { TextTab.isTab(text) }
     val skipped = remember(text) { TextTab.skipped(text) }
@@ -329,7 +329,7 @@ private fun TabDialog(before: String?, onDone: (String) -> Unit, onDismiss: () -
                 }
                 BasicTextField(
                     text,
-                    { text = it },
+                    { text = it.take(MOST_TAB_TEXT) },
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -800,6 +800,9 @@ private fun LiningUp(vm: MainViewModel, scores: ScoreViewModel, timing: ScoreTim
 }
 
 private const val MOST_SKIPPED_SHOWN = 3
+
+/** Many times more than a long tab has. Anything bigger is too much for Android to keep while the phone is turned. */
+private const val MOST_TAB_TEXT = 100_000
 private const val EXAMPLE = """e|-----------------|
 B|-----------------|
 G|---------0-------|

@@ -276,7 +276,10 @@ class SettingsStore(private val context: Context) {
     suspend fun import(json: JSONObject) {
         context.dataStore.edit { prefs ->
             for (key in switches) if (json.has(key.name)) prefs[key] = json.optBoolean(key.name)
-            for (key in numbers) if (json.has(key.name)) prefs[key] = json.optInt(key.name)
+            for ((key, isKnown) in numbers) {
+                // A backup that was edited by hand, or is from a newer version, could have one that nothing here can use.
+                if (json.has(key.name)) json.optInt(key.name).takeIf(isKnown)?.let { prefs[key] = it }
+            }
             for (key in choices) if (json.has(key.name)) prefs[key] = json.optString(key.name)
         }
     }
@@ -285,10 +288,21 @@ class SettingsStore(private val context: Context) {
     private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey, stageExplainedKey, wallpaperColoursKey, tunerStringsKey, tunerAutoKey)
     private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey + equaliserLevelsKey + tunerTuningKey + tunerTranspositionKey + tunerOneSidedKey + metronomeBarKey +
         Pedal.entries.map(::pedalKey) + HeadsetButton.entries.map(::headsetKey)
-    private val numbers = listOf(resumeMinutesKey, tuningKey, turnEarlyKey, metronomeBpmKey, metronomeClicksKey, chordsSizeKey)
+    private val numbers = mapOf<Preferences.Key<Int>, (Int) -> Boolean>(
+        resumeMinutesKey to { it in RESUME_FROM_MINUTES },
+        tuningKey to { it in TUNINGS },
+        turnEarlyKey to { it in TURN_EARLY_MS },
+        // These two are checked whenever they're read.
+        metronomeBpmKey to { true },
+        metronomeClicksKey to { true },
+        chordsSizeKey to { it in CHORDS_SIZES },
+    )
 
     companion object {
         val TUNINGS = 400..480
+
+        /** How long songs are that carry on from where they stopped. 0 turns that off. */
+        val RESUME_FROM_MINUTES = listOf(0, 10, 20, 30, 60)
 
         /** The choices for how early to turn a page. */
         val TURN_EARLY_MS = listOf(0, 1000, 2000, 3000)

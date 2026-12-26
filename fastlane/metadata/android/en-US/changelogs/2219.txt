@@ -1,0 +1,10 @@
+Several smaller things work better.
+
+- On phones set to Arabic, Hebrew or another language written from the right, chord sheets and numbers are in the right order
+- Tapping a tempo rounds it to the nearest beat
+- The tuner carries on after a call or another app has used the microphone
+- Timing lyrics keeps up after the song has skipped ahead
+- A picture or tab that's too big gives a message
+- Songs no longer jump back for a moment when you move them in a playlist
+
+Updating keeps your library.

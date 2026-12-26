@@ -70,9 +70,11 @@ class PlaylistRepository(private val context: Context, database: AppDatabase) {
         out.use { it.write(M3u.write(name, songs).toByteArray()) }
     }
 
-    private fun fileName(uri: Uri): String? =
+    /** Null if the app that the file is in doesn't say. The playlist can do without. */
+    private fun fileName(uri: Uri): String? = runCatching {
         context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull()
 
     companion object {
         private const val MAX_M3U_BYTES = 5 * 1024 * 1024

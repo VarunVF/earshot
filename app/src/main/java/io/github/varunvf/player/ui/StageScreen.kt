@@ -322,8 +322,8 @@ private fun StageControls(vm: MainViewModel, state: PlayerUiState, position: Lon
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 // Time left, which is what someone on stage wants to know.
-                Text("-" + formatPosition(state.durationMs - position), fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                Text(formatPosition(position), color = quiet, fontSize = 18.sp)
+                Text("-" + formatPosition(state.durationMs - position), fontSize = 32.sp, fontWeight = FontWeight.Bold, softWrap = false)
+                Text(formatPosition(position), color = quiet, fontSize = 18.sp, softWrap = false)
             }
             IconButton(onClick = vm.player::previousSong, modifier = Modifier.size(64.dp)) {
                 Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous song", modifier = Modifier.size(40.dp))

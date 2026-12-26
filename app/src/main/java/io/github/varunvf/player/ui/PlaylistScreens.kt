@@ -215,7 +215,13 @@ fun PlaylistScreen(
             onDrop = { entries?.let { list -> vm.reorderPlaylist(list.map { it.entryId }) } },
         )
     }
-    LaunchedEffect(saved, reorder.draggedKey) { if (reorder.draggedKey == null) entries = saved ?: entries }
+    var lastSaved by remember { mutableStateOf<List<PlaylistTrack>?>(null) }
+    LaunchedEffect(saved, reorder.draggedKey) {
+        // Right after a move, the order from before it is still there for a moment.
+        if (reorder.draggedKey != null || saved == null || saved === lastSaved) return@LaunchedEffect
+        lastSaved = saved
+        entries = saved
+    }
     LaunchedEffect(reorder.draggedKey) { if (reorder.draggedKey != null) reorder.scrollNearEdges() }
 
     val exportM3u = rememberLauncherForActivityResult(

@@ -219,6 +219,8 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
                 message = "Choose one file, or several pictures"
             } catch (_: Exception) {
                 message = problem
+            } catch (_: OutOfMemoryError) {
+                message = "That's too big for this phone to open"
             } finally {
                 adding = false
             }
@@ -419,6 +421,10 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
                 hearing = null
                 earshot.practice.hear(null)
                 message = "Earshot couldn't play that"
+            } catch (_: OutOfMemoryError) {
+                hearing = null
+                earshot.practice.hear(null)
+                message = "That's too much for this phone to play"
             }
             making = null
         }
