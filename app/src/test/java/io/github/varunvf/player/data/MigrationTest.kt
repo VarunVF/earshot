@@ -54,7 +54,7 @@ class MigrationTest {
             val before = createOldDatabase(version).use { old ->
                 // The songs come first, as the rest belong to them.
                 val tables = old.tables().sortedBy { listOf("tracks", "playlists", "queues").indexOf(it).let { at -> if (at < 0) 9 else at } }
-                for (table in tables) for (row in 1..2) old.fill(table, row)
+                for (table in tables) for (row in 1..3) old.fill(table, row)
                 tables.associateWith { old.rows(it) }
             }
 
@@ -66,14 +66,25 @@ class MigrationTest {
                 for ((table, rows) in before) {
                     val now = new.rows(table)
                     rows.forEachIndexed { i, row ->
-                        // Stage notes moved to the songs, and a tempo from before version 7 is taken to be the user's.
+                        // Stage notes moved to the songs.
                         for ((column, value) in row - "note") assertEquals("$table.$column from $version", value, now[i][column])
+                        // A tempo from before version 7 is taken to be the user's, unless it's the usual one.
+                        if (table == "practice" && "bpmChosen" !in row) {
+                            assertEquals("bpmChosen from $version", if (row["bpm"] == "${Practice.USUAL_BPM}") "0" else "1", now[i]["bpmChosen"])
+                        }
                     }
-                    // Stage notes became notes, which are the only rows that an update adds.
-                    val moved = if (table == "notes" && version in 5..8) 2 else 0
-                    assertEquals("$table from $version", rows.size + moved, now.size)
+                    // Stage notes became notes on the whole song, which are the only rows that an update adds.
+                    val moved = if (table == "notes" && version in 5..8) {
+                        before.getValue("playlist_entries").filter { it["note"] != null }.map { listOf(it["trackId"], null, it["note"]) }
+                    } else {
+                        emptyList()
+                    }
+                    assertEquals("$table from $version", rows.size + moved.size, now.size)
+                    if (moved.isNotEmpty()) {
+                        val added = now.drop(rows.size).map { listOf(it["trackId"], it["positionMs"], it["text"]) }
+                        assertEquals("stage notes from $version", moved.toSet(), added.toSet())
+                    }
                 }
-                if (version in 5..8) assertTrue("from $version", new.rows("notes").map { it["text"] }.containsAll(listOf("note 1", "note 2")))
             }
         }
     }
@@ -82,13 +93,26 @@ class MigrationTest {
         rawQuery("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('android_metadata', 'room_master_table')", null)
             .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
 
-    /** Puts something in every column. Ids are 1 and 2, and so is whatever points to them. */
+    /**
+     * Fills in row 1, 2 or 3. Every column gets a different value, so that a mix-up shows, and whatever
+     * points to another table points to a row with another number. Row 3 leaves out all it can.
+     */
     private fun SQLiteDatabase.fill(table: String, row: Int) {
+        val links = rawQuery("PRAGMA foreign_key_list(`$table`)", null).use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(3), (row + c.getInt(0)) % 3 + 1) }
+        }
         val values = ContentValues()
         rawQuery("PRAGMA table_info(`$table`)", null).use { c ->
             while (c.moveToNext()) {
                 val name = c.getString(1)
-                if (c.getString(2) == "INTEGER") values.put(name, row) else values.put(name, "$name $row")
+                when {
+                    name in links -> values.put(name, links[name])
+                    name == "id" -> values.put(name, row)
+                    row == 3 && c.getInt(3) == 0 -> values.putNull(name)
+                    row == 3 && name == "bpm" -> values.put(name, Practice.USUAL_BPM)
+                    c.getString(2) == "INTEGER" -> values.put(name, row + 10 * (c.getInt(0) + 1))
+                    else -> values.put(name, "$name $row")
+                }
             }
         }
         insertOrThrow(table, null, values)
