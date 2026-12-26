@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 11 and older: back up the library database and settings to the device-to-device transfer only. -->
+<!-- Android 8, which can't tell a cloud backup from a transfer to a new phone. See data_extraction_rules.xml for the rest. -->
 <full-backup-content>
     <include domain="database" path="earshot.db" />
+    <include domain="database" path="earshot.db-wal" />
     <include domain="file" path="datastore/" />
     <include domain="file" path="covers/" />
     <include domain="file" path="scores/" />

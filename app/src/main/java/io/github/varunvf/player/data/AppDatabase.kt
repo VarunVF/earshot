@@ -1,6 +1,8 @@
 package io.github.varunvf.player.data
 
 import android.content.Context
+import android.database.SQLException
+import android.util.Log
 import androidx.room.AutoMigration
 import androidx.room.migration.AutoMigrationSpec
 import androidx.room.migration.Migration
@@ -8,6 +10,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import java.io.File
+import java.io.IOException
+import kotlin.random.Random
 
 // Any change to the entities needs a higher version and a migration, or people lose
 // their library on update. Each version's schema is exported to app/schemas; commit it.
@@ -125,10 +130,44 @@ abstract class AppDatabase : RoomDatabase() {
         }
     }
 
+    /**
+     * Notices when Android has put the library on another phone. The addresses of the songs mean nothing there, and can
+     * even lead to other songs, so they're forgotten until a scan finds the files again, as after restoring a backup.
+     *
+     * The database has a number that goes with it, and [here] has the same one in a file that Android never copies.
+     */
+    private class NewPhone(private val here: File, private val onNewPhone: () -> Unit) : Callback() {
+        override fun onOpen(db: SupportSQLiteDatabase) {
+            try {
+                val number = db.query("PRAGMA application_id").use { if (it.moveToFirst()) it.getInt(0) else 0 }
+                if (number == 0) {
+                    val new = Random.nextInt(1, Int.MAX_VALUE)
+                    here.writeText("$new")
+                    db.execSQL("PRAGMA application_id = $new")
+                } else if (!here.exists() || here.readText() != "$number") {
+                    db.execSQL(
+                        "UPDATE tracks SET uri = '$MISSING_PREFIX' || id, source = '$SOURCE_MEDIASTORE', mediaStoreId = NULL " +
+                            "WHERE uri NOT LIKE '$MISSING_PREFIX%'",
+                    )
+                    here.writeText("$number")
+                    onNewPhone()
+                }
+            } catch (e: SQLException) {
+                Log.w("AppDatabase", "Couldn't note which phone this is", e) // It tries again next time.
+            } catch (e: IOException) {
+                Log.w("AppDatabase", "Couldn't note which phone this is", e)
+            }
+        }
+    }
+
     companion object {
         const val FILE_NAME = "earshot.db"
 
-        fun build(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, FILE_NAME).addMigrations(StageNotesToNotes).build()
+        /** [onNewPhone] is called if Android has brought the library here from another phone, or from its own backup. */
+        fun build(context: Context, onNewPhone: () -> Unit = {}): AppDatabase =
+            Room.databaseBuilder(context, AppDatabase::class.java, FILE_NAME)
+                .addMigrations(StageNotesToNotes)
+                .addCallback(NewPhone(File(context.noBackupFilesDir, "library"), onNewPhone))
+                .build()
     }
 }

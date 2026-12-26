@@ -1,0 +1,7 @@
+Android's own backup can now include Earshot on Android 12 and newer.
+
+- If you have it turned on, it can keep your library, notes, playlists and settings. Scores and covers are too big for it, so keep using Earshot's own backups for those
+- On a new phone, Earshot looks for your songs' files instead of trying the old phone's
+- Earshot still never goes online
+
+Updating keeps your library.

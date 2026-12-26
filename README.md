@@ -61,11 +61,13 @@ It plays the music already on your phone. No ads, no accounts, no internet acces
 - **Sleep timer**, and long files that carry on where they stopped.
 - **Equaliser and ReplayGain.**
 - **Home screen widget and Android Auto.**
-- **Listening stats** and a look back on your year, which stay on your phone.
+- **Listening stats** and a look back on your year, which Earshot never sends anywhere.
 
 ## Offline, and you can check
 
 Earshot has **no internet permission**, so Android itself stops it from going online. Every build checks this twice, on the merged manifest and on the finished APK, and fails if a network permission turns up. On your phone, look under Settings › Apps › Earshot › Permissions.
+
+Your files and what you make with them are yours. If you have Android's own backup turned on, it can keep a copy of your library, notes, playlists and settings in your Google account, and moving to a new phone brings your scores and covers too. Android does that, not Earshot, and you can turn it off in Android's settings. Android limits how big its backups can be, so scores and covers you've added only go in Earshot's own backups.
 
 The tuner uses the microphone. Earshot asks for it only when you open the tuner, listens only while the tuner is on the screen, and doesn't record or keep anything.
 

@@ -29,6 +29,6 @@ Earshot plays the music files on your phone. It has no internet permission, so A
 - Several queues, a sleep timer, and long files that carry on where they stopped
 - Equaliser and ReplayGain
 - Home screen widget and Android Auto
-- Listening stats that stay on your phone
+- Listening stats that Earshot never sends anywhere
 
 Earshot is free and open source under GPL-3.0.

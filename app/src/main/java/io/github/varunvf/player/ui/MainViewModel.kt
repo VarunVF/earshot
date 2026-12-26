@@ -211,6 +211,9 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
             }
         }
         viewModelScope.launch {
+            earshot.isOnNewPhone.collect { if (it) findingRestoredSongs = true }
+        }
+        viewModelScope.launch {
             earshot.openRequest.filterNotNull().collectLatest { uri ->
                 setupDone.first { it == true } // Until then, there's no player on the screen to stop it with.
                 player.awaitConnection()
