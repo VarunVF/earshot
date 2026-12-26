@@ -216,6 +216,15 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private inner class SleepAtEndOfSong : Player.Listener {
+        private var wasOver = true
+
+        /** Once the queue is over, the player still means to play, so picking a song then only shows up here. */
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            val isOver = playbackState == Player.STATE_IDLE || playbackState == Player.STATE_ENDED
+            if (wasOver && !isOver && player.playWhenReady) startAfresh()
+            wasOver = isOver
+        }
+
         /** Turns the "end of this song" timer off once it has done its job. */
         override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
             if (playWhenReady) startAfresh()

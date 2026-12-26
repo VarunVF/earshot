@@ -194,7 +194,7 @@ class PracticeController(
     fun close() {
         val waiting = _state.value?.countingIn == true
         stop()
-        if (waiting) player?.play()
+        if (waiting && !isTimeToSleep()) player?.play()
     }
 
     fun stop() {

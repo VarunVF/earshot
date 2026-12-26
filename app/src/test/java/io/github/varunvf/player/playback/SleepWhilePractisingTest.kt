@@ -2,6 +2,7 @@ package io.github.varunvf.player.playback
 
 import android.net.Uri
 import android.os.SystemClock
+import androidx.media3.common.Player
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -63,19 +64,30 @@ class SleepWhilePractisingTest {
         return File(app.cacheDir, "silence.wav").apply { writeBytes(bytes.array()) }
     }
 
-    @Test
-    fun `the music stays off when the sleep timer runs out during a count-in`() {
+    private fun open(): Player {
         val song = track(1, uri = Uri.fromFile(silence(20)).toString(), durationMs = 20_000)
         runBlocking { app.database.trackDao().insertAll(listOf(song)) }
         val player = checkNotNull(app.livePlayer)
         player.setMediaItem(song.toMediaItem())
         player.prepare()
+        waitUntil("ready") { player.duration > 0 }
+        return player
+    }
+
+    private fun countIn(player: Player) {
         val coming = checkNotNull(app.practice.start())
-        waitUntil("practising") { coming.isCompleted && player.duration > 0 }
+        waitUntil("practising") { coming.isCompleted }
         app.practice.change { it.copy(bpm = 120, countInBeats = 4) }
         // There's one before each repeat too. Robolectric's speaker never gets that far.
         app.practice.play()
         waitUntil("counting in") { app.practice.state.value?.countingIn == true }
+        assertFalse(player.playWhenReady)
+    }
+
+    @Test
+    fun `the music stays off when the sleep timer runs out during a count-in`() {
+        val player = open()
+        countIn(player)
 
         val awake = ShadowPowerManager.getLatestWakeLock()
         assertTrue("The phone could fall asleep before the music starts", awake.isHeld)
@@ -93,6 +105,32 @@ class SleepWhilePractisingTest {
         // Once the user starts it again, it plays.
         app.practice.play()
         ShadowLooper.idleMainLooper(3, TimeUnit.SECONDS)
+        assertTrue(player.playWhenReady)
+    }
+
+    @Test
+    fun `the music stays off when practice mode closes after the time ran out`() {
+        val player = open()
+        countIn(player)
+        app.sleepTimer.startMinutes(0)
+        app.practice.close()
+        assertFalse(player.playWhenReady)
+        assertEquals(SleepState.Off, app.sleepTimer.state.value)
+    }
+
+    /** The player still means to play once the last song is over, so nothing tells it to start when a song is picked. */
+    @Test
+    fun `a timer that ran out after the last song doesn't stop the next one`() {
+        val player = open()
+        val song = checkNotNull(player.currentMediaItem)
+        player.play()
+        player.clearMediaItems() // Ends as a queue does. Robolectric's speaker never gets through a song.
+        waitUntil("over") { player.playbackState == Player.STATE_ENDED }
+        assertTrue(player.playWhenReady)
+        app.sleepTimer.startMinutes(0)
+        player.setMediaItem(song)
+        ShadowLooper.idleMainLooper()
+        assertEquals(SleepState.Off, app.sleepTimer.state.value)
         assertTrue(player.playWhenReady)
     }
 
