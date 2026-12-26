@@ -83,9 +83,6 @@ data class StageOptions(val startMs: Long = 0, val trimDb: Int = 0, val playsOn:
         private const val PLAYS_ON = "earshot.stage.plays_on"
         val TRIMS = -12..12
 
-        /** Whether the song was queued for stage mode. */
-        fun isOn(item: MediaItem?): Boolean = item?.mediaMetadata?.extras?.containsKey(START) == true
-
         fun of(item: MediaItem?): StageOptions {
             val extras = item?.mediaMetadata?.extras ?: return StageOptions()
             return StageOptions(

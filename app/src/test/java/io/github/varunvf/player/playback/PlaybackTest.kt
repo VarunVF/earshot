@@ -785,19 +785,42 @@ class PlaybackTest {
         assertEquals(songs[1].uri, player.currentMediaItem?.localConfiguration?.uri.toString())
     }
 
+    /** Each second counts as ten, so that nothing looks skipped past, and each time a song is heard has its own start. */
+    private fun countingKeeper(heard: MutableList<Hearing>): PlaybackKeeper {
+        var time = 0L
+        var starts = 0L
+        return PlaybackKeeper(player, queues, scope, onPlayed = {}, onHeard = { heard += it }, clock = { time += 10_000; time }, now = { ++starts })
+    }
+
     @Test
     fun `hearing a part does not count the song again`() {
         val heard = ArrayList<Hearing>()
-        val keeper = PlaybackKeeper(player, queues, scope, onPlayed = {}, onHeard = { heard += it })
+        val keeper = countingKeeper(heard)
         player.addListener(keeper)
         load(songs[1])
         practice.attach(player)
         player.play()
-        until { player.currentPosition > 6_000 }
-        practice.hear(Uri.parse(song(9, 10).uri))
-        until { player.currentPosition > 7_500 }
+        until { player.currentPosition > 3_000 }
+        practice.hear(Uri.parse(song(9, 100).uri))
+        val from = player.currentPosition // Further on than that, as it's quick here.
+        until { player.currentPosition > from + 3_000 }
         keeper.release()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1, heard.map { it.startedAt }.distinct().size)
+    }
+
+    @Test
+    fun `a song that is in the queue twice counts twice`() {
+        val heard = ArrayList<Hearing>()
+        val keeper = countingKeeper(heard)
+        player.addListener(keeper)
+        load(songs[1], songs[1])
+        player.play()
+        until { player.currentPosition > 6_500 }
+        player.seekToNextMediaItem()
+        until { player.currentMediaItemIndex == 1 && player.currentPosition > 6_500 }
+        keeper.release()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, heard.map { it.startedAt }.distinct().size)
     }
 }

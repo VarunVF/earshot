@@ -377,4 +377,40 @@ class PlaybackServiceTest {
         app.sendBroadcast(Intent(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
         waitUntil("the count-in to stop") { app.practice.state.value?.countingIn == false }
     }
+
+    /** Changing a song's details puts it in the queue anew, which shouldn't make it a song for stage mode. */
+    @Test
+    fun `a long song carries on where it stopped after its details change`() {
+        val long = songs[2].copy(durationMs = 60 * 60_000)
+        connection.playTracks(listOf(songs[0], long), 0, "All songs")
+        waitUntil("two songs") { connection.queue.value.size == 2 }
+        connection.showChanges(long.copy(title = "Moon"))
+        waitUntil("the new title") { app.livePlayer?.getMediaItemAt(1)?.mediaMetadata?.title == "Moon" }
+        // These songs have no files, so the player may have skipped to the long one already.
+        app.livePlayer?.stop()
+        app.livePlayer?.seekTo(0, 0)
+        // Waits for its turn after anything that the player is still writing down.
+        val saved = app.scope.async { app.queues.saveResumePoint(3, 600_000, long.durationMs) }
+        waitUntil("the place it stopped at") { saved.isCompleted }
+        app.livePlayer?.seekTo(1, 0)
+        waitUntil("carrying on") { (app.livePlayer?.currentPosition ?: 0) >= 600_000 }
+    }
+
+    @Test
+    fun `songs on stage start where the setlist says`() {
+        val long = songs[2].copy(durationMs = 60 * 60_000)
+        runBlocking { app.database.queueDao().saveResumePoint(3, 600_000) }
+        app.onStage.value = true
+        // The queue from last time doesn't know that it was for stage mode.
+        connection.playTracks(listOf(songs[0], long), 0, "All songs")
+        waitUntil("two songs") { connection.queue.value.size == 2 }
+        connection.skipTo(1)
+        waitUntil("the long song") { app.livePlayer?.currentMediaItemIndex == 1 }
+        repeat(20) {
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(10)
+        }
+        app.onStage.value = false
+        assertTrue((app.livePlayer?.currentPosition ?: 0) < 600_000)
+    }
 }

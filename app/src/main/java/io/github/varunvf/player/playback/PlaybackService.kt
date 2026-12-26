@@ -93,6 +93,7 @@ class PlaybackService : MediaLibraryService() {
                 checkSleepTimer()
                 widget.onTick()
             },
+            isOnStage = { app.onStage.value },
         )
         player.addListener(SkipUnplayable(player, app.unplayable::tryEmit))
         player.addListener(loudness)
