@@ -114,7 +114,7 @@ internal fun MainViewModel.changeTicks(before: Set<String>, now: Set<String>) {
 internal fun ForgetTicksFromLastTime(vm: MainViewModel) {
     var opened by rememberSaveable { mutableStateOf(false) }
     if (!opened) {
-        remember { vm.changedTicks = emptyMap() }
+        remember { true.also { vm.changedTicks = emptyMap() } }
         SideEffect { opened = true }
     }
 }

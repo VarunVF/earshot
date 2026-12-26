@@ -77,6 +77,8 @@ class TurnedPhoneTest {
         open = false
         compose.waitForIdle()
         open = true
+        // Screens here are only drawn, and start their work, once something looks at them.
+        compose.waitForIdle()
     }
 
     private fun waitFor(text: String) = compose.waitUntil(5_000) { compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty() }
