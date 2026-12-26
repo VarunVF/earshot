@@ -1,0 +1,5 @@
+Shuffle and repeat stay on when your headset starts Earshot again.
+
+- If you'd closed Earshot, starting it again from a headset or the notification area turned shuffle and repeat off. They now stay as you left them
+
+Updating keeps your library.
