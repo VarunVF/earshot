@@ -160,6 +160,12 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
     var checking by mutableStateOf(false)
         private set
 
+    /**
+     * The files or folders that the user ticked or unticked, unlike what was suggested. Turning the phone looks for
+     * files again, so only the changes are kept. It's here as there can be too many for Android to save.
+     */
+    var unlikeSuggested by mutableStateOf(emptySet<String>())
+
     /** New files to mention at the top of the library. */
     var newFileCount by mutableIntStateOf(0)
         private set
@@ -473,9 +479,11 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
         }
     }
 
-    fun exportPlaylist(name: String, tracks: List<Track>, uri: Uri) {
+    /** Reads the playlist itself, as Android can close Earshot while the user picks a place, and the screen starts empty then. */
+    fun exportPlaylist(id: Long, uri: Uri) {
         viewModelScope.launch {
-            message = runCatching { playlistStore.exportM3u(name, tracks, uri) }
+            val name = playlists.filterNotNull().first().firstOrNull { it.id == id }?.name ?: return@launch
+            message = runCatching { playlistStore.exportM3u(name, playlistTracks(id).first().map { it.track }, uri) }
                 .fold({ "Saved $name" }, { "Couldn't save the playlist there" })
         }
     }

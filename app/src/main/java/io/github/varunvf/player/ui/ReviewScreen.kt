@@ -47,7 +47,13 @@ import io.github.varunvf.player.data.formatDuration
 fun ReviewScreen(vm: MainViewModel, onBack: () -> Unit, onDone: () -> Unit, onChooseFolders: () -> Unit) {
     val permission = rememberAudioPermission(onGranted = vm::checkForNewMusic)
     val review = vm.review
-    var ticked by remember(review?.newFiles) { mutableStateOf(review?.suggested().orEmpty()) }
+    ForgetTicksFromLastTime(vm)
+    val suggested = remember(review) { review?.suggested().orEmpty() }
+    val ticked = remember(review, vm.unlikeSuggested) {
+        val offered = (review?.newFiles.orEmpty() + review?.leftOut.orEmpty()).mapTo(HashSet()) { it.uri }
+        flip(suggested, vm.unlikeSuggested).intersect(offered)
+    }
+    val tick = { now: Set<String> -> vm.unlikeSuggested = flip(suggested, now) }
     var showLeftOut by rememberSaveable { mutableStateOf(false) }
     var removing by rememberSaveable { mutableStateOf(false) }
 
@@ -97,7 +103,7 @@ fun ReviewScreen(vm: MainViewModel, onBack: () -> Unit, onDone: () -> Unit, onCh
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                     }
-                    fileGroups("new", review.newFiles, ticked) { ticked = it }
+                    fileGroups("new", review.newFiles, ticked, tick)
 
                     if (review.leftOut.isNotEmpty()) {
                         item(key = "left-out") {
@@ -108,7 +114,7 @@ fun ReviewScreen(vm: MainViewModel, onBack: () -> Unit, onDone: () -> Unit, onCh
                                 trailingContent = { Text(if (showLeftOut) "Hide" else "Show") },
                             ) { Text("${files(review.leftOut.size)} you left out before") }
                         }
-                        if (showLeftOut) fileGroups("left-out", review.leftOut, ticked) { ticked = it }
+                        if (showLeftOut) fileGroups("left-out", review.leftOut, ticked, tick)
                     }
 
                     if (review.missing.isNotEmpty()) {
