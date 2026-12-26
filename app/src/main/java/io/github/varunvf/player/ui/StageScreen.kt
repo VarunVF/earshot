@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -313,7 +314,7 @@ private fun StageLyrics(lyrics: Lyrics?, list: LazyListState, position: () -> Lo
 }
 
 @Composable
-private fun StageControls(vm: MainViewModel, state: PlayerUiState, position: Long, next: PlaylistTrack?) {
+internal fun StageControls(vm: MainViewModel, state: PlayerUiState, position: Long, next: PlaylistTrack?) {
     val nextNotes by remember(next?.track?.id) { next?.let { vm.notesFor(it.track.id) } ?: flowOf(emptyList()) }
         .collectAsStateWithLifecycle(emptyList())
     val nextTuning by remember(next?.track?.id) { next?.let { vm.tuningFor(it.track.id) } ?: flowOf(null) }
@@ -321,9 +322,9 @@ private fun StageControls(vm: MainViewModel, state: PlayerUiState, position: Lon
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                // Time left, which is what someone on stage wants to know.
-                Text("-" + formatPosition(state.durationMs - position), fontSize = 32.sp, fontWeight = FontWeight.Bold, softWrap = false)
-                Text(formatPosition(position), color = quiet, fontSize = 18.sp, softWrap = false)
+                // Time left, which is what someone on stage wants to know. It gets smaller where there's little room, as a missing digit would make it wrong.
+                Text("-" + formatPosition(state.durationMs - position), fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 32.sp, stepSize = 1.sp))
+                Text(formatPosition(position), color = quiet, maxLines = 1, softWrap = false, autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 18.sp, stepSize = 1.sp))
             }
             IconButton(onClick = vm.player::previousSong, modifier = Modifier.size(64.dp)) {
                 Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous song", modifier = Modifier.size(40.dp))

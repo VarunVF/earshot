@@ -2,7 +2,9 @@ package io.github.varunvf.player.ui
 
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasText
@@ -10,15 +12,19 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.data.track
 import io.github.varunvf.player.playback.PlaybackService
+import io.github.varunvf.player.playback.PlayerUiState
 import io.github.varunvf.player.ui.theme.EarshotTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,8 +70,40 @@ class LargeTextTest {
         runBlocking { app.database.trackDao().insertAll(listOf(track(1, "Tide", favourite = true))) }
         show { FavouritesScreen(it) {} }
         waitFor("Shuffle")
-        val laidOut = ArrayList<TextLayoutResult>()
-        compose.onNodeWithText("Shuffle", useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(laidOut)
-        assertEquals(1, laidOut.single().lineCount)
+        assertEquals(1, laidOut("Shuffle").lineCount)
+    }
+
+    private fun assertShowsTimeLeft() {
+        show { StageControls(it, PlayerUiState(durationMs = 3_825_000), position = 0, next = null) }
+        val time = laidOut("-1:03:45")
+        assertEquals(1, time.lineCount)
+        assertFalse(time.hasVisualOverflow)
+    }
+
+    @Test
+    fun `the time left on stage fits`() = assertShowsTimeLeft()
+
+    // Half of a small phone on its side, beside the lyrics.
+    @Test
+    @Config(qualifiers = "w280dp-h360dp", fontScale = 1f)
+    fun `the time left on stage fits beside lyrics`() = assertShowsTimeLeft()
+
+    private fun laidOut(text: String): TextLayoutResult {
+        val found = ArrayList<TextLayoutResult>()
+        compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(found)
+        return found.single()
+    }
+
+    @Test
+    @Config(qualifiers = "+ar-ldrtl")
+    fun `everything but Arabic words goes from left to right on a phone set to Arabic`() {
+        var direction: LayoutDirection? = null
+        show {
+            direction = LocalLayoutDirection.current
+            Text("مرحبا!")
+        }
+        compose.waitForIdle()
+        assertEquals(LayoutDirection.Ltr, direction)
+        assertEquals(ResolvedTextDirection.Rtl, laidOut("مرحبا!").getParagraphDirection(0))
     }
 }

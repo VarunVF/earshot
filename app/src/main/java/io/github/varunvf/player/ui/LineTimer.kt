@@ -163,7 +163,11 @@ class LineTimer<T : Any>(
                 lifecycle.awaitShown()
                 delay(LOOK_EVERY_MS)
             }
-            picked = lines.sungAfter(line)
+            // The song may have skipped past several lines.
+            val at = vm.exactPosition()
+            var next = lines.sungAfter(line)
+            while (next != null && lines.lines[next].timeMs?.let { at >= it + PASSED_MS } == true) next = lines.sungAfter(next)
+            picked = next
         }
     }
 
