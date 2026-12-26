@@ -2,6 +2,7 @@ package io.github.varunvf.player.playback
 
 import android.content.ComponentName
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -15,6 +16,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.data.outsideSong
 import io.github.varunvf.player.data.track
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -94,6 +98,16 @@ class PlaybackServiceTest {
         assertEquals(listOf(1L, 2L, 3L), connection.queue.value)
     }
 
+    private fun silence(ms: Long): File {
+        val size = (ms * 8).toInt()
+        val wav = ByteBuffer.allocate(44 + size).order(ByteOrder.LITTLE_ENDIAN)
+            .put("RIFF".toByteArray()).putInt(36 + size).put("WAVEfmt ".toByteArray()).putInt(16)
+            .putShort(1).putShort(1).putInt(8_000).putInt(8_000).putShort(1).putShort(8)
+            .put("data".toByteArray()).putInt(size)
+        while (wav.hasRemaining()) wav.put(0x80.toByte())
+        return File.createTempFile("silence", ".wav", app.cacheDir).apply { writeBytes(wav.array()) }
+    }
+
     /** As when Android has brought the library to a new phone, where a scan has yet to find the songs. */
     @Test
     fun keepsAQueuesPlaceUntilItsSongsAreFound() {
@@ -117,9 +131,11 @@ class PlaybackServiceTest {
         repeat(25) { ShadowLooper.idleMainLooper(); Thread.sleep(20) }
         assertEquals("Harbour" to 61_000L, connection.state.value.title to connection.position())
 
-        connection.useFoundFiles(songs)
+        // Files that can be opened, or the player would skip past the song.
+        val found = songs.map { it.copy(uri = Uri.fromFile(silence(it.durationMs)).toString()) }
+        connection.useFoundFiles(found)
         val player = app.livePlayer!!
-        waitUntil("using the files") { (0..2).all { player.getMediaItemAt(it).localConfiguration?.uri.toString() == songs[it].uri } }
+        waitUntil("using the files") { (0..2).all { player.getMediaItemAt(it).localConfiguration?.uri.toString() == found[it].uri } }
         assertEquals(1 to 61_000L, player.currentMediaItemIndex to player.currentPosition)
         assertEquals(1 to 61_000L, runBlocking { dao.lastUsed() }?.let { it.currentIndex to it.positionMs })
     }
