@@ -42,4 +42,13 @@ class StrangeSheetsTest {
         val took = measureTimeMillis { TextTab.toAlphaTex("a\n" + " ".repeat(100_000) + "x\nb", "Tide", 90) }
         assertTrue("$took ms", took < 1_000)
     }
+
+    @Test
+    fun `leaves out lines too long for Android to look through`() {
+        val tab = List(6) { "|--3--5--|" }.joinToString("\n")
+        val long = "|" + "-".repeat(200_000) + "|"
+        assertTrue(TextTab.isTab("$long\n\n$tab"))
+        assertEquals(false, TextTab.isTab(List(6) { long }.joinToString("\n")))
+        assertEquals(emptyList<Any>(), TextTab.skipped(List(6) { long }.joinToString("\n")))
+    }
 }

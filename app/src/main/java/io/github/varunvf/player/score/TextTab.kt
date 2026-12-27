@@ -102,9 +102,10 @@ object TextTab {
     /** Lines next to each other that are strings, or look as if they're meant to be. */
     private fun blocks(lines: List<String>): List<IntRange> = lines.indices.filter { isString(lines[it]) || isMeantAsString(lines[it]) }.runs()
 
-    private fun isString(line: String) = STRING.matches(line.trimEnd())
+    private fun isString(line: String) = line.length <= LONGEST_LINE && STRING.matches(line.trimEnd())
 
     private fun isMeantAsString(line: String): Boolean {
+        if (line.length > LONGEST_LINE) return false
         if (NAMED.containsMatchIn(line)) return true
         val dashes = line.count { it == '-' }
         if (BARRED.containsMatchIn(line)) return dashes >= 2
@@ -254,6 +255,9 @@ object TextTab {
     /** Fewer lines than this are more likely to be a divider, or something else that's drawn with dashes. */
     private const val FEWEST_STRINGS = 3
     private const val QUOTED = 24
+
+    /** Android's patterns run out of room, and throw, on a line somewhat longer than this. No tab has one. */
+    private const val LONGEST_LINE = 100_000
     private val TIME = Regex("""(?<![\d/])(2|3|4|5|6|7|9|12)/(4|8)(?![\d/])""")
 
     /** A fret, with the bend and vibrato that go with it: 7, x, (5), <12>, 7b9, 7b9r7 or 5~~. */

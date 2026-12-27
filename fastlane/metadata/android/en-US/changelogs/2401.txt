@@ -1,5 +1,6 @@
-Reads tabs faster.
+Makes adding a tab from text steadier.
 
-- Text with very long runs of spaces no longer slows Earshot down when it's added as a tab
+- Text with very long runs of spaces no longer slows Earshot down
+- An extremely long line on the clipboard can't close Earshot when you open "Paste a tab"
 
 Updating keeps your library.
