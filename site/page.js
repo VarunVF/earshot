@@ -23,8 +23,9 @@
   let loop = [0, 16];
   let speed = 100;
   let sound = null; // The AudioContext, made on the first press.
-  let plucks = null;
+  let latency = 0; // How far what you hear is behind the sound's own clock.
   let playing = false;
+  let starting = null; // The start that's waiting for the sound, so that a second press can call it off.
   let timer = 0;
   let next = null; // The step to schedule next, and when.
   let heard = []; // What's been scheduled, for drawing the playhead.
@@ -81,8 +82,8 @@
 
   // A plucked string (Karplus-Strong): a burst of noise going round a delay as long as one wave of the note.
   function pluck(note) {
-    const rate = sound.sampleRate, hz = 440 * 2 ** ((note - 69) / 12);
-    const buffer = sound.createBuffer(1, rate * 1.8, rate), out = buffer.getChannelData(0);
+    const rate = 44100, hz = 440 * 2 ** ((note - 69) / 12);
+    const buffer = new AudioBuffer({ length: rate * 1.8, sampleRate: rate }), out = buffer.getChannelData(0);
     const wave = rate / hz - 0.5, whole = Math.floor(wave), part = wave - whole;
     let last = 0;
     for (let i = 0; i < out.length; i++) {
@@ -95,6 +96,17 @@
     }
     for (let i = 0; i < 2000; i++) out[out.length - 1 - i] *= i / 2000;
     return buffer;
+  }
+  // They take a moment to make, so that's done one at a time once the page has loaded, not when play is pressed.
+  const plucks = new Map();
+  const pitches = [...new Set(midi)];
+  const breathe = (ms = 0) => new Promise((done) => setTimeout(done, ms));
+  async function tune() {
+    for (const n of pitches) {
+      if (plucks.has(n)) continue;
+      plucks.set(n, pluck(n));
+      await breathe();
+    }
   }
   let ringing = new Set();
   function sing(step, when, long) {
@@ -114,6 +126,7 @@
       if (next.step >= loop[1] || next.step < loop[0]) {
         if (next.step === loop[1]) repeats++;
         next.step = loop[0];
+        latency = sound.outputLatency || 0;
       }
       const long = 60 / TEMPO / 2 / (speed / 100);
       sing(next.step, next.when, long);
@@ -123,7 +136,7 @@
   }
   function frame() {
     if (!playing) return;
-    const now = sound.currentTime - (sound.outputLatency || 0);
+    const now = sound.currentTime - latency;
     while (heard.length > 1 && heard[1].when <= now) heard.shift();
     const h = heard[0];
     if (h && h.when <= now) {
@@ -140,24 +153,33 @@
     requestAnimationFrame(frame);
   }
 
+  // Opening the sound can take a browser seconds the first time, Firefox above all, so the button answers first.
   async function start() {
+    const mine = starting = {};
+    play.classList.add('on', 'wait');
+    play.setAttribute('aria-label', 'Stop');
+    say.textContent = 'Starting the sound…';
+    await breathe(30); // Long enough for that to be drawn.
+    if (starting !== mine) return;
     sound ??= new AudioContext();
-    await sound.resume();
-    plucks ??= new Map([...new Set(midi)].map((n) => [n, pluck(n)]));
+    await Promise.all([sound.resume(), tune()]);
+    if (starting !== mine) return;
+    starting = null;
     playing = true;
     repeats = 0;
     heard = [];
+    latency = sound.outputLatency || 0;
     next = { step: loop[0], when: sound.currentTime + 0.08 };
-    play.classList.add('on');
-    play.setAttribute('aria-label', 'Stop');
+    play.classList.remove('wait');
     say.setAttribute('aria-live', 'off'); // Or every repeat would be read out over the music.
     schedule();
     timer = setInterval(schedule, 25);
     requestAnimationFrame(frame);
   }
   function stop() {
-    if (!playing) return;
+    if (!playing && !starting) return;
     playing = false;
+    starting = null;
     clearInterval(timer);
     for (const gain of ringing) {
       gain.gain.cancelScheduledValues(0);
@@ -165,18 +187,18 @@
     }
     lit?.classList.remove('now');
     lit = null;
-    play.classList.remove('on');
+    play.classList.remove('on', 'wait');
     play.setAttribute('aria-label', 'Play the loop');
     say.textContent = 'Tap a bar to loop it, or drag the ends.';
     draw();
   }
 
-  let busy = false;
-  play.addEventListener('click', async () => {
-    if (playing) return stop();
-    if (busy) return;
-    busy = true;
-    try { await start(); } catch { say.textContent = 'Your browser can’t play this.'; } finally { busy = false; }
+  play.addEventListener('click', () => {
+    if (playing || starting) return stop();
+    start().catch(() => {
+      stop();
+      say.textContent = 'Your browser can’t play this.';
+    });
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
   document.querySelectorAll('[name=speed]').forEach((r) => {
@@ -210,4 +232,6 @@
   for (const el of [head, from, to, document.querySelector('.controls')]) el.hidden = false;
   new ResizeObserver(measure).observe(tab);
   measure();
+  if (document.readyState === 'complete') tune();
+  else addEventListener('load', tune);
 }
