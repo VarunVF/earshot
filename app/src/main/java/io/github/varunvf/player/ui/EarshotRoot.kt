@@ -34,7 +34,7 @@ private enum class Screen {
     Library, Playlists, Favourites, Settings, // The main screens. See MainTab.
     NowPlaying, Folders, Review, Album, Artist, Genre, Folder, Playlist, AddSongs, SmartPlaylist, EditSmartPlaylist, SongInfo, Queue, Stage,
     Equaliser, Stats, YearReview, Intro, RemovedSongs, Score, Tuner, Metronome, EditLyrics, SyncLyrics, TypeLyrics,
-    Chords, EnterChords, EditChordsText, MoveChords,
+    Chords, EnterChords, EditChordsText, MoveChords, AddRecording,
 }
 
 /** Opens the player with its practice tools. */
@@ -108,6 +108,17 @@ private fun MainFlow(vm: MainViewModel) {
         vm.openingScore?.let { open(Route(Screen.Score, it.toString())) }
         vm.openingScore = null
     }
+    LaunchedEffect(vm.openingRecordings) {
+        vm.openingRecordings?.let { open(Route(Screen.AddRecording, it.toString())) }
+        vm.openingRecordings = null
+    }
+    LaunchedEffect(vm.openingMovedScore) {
+        vm.openingMovedScore?.let {
+            home() // The score's own screen goes too, as the song has it now.
+            open(Route(Screen.Score, it.toString()))
+        }
+        vm.openingMovedScore = null
+    }
     LaunchedEffect(vm.openingChords) {
         vm.openingChords?.let { open(Route(Screen.Chords, it.toString())) }
         vm.openingChords = null
@@ -178,7 +189,8 @@ private fun MainFlow(vm: MainViewModel) {
                     practising = route.arg == PRACTICE,
                 )
                 Screen.Queue -> QueueScreen(vm, onBack = back)
-                Screen.Score -> ScoreScreen(vm, route.arg.toLong(), onBack = back, onOpenTuner = openTuner)
+                Screen.Score -> ScoreScreen(vm, route.arg.toLong(), onBack = back, onOpenTuner = openTuner, onAddRecording = { vm.openingRecordings = it.id })
+                Screen.AddRecording -> AddRecordingScreen(vm, route.arg.toLong(), onBack = back)
                 Screen.EditLyrics -> EditLyricsScreen(vm, route.arg.toLong(), tapAlong = false, onBack = back)
                 Screen.SyncLyrics -> EditLyricsScreen(vm, route.arg.toLong(), tapAlong = true, onBack = back)
                 Screen.TypeLyrics -> TypeLyricsScreen(vm, route.arg.toLong(), onBack = back)

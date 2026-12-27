@@ -14,7 +14,9 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import io.github.varunvf.player.EarshotApp
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlinx.coroutines.CompletableDeferred
@@ -159,13 +161,22 @@ class SmoothLoops(
 @OptIn(UnstableApi::class)
 class HeadRecorder(private val context: Context) {
     suspend fun record(item: MediaItem, startMs: Long): LoopHead? {
+        val sounds = (context.applicationContext as? EarshotApp)?.scoreSounds
+        try {
+            // A score's sound can take longer to make than a song takes to open.
+            item.localConfiguration?.uri?.let { sounds?.find(it) }
+        } catch (_: IOException) {
+            return null
+        }
         val result = CompletableDeferred<LoopHead?>()
         val renderers = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink? =
                 super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
                     ?.let { RecordingSink(it, (startMs + LENGTH_MS) * 1000, result::complete) }
         }
-        val player = ExoPlayer.Builder(context, renderers).build()
+        val player = ExoPlayer.Builder(context, renderers).apply {
+            sounds?.let { setMediaSourceFactory(it.sources(context)) }
+        }.build()
         try {
             player.addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {

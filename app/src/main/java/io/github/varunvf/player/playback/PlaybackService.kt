@@ -35,6 +35,7 @@ import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.MainActivity
 import io.github.varunvf.player.PlayerWidget
 import io.github.varunvf.player.R
+import io.github.varunvf.player.data.SCORE_PREFIX
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -69,6 +70,7 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         val renderers = PreciseRenderers(this) { app.practice.state.value != null }
         player = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(app.scoreSounds.sources(this))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -269,7 +271,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     /** Moves on when a file can't be played, unless nothing in the queue seems to work. */
-    private class SkipUnplayable(private val player: Player, private val onFailure: (title: String) -> Unit) : Player.Listener {
+    private class SkipUnplayable(private val player: Player, private val onFailure: (Unplayable) -> Unit) : Player.Listener {
         private var failuresInARow = 0
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -278,7 +280,8 @@ class PlaybackService : MediaLibraryService() {
 
         override fun onPlayerError(error: PlaybackException) {
             failuresInARow++
-            player.mediaMetadata.title?.let { onFailure(it.toString()) }
+            val isScore = player.currentMediaItem?.requestMetadata?.mediaUri.toString().startsWith(SCORE_PREFIX)
+            player.mediaMetadata.title?.let { onFailure(Unplayable(it.toString(), isScore)) }
             if (player.hasNextMediaItem() && failuresInARow < minOf(player.mediaItemCount, 10)) {
                 player.seekToNextMediaItem()
                 player.prepare()

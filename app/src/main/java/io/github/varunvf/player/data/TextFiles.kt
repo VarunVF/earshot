@@ -1,5 +1,9 @@
 package io.github.varunvf.player.data
 
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -18,6 +22,14 @@ fun decodeText(bytes: ByteArray): String {
     }
     return text.removePrefix("\uFEFF")
 }
+
+/** What a picked file is called. Null if the app that it's in doesn't say. */
+fun fileName(context: Context, uri: Uri): String? =
+    if (uri.scheme == ContentResolver.SCHEME_FILE) uri.lastPathSegment
+    else runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    }.getOrNull()
 
 private fun ByteArray.startsWith(a: Int, b: Int) = size >= 2 && this[0] == a.toByte() && this[1] == b.toByte()
 

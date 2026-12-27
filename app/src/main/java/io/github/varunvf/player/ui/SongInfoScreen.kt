@@ -408,14 +408,14 @@ private fun fileFacts(track: Track, format: AudioFormat?): List<Pair<String, Str
             track.lastPlayedAt?.let { "last " + DateUtils.getRelativeTimeSpanString(it, now, DateUtils.MINUTE_IN_MILLIS) },
         ).joinToString(" · "),
         "Added" to day(track.dateAddedSec * 1000),
-        "Format" to listOfNotNull(
+        if (track.isScoreOnly) null else "Format" to listOfNotNull(
             formatName(track),
             format?.bitrate?.let { "${it / 1000} kbps" },
             format?.sampleRate?.let { "${trimZero(it / 1000.0)} kHz" },
             format?.channels?.let { if (it == 1) "mono" else if (it == 2) "stereo" else "$it channels" },
         ).joinToString(" · ").ifEmpty { "Unknown" },
         "Size" to Formatter.formatShortFileSize(context, track.sizeBytes),
-        (if (track.source == SOURCE_PICKED) "File" else "Location") to (track.path ?: track.folder),
+        if (track.isScoreOnly) "Recording" to "None. Earshot plays the score" else (if (track.source == SOURCE_PICKED) "File" else "Location") to (track.path ?: track.folder),
     )
 }
 

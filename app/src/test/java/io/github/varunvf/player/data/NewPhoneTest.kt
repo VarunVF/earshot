@@ -22,6 +22,14 @@ class NewPhoneTest {
     }
 
     @Test
+    fun `scores without a recording have no file to wait for`() {
+        val score = track(1, "Etude", path = null, uri = SCORE_PREFIX + "a", source = SOURCE_SCORE)
+        open { db -> db.trackDao().insertAll(listOf(score)) }
+        File(context.noBackupFilesDir, "library").delete()
+        open { db -> assertEquals(score, db.trackDao().get(1)) }
+    }
+
+    @Test
     fun `songs wait for their files on a new phone`() {
         open { db ->
             db.trackDao().insertAll(

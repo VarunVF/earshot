@@ -16,6 +16,7 @@ Earshot plays the music files on your phone. It has no internet permission, so A
 - Loop part of a song, slow it down, change its key, and count in
 - Save sections by name, and let the speed go up as you repeat
 - Follow a tab or score as the song plays: Guitar Pro, MusicXML or pasted text
+- Practise a score without its song: Earshot plays the notes
 - PDF scores that turn their own pages, at the times you set
 - Screenshots of a tab, or photos of sheet music, that follow the song the same way
 - Hear just your part, or everyone but you

@@ -326,7 +326,7 @@ private fun PracticeSettings(vm: MainViewModel, track: Track, state: PracticeSta
         else -> "${practice.bpm} bpm"
     }
     Group("Tempo", tempo) {
-        Panel { TempoTools(state, tags, change) { vm.exactPosition().takeIf { vm.player.state.value.isPlaying } } }
+        Panel { TempoTools(state, tags, change, track.isScoreOnly) { vm.exactPosition().takeIf { vm.player.state.value.isPlaying } } }
     }
     val before = listOfNotNull(
         "${practice.gapMs / 1000} s gap".takeIf { practice.gapMs > 0 },
@@ -627,6 +627,7 @@ private fun TempoTools(
     state: PracticeState,
     tags: TempoAndKey,
     change: ((Practice) -> Practice) -> Unit,
+    isScore: Boolean,
     /** Where the song is, or null when it isn't playing. */
     playingAt: () -> Long?,
 ) {
@@ -637,7 +638,7 @@ private fun TempoTools(
     val source = when (state.tempoFrom) {
         TempoFrom.StillListening -> "Listening to the song for its tempo…"
         TempoFrom.Song -> "Not in the song's file, so this is a guess from the sound. Halve or double it if that feels right"
-        TempoFrom.File -> "From the song's file"
+        TempoFrom.File -> if (isScore) "From the score" else "From the song's file"
         TempoFrom.User -> "Set by you"
         TempoFrom.Nowhere -> "Earshot couldn't hear a steady beat. Tap along to set one"
     }
@@ -654,7 +655,7 @@ private fun TempoTools(
         if (bpm / 2 >= PracticeController.TEMPOS.first) Tap("Halve", { change { it.copy(bpm = (it.bpm / 2f).roundToInt()) } })
         if (bpm * 2 <= PracticeController.TEMPOS.last) Tap("Double", { change { it.copy(bpm = it.bpm * 2) } })
         tags.bpm?.takeIf { it != bpm }?.let { tagged ->
-            TextButton(onClick = { change { it.copy(bpm = tagged) } }) { Text("Use $tagged from the file") }
+            TextButton(onClick = { change { it.copy(bpm = tagged) } }) { Text("Use $tagged from the ${if (isScore) "score" else "file"}") }
         }
         state.heardBpm?.takeIf { it != bpm && it != tags.bpm }?.let { heard ->
             TextButton(onClick = { change { it.copy(bpm = heard) } }) { Text("Use $heard, as heard") }

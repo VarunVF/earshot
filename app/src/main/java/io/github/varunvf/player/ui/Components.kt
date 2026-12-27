@@ -220,6 +220,8 @@ fun TrackRow(
     showArtist: Boolean = true,
     dragHandle: (@Composable () -> Unit)? = null,
     note: String? = null,
+    /** What to say under the title in place of the artist and length. */
+    about: String? = null,
     /** Lets a long press start ticking songs. While any are ticked, a tap ticks another. */
     selection: Selection? = null,
 ) {
@@ -234,8 +236,9 @@ fun TrackRow(
         supportingContent = {
             Column {
                 Text(
-                    listOfNotNull(
+                    about ?: listOfNotNull(
                         "File not found".takeIf { track.isMissing },
+                        "No song".takeIf { track.isScoreOnly },
                         track.artist.takeIf { showArtist },
                         formatDuration(track.durationMs),
                     ).joinToString(" · "),
@@ -281,12 +284,13 @@ fun TrackRow(
 
 /** What every list offers for a song, with anything else a list adds. */
 fun songMenu(vm: MainViewModel, track: Track, vararg extra: Pair<String, () -> Unit>): List<Pair<String, () -> Unit>> =
-    listOf<Pair<String, () -> Unit>>(
+    listOfNotNull<Pair<String, () -> Unit>>(
         "Play next" to { vm.enqueue(listOf(track), next = true) },
         "Add to queue" to { vm.enqueue(listOf(track), next = false) },
         "Add to playlist" to { vm.addingToPlaylist = listOf(track) },
         "Practice" to { vm.player.prepareSong(track); vm.openingPractice = true },
-        "Score" to { vm.player.prepareSong(track); vm.openingScore = track.id },
+        "Score" to { vm.openScore(track) },
+        if (track.isScoreOnly) "Add its recording" to { vm.openingRecordings = track.id } else null,
         "Chords" to { vm.player.prepareSong(track); vm.openingChords = track.id },
     ) + extra + listOf(
         "Change cover" to { vm.changingCover = track },

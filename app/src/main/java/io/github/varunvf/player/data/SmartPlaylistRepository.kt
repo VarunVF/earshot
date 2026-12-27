@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 
 /** Smart playlists that every library has. The user can't change or delete them. */
 enum class ReadyMade(val title: String, val about: String, val rules: SmartRules) {
@@ -59,9 +60,12 @@ data class FilledSmartPlaylist(
 class SmartPlaylistRepository(database: AppDatabase) {
     private val dao = database.smartPlaylistDao()
 
+    /** Scores without a recording don't turn up among music. */
+    private val songs = database.trackDao().observeAll().map { tracks -> tracks.filterNot { it.isScoreOnly } }
+
     val all: Flow<List<FilledSmartPlaylist>> = combine(
         dao.observeAll(),
-        database.trackDao().observeAll(),
+        songs,
         database.noteDao().observeTracksWithNotes(),
     ) { playlists, tracks, noted ->
         val withNotes = noted.toSet()
@@ -72,7 +76,7 @@ class SmartPlaylistRepository(database: AppDatabase) {
     }.flowOn(Dispatchers.Default)
 
     val readyMade: Flow<List<FilledSmartPlaylist>> = combine(
-        database.trackDao().observeAll(),
+        songs,
         database.noteDao().observeTracksWithNotes(),
     ) { tracks, noted ->
         val withNotes = noted.toSet()

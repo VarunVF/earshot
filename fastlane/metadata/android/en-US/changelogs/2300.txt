@@ -1,0 +1,8 @@
+Practise with a score, even without its song.
+
+- Scores in the Library lists every tab and score you have, with or without a song
+- Add a Guitar Pro or MusicXML file or a text tab there, and Earshot plays its notes
+- Speeds, loops, sections, notes and playlists work as they do for songs
+- Got the recording later? Add it, and Earshot lines the score up with it
+
+Updating keeps your library.

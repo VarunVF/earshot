@@ -11,10 +11,16 @@ import io.github.varunvf.player.tuner.Tuning
 const val SOURCE_MEDIASTORE = "mediastore"
 const val SOURCE_PICKED = "picked"
 
+/** A score that has no recording. Earshot plays its notes instead. */
+const val SOURCE_SCORE = "score"
+
 /** Stands in for the address of a song whose file isn't there. */
 const val MISSING_PREFIX = "missing:"
 
-/** One song in the library: either found by a scan or picked by hand. */
+/** Begins the address of a score without a recording. What comes after it is made up, and only tells it from the others. */
+const val SCORE_PREFIX = "score:"
+
+/** One song in the library: found by a scan, picked by hand, or only a score. */
 @Entity(
     tableName = "tracks",
     indices = [Index(value = ["uri"], unique = true), Index(value = ["folder"])],
@@ -60,6 +66,9 @@ data class Track(
 
     /** The song is remembered, but its file isn't on the phone as far as Earshot knows. */
     val isMissing: Boolean get() = uri.startsWith(MISSING_PREFIX)
+
+    /** There's no recording, only a score, which [io.github.varunvf.player.score.ScoreSounds] plays. Its size is the score's. */
+    val isScoreOnly: Boolean get() = source == SOURCE_SCORE
 }
 
 /** Whether the user chose to include a top-level folder found by a scan. */

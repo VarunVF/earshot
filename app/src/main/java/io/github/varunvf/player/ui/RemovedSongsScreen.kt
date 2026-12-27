@@ -44,7 +44,9 @@ fun RemovedSongsScreen(vm: MainViewModel, onBack: () -> Unit) {
                 Text(
                     if (removed.isEmpty()) "No removed songs."
                     else "Earshot hides these everywhere, but doesn't delete their files. A song you bring back has its notes, " +
-                        "favourite and places in playlists as before.",
+                        "favourite and places in playlists as before." +
+                        // The song has its places now, but it can still be had by itself, such as if that was the wrong song.
+                        if (removed.any { it.isScoreOnly }) " A score that has gone to its recording comes back without those places." else "",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )

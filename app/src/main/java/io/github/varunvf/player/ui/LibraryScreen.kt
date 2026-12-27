@@ -41,6 +41,7 @@ import io.github.varunvf.player.data.Track
 
 private enum class LibraryTab(val label: String, val searchHint: String) {
     Songs("Songs", "Search songs, albums, notes"),
+    Scores("Scores", "Search scores"),
     Albums("Albums", "Search albums"),
     Artists("Artists", "Search artists"),
     Genres("Genres", "Search genres"),
@@ -104,14 +105,13 @@ fun LibraryScreen(
             if (vm.newFileCount > 0) {
                 NewFilesBanner(vm.newFileCount, onReview = onScan, onDismiss = vm::dismissNewFiles)
             }
-            if (tracks.isEmpty()) {
-                EmptyLibrary(onScan = onScan, onAddFiles = addFiles)
-                return@Column
-            }
+            val hasSongs = tracks.any { !it.isScoreOnly }
             ChipRow(LibraryTab.entries, tab, LibraryTab::label, { tab = it })
             tabStates.SaveableStateProvider(tab.name) {
                 val wanted = query.orEmpty()
-                when (tab) {
+                if (!hasSongs && tab != LibraryTab.Scores) EmptyLibrary(onScan = onScan, onAddFiles = addFiles)
+                else when (tab) {
+                    LibraryTab.Scores -> ScoresList(vm, wanted)
                     LibraryTab.Songs -> SongList(vm, wanted)
                     LibraryTab.Albums -> GroupList(vm, GroupKind.Albums, wanted) { onOpenGroup(GroupKind.Albums, it) }
                     LibraryTab.Artists -> GroupList(vm, GroupKind.Artists, wanted) { onOpenGroup(GroupKind.Artists, it) }
@@ -167,7 +167,7 @@ private fun SongList(vm: MainViewModel, query: String, favouritesOnly: Boolean =
             .toMap()
     }
     val shown = remember(songs, query, favouritesOnly, inNotes) {
-        songs.filter { (!favouritesOnly || it.favourite) && (it.matches(query) || it.id in inNotes) }
+        songs.filter { (if (favouritesOnly) it.favourite else !it.isScoreOnly) && (it.matches(query) || it.id in inNotes) }
     }
     val selection = rememberSelection(query)
 

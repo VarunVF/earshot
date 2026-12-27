@@ -170,6 +170,7 @@ class BackupRepository(
         database.withTransaction {
             // Songs are saved as their files describe them, which is how a restore recognises them.
             val songs = database.trackDao().getAll()
+            val alone = songs.filter { it.isScoreOnly }.mapTo(HashSet()) { it.id }
             json.put(
                 "songs",
                 database.asInFiles(songs).zip(songs).toJson { (inFile, song) ->
@@ -227,6 +228,8 @@ class BackupRepository(
                     // PDFs and pictures come later in the file, if they aren't too big.
                     if (score.isPaged) saved.put(if (score.arePictures) "pictures" else "pdf", score.file)
                     else scores.packed(score.file)?.let { saved.put("file", Base64.encodeToString(it, Base64.NO_WRAP)) }
+                        // It's all there is of a score without a recording, which should still be listed as missing its file.
+                        ?: score.file.takeIf { score.trackId in alone }?.let { saved.put("missing", it) }
                 }.toJson { it },
             )
             json.put(
@@ -278,15 +281,19 @@ class BackupRepository(
     /** Pairs each song in the backup with one in the library. Returns backup id to library id. */
     private suspend fun importSongs(json: JSONObject): Pair<Map<Long, Long>, Int> {
         val dao = database.trackDao()
-        val finder = SongFinder(database.asInFiles(dao.getAll()))
+        val library = dao.getAll()
+        val finder = SongFinder(database.asInFiles(library.filterNot { it.isScoreOnly }))
+        val scoresAlone = findScoresAlone(json, library.filter { it.isScoreOnly })
         val ids = HashMap<Long, Long>()
         val editor = SongEditor(database)
         val edited = database.fileDetailsDao().getAll().mapTo(HashSet()) { it.trackId }
         var missing = 0
         val inBackup = json.objects("songs")
-        val found = finder.find(inBackup.map(::songFromJson))
+        val fromBackup = inBackup.map(::songFromJson)
+        val songsHere = finder.find(fromBackup.filterNot { it.isScoreOnly }).iterator()
+        val found = fromBackup.zip(inBackup) { song, saved -> if (song.isScoreOnly) scoresAlone[saved.getLong("id")] else songsHere.next() }
         for ((i, song) in inBackup.withIndex()) {
-            val saved = songFromJson(song)
+            val saved = fromBackup[i]
             val backupId = song.getLong("id")
             val existing = found[i]
             if (existing != null) {
@@ -300,6 +307,8 @@ class BackupRepository(
                 if (existing.isRemoved && !saved.isRemoved) dao.setRemoved(listOf(existing.id), null)
                 ids[backupId] = existing.id
                 if (existing.isMissing) missing++
+            } else if (saved.isScoreOnly) {
+                ids[backupId] = dao.insert(saved)
             } else {
                 // Kept without a file. The next scan recognises the file and fills in its address.
                 ids[backupId] = dao.insert(
@@ -313,6 +322,35 @@ class BackupRepository(
             if (edits != null && id !in edited) dao.get(id)?.let { editor.save(id, editsFromJson(edits, it.details)) }
         }
         return ids to missing
+    }
+
+    /**
+     * The library's own for scores in the backup that have no recording, by their ids in the backup. Their addresses never
+     * change, but one that was added on each of two phones is only the same by its file, as when it's added twice on one.
+     */
+    private suspend fun findScoresAlone(json: JSONObject, library: List<Track>): Map<Long, Track> {
+        val saved = json.objects("songs").filter { songFromJson(it).isScoreOnly }
+        if (saved.isEmpty() || library.isEmpty()) return emptyMap()
+        val byAddress = library.associateBy { it.uri }
+        val found = saved.mapNotNull { song -> byAddress[song.getString("uri")]?.let { song.getLong("id") to it } }.toMap(HashMap())
+        val taken = found.values.mapTo(HashSet()) { it.id }
+        val files = database.scoreDao().getAll().associate { it.trackId to it.file }
+        val byFile = library.filter { it.id !in taken && !it.isRemoved }.groupBy { files[it.id] }
+        val fresh = saved.mapTo(HashSet()) { it.getLong("id") } - found.keys
+        for (score in json.objects("scores")) {
+            val id = score.getLong("song")
+            if (id !in fresh) continue
+            val here = byFile[fileOf(score) ?: continue]?.firstOrNull { it.id !in taken } ?: continue
+            found[id] = here
+            taken += here.id
+        }
+        return found
+    }
+
+    /** Keeps the file of a score in the backup, and returns its name. If the backup is without the file, it's only the name. */
+    private fun fileOf(score: JSONObject): String? {
+        score.optString("missing").takeIf(ScoreShelf::isSheetName)?.let { return it }
+        return runCatching { Base64.decode(score.getString("file"), Base64.NO_WRAP) }.getOrNull()?.let(scores::unpack)
     }
 
     private suspend fun importFolders(json: JSONObject) {
@@ -440,8 +478,7 @@ class BackupRepository(
                 present += trackId
                 continue
             }
-            val packed = runCatching { Base64.decode(saved.getString("file"), Base64.NO_WRAP) }.getOrNull() ?: continue
-            val file = scores.unpack(packed) ?: continue
+            val file = fileOf(saved) ?: continue
             dao.save(
                 SavedScore(trackId, file, saved.optString("marks"), saved.longOrNull("part")?.toInt(), saved.textOrNull("notation"), saved.optBoolean("prefersSongTuning")),
             )
@@ -532,10 +569,11 @@ class BackupRepository(
         .putOpt("genre", t.genre)
         .putOpt("removedAt", t.removedAt)
         .put("comesBack", t.comesBack)
+        .putOpt("source", t.source.takeIf { t.isScoreOnly })
 
     private fun songFromJson(o: JSONObject) = Track(
         uri = o.getString("uri"),
-        source = SOURCE_MEDIASTORE,
+        source = if (o.optString("source") == SOURCE_SCORE && o.getString("uri").startsWith(SCORE_PREFIX)) SOURCE_SCORE else SOURCE_MEDIASTORE,
         mediaStoreId = null,
         title = o.getString("title"),
         artist = o.textOrNull("artist"),

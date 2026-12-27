@@ -650,6 +650,18 @@ class PlaybackTest {
         assertEquals("1", player.currentMediaItem?.mediaId)
     }
 
+    /** A score's sound is made on its first play, and until then nobody knows how long it is. */
+    @Test
+    fun `finds every beat once the song's length is known`() {
+        read { db.trackDao().insertAll(listOf(songs[0])) }
+        read { db.practiceDao().save(Practice(1, bpm = 60, bpmChosen = true)) }
+        player.setMediaItem(songs[0].toMediaItem())
+        startPractice()
+        until { practice.state.value?.beats?.size == 1 }
+        player.prepare()
+        until { practice.state.value?.beats?.size == 11 }
+    }
+
     @Test
     fun `hearing a part keeps the song practised and its place in a shuffled queue`() {
         val other = song(9, 10)

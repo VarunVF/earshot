@@ -76,6 +76,7 @@ class SettingsStore(private val context: Context) {
     private fun headsetKey(button: HeadsetButton) = stringPreferencesKey("headset_${button.name.lowercase()}")
     private fun pedalKey(pedal: Pedal) = stringPreferencesKey("pedal_${pedal.name.lowercase()}")
     private val songSortKey = stringPreferencesKey("sort_songs")
+    private val scoreSortKey = stringPreferencesKey("sort_scores")
     private fun groupSortKey(kind: GroupKind) = stringPreferencesKey("sort_${kind.name.lowercase()}")
 
     val setupDone: Flow<Boolean?> = context.dataStore.data.map { it[setupDoneKey] ?: false }
@@ -86,6 +87,10 @@ class SettingsStore(private val context: Context) {
 
     val songSort: Flow<SortOrder<SongSort>> =
         context.dataStore.data.map { SortOrder.parse<SongSort>(it[songSortKey]) ?: SortOrder(SongSort.Title) }
+
+    /** Scores use the same orders as songs, starting with the ones that were practised last. */
+    val scoreSort: Flow<SortOrder<SongSort>> =
+        context.dataStore.data.map { SortOrder.parse<SongSort>(it[scoreSortKey]) ?: SortOrder(SongSort.LastPlayed, descending = true) }
 
     fun groupSort(kind: GroupKind): Flow<SortOrder<GroupSort>> =
         context.dataStore.data.map { SortOrder.parse<GroupSort>(it[groupSortKey(kind)]) ?: SortOrder(GroupSort.Name) }
@@ -259,6 +264,10 @@ class SettingsStore(private val context: Context) {
         context.dataStore.edit { it[songSortKey] = order.toString() }
     }
 
+    suspend fun setScoreSort(order: SortOrder<SongSort>) {
+        context.dataStore.edit { it[scoreSortKey] = order.toString() }
+    }
+
     suspend fun setGroupSort(kind: GroupKind, order: SortOrder<GroupSort>) {
         context.dataStore.edit { it[groupSortKey(kind)] = order.toString() }
     }
@@ -286,7 +295,7 @@ class SettingsStore(private val context: Context) {
 
     private val notBackedUp: Set<Preferences.Key<*>> = setOf(setupDoneKey, dismissedUntilKey, detailsFilledKey, autoBackupKey)
     private val switches = listOf(skipShortKey, checkOnOpenKey, equaliserOnKey, stageAutoKey, stageExplainedKey, wallpaperColoursKey, tunerStringsKey, tunerAutoKey)
-    private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + gainModeKey + equaliserLevelsKey + tunerTuningKey + tunerTranspositionKey + tunerOneSidedKey + metronomeBarKey +
+    private val choices = GroupKind.entries.map(::groupSortKey) + songSortKey + scoreSortKey + gainModeKey + equaliserLevelsKey + tunerTuningKey + tunerTranspositionKey + tunerOneSidedKey + metronomeBarKey +
         Pedal.entries.map(::pedalKey) + HeadsetButton.entries.map(::headsetKey)
     private val numbers = mapOf<Preferences.Key<Int>, (Int) -> Boolean>(
         resumeMinutesKey to { it in RESUME_FROM_MINUTES },

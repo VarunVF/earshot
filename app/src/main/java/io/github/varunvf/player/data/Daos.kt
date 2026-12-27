@@ -69,6 +69,13 @@ interface TrackDao {
     @Query("SELECT * FROM tracks WHERE id = :id")
     suspend fun get(id: Long): Track?
 
+    @Query("SELECT * FROM tracks WHERE uri = :uri")
+    suspend fun getByUri(uri: String): Track?
+
+    /** For a score without a recording, once it has changed. */
+    @Query("UPDATE tracks SET durationMs = :durationMs, sizeBytes = :sizeBytes WHERE id = :id AND source = 'score'")
+    suspend fun setScoreLength(id: Long, durationMs: Long, sizeBytes: Long)
+
     @Query("SELECT COUNT(*) FROM tracks WHERE source = 'mediastore' AND removedAt IS NULL")
     suspend fun countScanned(): Int
 
@@ -217,6 +224,19 @@ interface PlaylistDao {
     @Insert
     suspend fun insert(playlist: Playlist): Long
 
+    /** Puts one song in place of another, or only takes it out of playlists that have both. */
+    @Transaction
+    suspend fun giveEntries(from: Long, to: Long) {
+        deleteWhereBoth(from, to)
+        replaceTrack(from, to)
+    }
+
+    @Query("DELETE FROM playlist_entries WHERE trackId = :from AND playlistId IN (SELECT playlistId FROM playlist_entries WHERE trackId = :to)")
+    suspend fun deleteWhereBoth(from: Long, to: Long)
+
+    @Query("UPDATE playlist_entries SET trackId = :to WHERE trackId = :from")
+    suspend fun replaceTrack(from: Long, to: Long)
+
     @Query("UPDATE playlists SET name = :name WHERE id = :id")
     suspend fun rename(id: Long, name: String)
 
@@ -362,6 +382,9 @@ interface ScoreDao {
 
     @Query("SELECT EXISTS(SELECT 1 FROM scores WHERE trackId = :trackId)")
     fun observeHasOne(trackId: Long): Flow<Boolean>
+
+    @Query("SELECT * FROM scores")
+    fun observeAll(): Flow<List<SavedScore>>
 
     @Query("SELECT * FROM scores")
     suspend fun getAll(): List<SavedScore>
@@ -557,9 +580,10 @@ data class HeardOnce(
 
 @Dao
 interface ListenDao {
+    /** Leaves out scores without a recording, as practising one isn't listening to music. */
     @Query(
         "INSERT OR REPLACE INTO listens (trackId, startedAt, heardMs, counted) " +
-            "SELECT id, :startedAt, :heardMs, :counted FROM tracks WHERE id = :trackId",
+            "SELECT id, :startedAt, :heardMs, :counted FROM tracks WHERE id = :trackId AND source != 'score'",
     )
     suspend fun save(trackId: Long, startedAt: Long, heardMs: Long, counted: Boolean)
 

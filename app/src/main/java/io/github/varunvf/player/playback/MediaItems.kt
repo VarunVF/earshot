@@ -43,6 +43,9 @@ fun MediaItem.outsideSong(): Track? {
     )
 }
 
+/** A song that the player had to skip. */
+data class Unplayable(val title: String, val isScore: Boolean)
+
 /** Which of the queue's library songs is on and how far it has got, leaving out files from outside, which aren't saved. */
 fun Player.placeInLibrary(): Pair<Int, Long> {
     val index = (0 until currentMediaItemIndex).count { getMediaItemAt(it).mediaId.toLongOrNull() != null }

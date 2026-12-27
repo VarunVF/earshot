@@ -16,6 +16,8 @@ import io.github.varunvf.player.data.SettingsStore
 import io.github.varunvf.player.data.SmartPlaylistRepository
 import io.github.varunvf.player.data.SongFile
 import io.github.varunvf.player.data.SongEditor
+import io.github.varunvf.player.data.TempoAndKey
+import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.WaveformLoader
 import io.github.varunvf.player.playback.Equaliser
 import io.github.varunvf.player.playback.Metronome
@@ -24,7 +26,12 @@ import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.playback.ReferenceTone
 import io.github.varunvf.player.playback.SaveProblems
 import io.github.varunvf.player.playback.SleepTimer
+import io.github.varunvf.player.playback.Unplayable
+import io.github.varunvf.player.score.LoneScores
+import io.github.varunvf.player.score.OpenSheet
 import io.github.varunvf.player.score.ScoreShelf
+import io.github.varunvf.player.score.ScoreSounds
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.plus
@@ -56,8 +63,9 @@ class EarshotApp : Application() {
         PracticeController(
             database.practiceDao(),
             scope,
-            taggedBpm = { id -> database.trackDao().get(id)?.let { songFiles.tempoAndKey(it) }?.bpm },
-            onsets = { id -> database.trackDao().get(id)?.let { waveforms.onsets(it) } },
+            taggedBpm = { id -> database.trackDao().get(id)?.let { tempoAndKey(it) }?.bpm },
+            // A score's beat is as steady as its tempo says.
+            onsets = { id -> database.trackDao().get(id)?.takeIf { !it.isScoreOnly }?.let { waveforms.onsets(it) } },
         )
     }
     val referenceTone = ReferenceTone()
@@ -78,8 +86,8 @@ class EarshotApp : Application() {
     /** Headset buttons pressed in stage mode that have been given another job. */
     val stageActions = MutableSharedFlow<PedalAction>(extraBufferCapacity = 4)
 
-    /** Titles of songs that the player couldn't play. It goes straight on to the next, so it says so here. */
-    val unplayable = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** Songs that the player couldn't play. It goes straight on to the next, so it says so here. */
+    val unplayable = MutableSharedFlow<Unplayable>(extraBufferCapacity = 4)
 
     /** What a voice assistant asked for, until it's playing. Empty means anything. */
     val playRequest = MutableStateFlow<String?>(null)
@@ -90,8 +98,15 @@ class EarshotApp : Application() {
     /** The player, while the playback service is running. Use it on the main thread. */
     var livePlayer: Player? = null
     val songFiles: SongFile by lazy { SongFile(this) }
-    val waveforms: WaveformLoader by lazy { WaveformLoader(this) }
+
+    /** The song's tempo and key, as far as its file or its score says. */
+    suspend fun tempoAndKey(track: Track): TempoAndKey =
+        if (track.isScoreOnly) TempoAndKey((scores.open(track) as? OpenSheet)?.sheet?.bpm?.roundToInt()) else songFiles.tempoAndKey(track)
+
+    val waveforms: WaveformLoader by lazy { WaveformLoader(this, scoreSounds::of) }
     val covers: CoverLoader by lazy { CoverLoader(this, customCovers) }
     val scores: ScoreShelf by lazy { ScoreShelf(this, database.scoreDao(), database.tuningDao()) }
+    val scoreSounds: ScoreSounds by lazy { ScoreSounds(scores, database.trackDao(), scope) }
+    val loneScores: LoneScores by lazy { LoneScores(this, database, scores, waveforms::onsets, waveforms::pitches) }
     val customCovers: CustomCovers by lazy { CustomCovers(this, database.trackDao()) }
 }
