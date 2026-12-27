@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Earshot, the music player for people who play along</title>
-<meta name="description" content="A free, offline music player for Android with practice loops, tabs and chord sheets that follow the song, a tuner, a metronome, lyrics and notes. No ads, no accounts, no internet access.">
+<meta name="description" content="A free, offline music player for Android with practice loops, tabs, sheet music and chord sheets that follow the song, a tuner, a metronome, lyrics and notes. No ads, no accounts, no internet access.">
 <meta name="theme-color" content="#ff6b4a">
 <link rel="canonical" href="https://varunvf.github.io/earshot/">
 <link rel="icon" href="img/icon.png">
@@ -32,7 +32,7 @@
   <div class="wrap pitch">
     <h1>The music player for people who play along</h1>
     <div>
-      <p class="lead">Loop the hard part, slow it down and follow the tab, with the music already on your Android phone.</p>
+      <p class="lead">Loop the hard part, slow it down and follow the tab or the notes, with the music already on your Android phone.</p>
       <p class="actions">
         <a class="button" href="https://github.com/VarunVF/earshot/releases/latest">Download for Android</a>
         <span>Free, open source, no ads</span>
@@ -41,16 +41,18 @@
   </div>
 
   <section class="wrap try" aria-label="Try a practice loop">
-    <div class="tab" id="tab">
+    <div class="tab" id="tab" data-view="tab">
         <div class="system">
           <div class="strings"><i></i><i></i><i></i><i></i><i></i><i></i></div>
           <div class="region"></div>
+          <svg class="staff" aria-hidden="true"></svg>
           <div class="measure" style="--b:0"><b>Em</b><span style="--n:0;--s:5">0</span><span style="--n:1;--s:3">2</span><span style="--n:2;--s:2">0</span><span style="--n:3;--s:1">0</span><span style="--n:4;--s:0">0</span><span style="--n:5;--s:1">0</span><span style="--n:6;--s:2">0</span><span style="--n:7;--s:3">2</span></div>
           <div class="measure" style="--b:1"><b>C</b><span style="--n:0;--s:4">3</span><span style="--n:1;--s:3">2</span><span style="--n:2;--s:2">0</span><span style="--n:3;--s:1">1</span><span style="--n:4;--s:0">0</span><span style="--n:5;--s:1">1</span><span style="--n:6;--s:2">0</span><span style="--n:7;--s:3">2</span></div>
         </div>
         <div class="system">
           <div class="strings"><i></i><i></i><i></i><i></i><i></i><i></i></div>
           <div class="region"></div>
+          <svg class="staff" aria-hidden="true"></svg>
           <div class="measure" style="--b:0"><b>G</b><span style="--n:0;--s:5">3</span><span style="--n:1;--s:3">0</span><span style="--n:2;--s:2">0</span><span style="--n:3;--s:1">0</span><span style="--n:4;--s:0">3</span><span style="--n:5;--s:1">0</span><span style="--n:6;--s:2">0</span><span style="--n:7;--s:3">0</span></div>
           <div class="measure" style="--b:1"><b>D</b><span style="--n:0;--s:3">0</span><span style="--n:1;--s:2">2</span><span style="--n:2;--s:1">3</span><span style="--n:3;--s:0">2</span><span style="--n:4;--s:1">3</span><span style="--n:5;--s:2">2</span><span style="--n:6;--s:1">3</span><span style="--n:7;--s:0">2</span></div>
         </div>
@@ -58,6 +60,11 @@
       <button class="grip" id="from" role="slider" aria-label="Start of the loop" aria-valuemin="0" aria-valuemax="14" hidden></button>
       <button class="grip" id="to" role="slider" aria-label="End of the loop" aria-valuemin="2" aria-valuemax="16" hidden></button>
     </div>
+    <svg hidden>
+      <path id="g-clef" d="M0 -87C0 87 119 252 364 252C387 252 413 250 433 246C444 244 446 243 448 255C460 322 475 409 475 456C475 604 375 622 316 622C262 622 236 606 236 593C236 586 245 583 268 576C299 567 335 540 335 482C335 427 300 380 239 380C172 380 132 433 132 495C132 556 166 645 294 657C276 668 266 686 266 709C266 724 270 736 278 746C283 753 285 755 273 760C241 773 228 795 228 819C228 852 252 878 306 878C355 878 397 853 397 807C397 789 393 776 381 763C374 755 372 753 384 747C411 733 421 712 421 694C421 674 411 657 390 648C452 629 519 579 519 458C519 401 501 306 490 244C488 232 489 233 503 227C604 187 671 102 671 -11C671 -139 577 -252 430 -252C404 -252 404 -252 401 -270L376 -415C374 -427 376 -428 382 -434C490 -535 572 -662 572 -815C572 -902 548 -988 507 -1048C492 -1070 466 -1098 455 -1098C441 -1098 410 -1072 390 -1050C316 -968 292 -843 292 -739C292 -681 299 -616 306 -575C308 -563 309 -561 297 -551C153 -432 0 -289 0 -87ZM80 -20C80 -79 90 -158 173 -252C233 -319 279 -356 326 -394C336 -402 338 -401 340 -390L361 -262C364 -243 364 -244 346 -238C258 -208 201 -129 201 -44C201 46 248 110 316 133C324 136 336 139 343 139C351 139 355 134 355 128C355 121 347 118 340 115C298 97 268 54 268 8C268 -49 307 -92 368 -109C384 -113 386 -112 388 -101L438 197C440 208 439 208 424 211C408 214 388 216 368 216C193 216 80 119 80 -20ZM337 -691C337 -847 409 -943 470 -943C503 -943 530 -916 530 -861C530 -750 435 -660 356 -591C349 -585 345 -586 343 -599C339 -625 337 -659 337 -691ZM441 -117C522 -110 589 -42 589 46C589 109 551 160 495 188C483 194 481 194 479 182L430 -103C428 -115 429 -118 441 -117ZM267 825C267 809 274 786 295 773C300 770 303 771 310 776C342 801 350 808 350 823C350 849 331 863 307 863C277 863 267 843 267 825ZM351 657C375 657 383 673 383 689C383 706 376 723 359 735C355 738 352 738 344 733C321 715 313 706 313 692C313 670 329 657 351 657Z"/>
+      <path id="g-sharp" d="M8 -26C12 -26 31 -35 34 -37C35 -37 36 -38 37 -38C44 -38 50 -28 50 -20V79C50 90 45 99 39 102C33 104 12 113 12 113C5 115 0 123 0 129V200C0 206 3 209 8 209C9 209 11 208 12 208C12 208 26 202 35 199C36 198 37 198 38 198C45 198 50 209 50 214V337C50 343 56 348 63 348C73 348 80 343 80 337V198C80 185 85 178 90 176L151 151C152 151 154 150 155 150C163 150 168 162 168 168V293C168 299 174 304 181 304C192 304 198 299 198 293V151C198 143 202 131 209 128C216 125 237 117 237 117C244 114 249 106 249 100V29C249 24 246 21 242 21C240 21 239 21 237 22L211 32C205 32 198 26 198 14V-79C198 -86 203 -105 211 -108L237 -118C244 -121 249 -129 249 -135V-206C249 -211 246 -214 242 -214C240 -214 239 -214 237 -213C237 -213 217 -205 212 -204C205 -204 198 -209 198 -217V-339C198 -345 192 -350 184 -350C174 -350 168 -345 168 -339V-209C167 -199 164 -186 155 -180C143 -173 109 -159 92 -155C83 -155 80 -167 80 -175V-295C80 -301 73 -306 66 -306C56 -306 50 -301 50 -295V-160C50 -146 44 -136 38 -133C32 -130 12 -122 12 -122C5 -120 0 -112 0 -106V-35C0 -29 3 -26 8 -26ZM77 30C77 -1 78 -36 80 -44C82 -61 128 -82 153 -82C160 -82 166 -80 168 -76C170 -71 172 -46 172 -19C172 8 170 36 168 45C162 65 115 85 92 85C86 85 81 83 80 80C78 76 77 54 77 30Z"/>
+      <path id="g-head" d="M0 42C0 94 43 125 97 125C186 125 295 43 295 -42C295 -93 255 -125 198 -125C88 -125 0 -44 0 42Z"/>
+    </svg>
     <div class="controls" hidden>
       <button class="play" id="play" aria-label="Play the loop"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="p1" d="M8 5v14l11-7z"/><path class="p2" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
       <fieldset>
@@ -65,6 +72,12 @@
         <label><input type="radio" name="speed" value="50"><span>50%</span></label>
         <label><input type="radio" name="speed" value="75"><span>75%</span></label>
         <label><input type="radio" name="speed" value="100" checked><span>100%</span></label>
+      </fieldset>
+      <fieldset>
+        <legend>Show</legend>
+        <label><input type="radio" name="view" value="tab"><span>Tab</span></label>
+        <label><input type="radio" name="view" value="both" checked><span>Tab and notes</span></label>
+        <label><input type="radio" name="view" value="notes"><span>Notes</span></label>
       </fieldset>
       <p id="say" aria-live="polite">Press play. Tap a bar to loop it, or drag the ends.</p>
     </div>
@@ -83,12 +96,50 @@
   </section>
 
   <section class="wrap score">
-    <h2>The tab keeps up with the recording</h2>
-    <p class="lead">Add a Guitar Pro or MusicXML file, or paste a tab as text. A line moves along it while the song plays. Hold a bar and drag to loop from there.</p>
-    <picture>
-      <source media="(max-width:760px)" srcset="img/score-phone.webp" width="1152" height="1122">
-      <img loading="lazy" src="img/score-tablet.webp" width="2200" height="1376" alt="Guitar tab in Earshot, with a line showing where the song is">
-    </picture>
+    <h2>The score keeps up with the recording</h2>
+    <p class="lead">Add a Guitar Pro or MusicXML file, or paste a tab as text, and a line moves along it while the song plays. Read it as tab, as notes or as both. Try it here with Pachelbel’s Canon.</p>
+    <div class="player" id="player">
+      <fieldset class="views" hidden>
+        <legend>Show</legend>
+        <label><input type="radio" name="p-view" value="tab"><span>Tab</span></label>
+        <label><input type="radio" name="p-view" value="both" checked><span>Tab and notes</span></label>
+        <label><input type="radio" name="p-view" value="notes"><span>Notes</span></label>
+      </fieldset>
+      <div id="sheet">
+        <picture>
+          <source media="(max-width:760px)" srcset="img/canon-both-phone.webp" width="740" height="2786">
+          <img loading="lazy" src="img/canon-both.webp" width="2336" height="2072" alt="The start of Pachelbel’s Canon as notes and guitar tab">
+        </picture>
+      </div>
+      <div class="deck" hidden>
+        <button class="play" id="p-play" aria-label="Play the Canon"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="p1" d="M8 5v14l11-7z"/><path class="p2" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+        <input type="range" id="p-seek" min="0" max="1" value="0" step="1" aria-label="Place in the song" disabled>
+        <span id="p-clock">0:00</span>
+        <fieldset>
+          <legend>Speed</legend>
+          <label><input type="radio" name="p-speed" value="50"><span>50%</span></label>
+          <label><input type="radio" name="p-speed" value="75"><span>75%</span></label>
+          <label><input type="radio" name="p-speed" value="100" checked><span>100%</span></label>
+        </fieldset>
+        <fieldset>
+          <legend>Hear</legend>
+          <label><input type="radio" name="p-sound" value="recording" checked><span>Recording</span></label>
+          <label><input type="radio" name="p-sound" value="synth"><span>Computer</span></label>
+        </fieldset>
+        <div class="note">
+          <p id="p-say" aria-live="polite">Press play to load it (1.3 MB).</p>
+          <button class="this" id="p-loop" hidden>Loop this bar</button>
+          <span class="looped" id="p-looped" hidden>
+            <button id="p-less" aria-label="Bars in the loop: less"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/></svg>
+            <span id="p-bars" aria-live="polite">1 bar</span>
+            <button id="p-more" aria-label="Bars in the loop: more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+            <button class="stop" id="p-stop" aria-label="Stop looping"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          </span>
+        </div>
+      </div>
+    </div>
+    <p class="credit">The first 16 bars, in drop D tuning. <a href="https://commons.wikimedia.org/wiki/File:Pachelbel_-_Canon_in_D_major,_P._37_(Guitar).ogg">Recording</a> by Aitua, shortened, with a louder start. The score was made for this page. Both are under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>
     <ul>
       <li><b>PDFs turn their own pages.</b> Tap once as the song reaches each page, and your hands stay free from then on.</li>
       <li><b>Photos and screenshots work too.</b> Put pictures of sheet music in order and time them like pages.</li>

@@ -17,6 +17,7 @@
   const regions = systems.map((s) => s.querySelector('.region'));
   const notes = [...tab.querySelectorAll('.measure span')];
   const midi = notes.map((n) => OPEN[+n.style.getPropertyValue('--s')] + +n.textContent);
+  const staves = systems.map((s) => s.querySelector('.staff'));
   const head = tab.querySelector('.head');
   const from = $('from'), to = $('to'), play = $('play'), say = $('say');
 
@@ -40,6 +41,7 @@
       const r = s.getBoundingClientRect();
       return { x: r.left - at.left, y: r.top - at.top, w: r.width, h: r.height };
     });
+    staves.forEach(engrave);
     draw();
   };
   const place = (step, isEnd) => {
@@ -55,6 +57,36 @@
     const b = box[line];
     return line * 8 + Math.round(Math.min(1, Math.max(0, (x - b.x) / b.w)) * 8);
   };
+
+  // The same notes on a staff, in G major and written an octave up, as guitar music is. Heights count in half spaces, down
+  // from the top line, and sizes are in the music font's units, 250 to a space.
+  const LETTERS = [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6];
+  const height = (n) => 38 - (Math.floor(n / 12) * 7 + LETTERS[n % 12]);
+  function engrave(svg, line) {
+    const wide = box[line].w, high = svg.clientHeight;
+    if (!high) return svg.replaceChildren();
+    const gap = high / 12, top = gap * 3.6, y = (h) => top + h * gap / 2, small = Math.max(1, gap * 0.12);
+    const rect = (x, y, w, h) => `<path d="M${x} ${y}h${w}v${h}h${-w}z"/>`;
+    const glyph = (name, x, h, more = '') => `<use href="#g-${name}" transform="translate(${x} ${y(h)}) scale(${gap / 250})" ${more}/>`;
+    let out = '';
+    for (let h = 0; h <= 8; h += 2) out += rect(-3000, y(h) - small / 2, 6000, small);
+    for (const x of [0, wide / 2]) out += rect(x, y(0), 1.5, gap * 4);
+    // On a wide screen the second line carries straight on from the first.
+    if (box[line].y > box[0].y || line === 0) out += glyph('clef', -gap * 5.6, 6) + glyph('sharp', -gap * 2.2, 0);
+    for (let start = line * 16; start < line * 16 + 16; start += 4) {
+      const group = [0, 1, 2, 3].map((i) => ({ i: start + i, x: (start + i - line * 16 + 0.5) / 16 * wide, h: height(midi[start + i]) }));
+      const hs = group.map((n) => n.h), up = Math.max(...hs) - 4 >= 4 - Math.min(...hs);
+      const side = (up ? 1 : -1) * (gap * 0.59 - small / 2), thick = gap / 2;
+      const beam = up ? y(Math.min(...hs)) - gap * 3 : y(Math.max(...hs)) + gap * 3;
+      for (const n of group) {
+        for (let h = 10; h <= n.h; h += 2) out += rect(n.x - gap, y(h) - small / 2, gap * 2, small);
+        out += rect(n.x + side - small / 2, Math.min(beam, y(n.h)), small, Math.abs(beam - y(n.h)));
+        out += glyph('head', n.x - gap * 0.59, n.h, `data-i="${n.i}"`);
+      }
+      out += rect(group[0].x + side - small / 2, up ? beam : beam - thick, group[3].x - group[0].x + small, thick);
+    }
+    svg.innerHTML = out;
+  }
 
   const words = (beat) => `bar ${Math.floor(beat / 4) + 1}, beat ${beat % 4 + 1}`;
   function draw() {
@@ -112,7 +144,7 @@
   function sing(step, when, long) {
     const source = sound.createBufferSource(), gain = sound.createGain();
     source.buffer = plucks.get(midi[step]);
-    gain.gain.setValueAtTime(step % 8 === 0 ? 0.6 : 0.42, when);
+    gain.gain.setValueAtTime(step % 8 === 0 ? 0.38 : 0.265, when); // About as loud as the score player further down.
     gain.gain.setTargetAtTime(0, when + long * 4, 0.12); // Strings ring over each other, as in an arpeggio.
     source.connect(gain).connect(sound.destination);
     source.start(when);
@@ -121,6 +153,12 @@
     source.onended = () => ringing.delete(gain);
   }
 
+  function light(step) {
+    tab.querySelectorAll('.now').forEach((n) => n.classList.remove('now'));
+    lit = notes[step] ?? null;
+    lit?.classList.add('now');
+    tab.querySelector(`[data-i="${step}"]`)?.classList.add('now');
+  }
   function schedule() {
     while (next.when < sound.currentTime + 0.12) {
       if (next.step >= loop[1] || next.step < loop[0]) {
@@ -142,9 +180,7 @@
     if (h && h.when <= now) {
       head.style.transform = place(Math.min(h.step + (now - h.when) / h.long, h.step + 0.999), false);
       if (lit !== notes[h.step] || h.fresh === undefined) {
-        lit?.classList.remove('now');
-        lit = notes[h.step];
-        lit.classList.add('now');
+        light(h.step);
         h.fresh = false;
       }
       const text = h.repeats ? `Repeat ${h.repeats + 1}` : 'Looping. Try it slower.';
@@ -155,6 +191,7 @@
 
   // Opening the sound can take a browser seconds the first time, Firefox above all, so the button answers first.
   async function start() {
+    document.dispatchEvent(new CustomEvent('sound', { detail: play }));
     const mine = starting = {};
     play.classList.add('on', 'wait');
     play.setAttribute('aria-label', 'Stop');
@@ -185,8 +222,7 @@
       gain.gain.cancelScheduledValues(0);
       gain.gain.setTargetAtTime(0, sound.currentTime, 0.03);
     }
-    lit?.classList.remove('now');
-    lit = null;
+    light(-1);
     play.classList.remove('on', 'wait');
     play.setAttribute('aria-label', 'Play the loop');
     say.textContent = 'Tap a bar to loop it, or drag the ends.';
@@ -201,9 +237,18 @@
     });
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+  document.addEventListener('sound', (e) => { if (e.detail !== play) stop(); }); // The score player has started.
   document.querySelectorAll('[name=speed]').forEach((r) => {
     if (r.checked) speed = +r.value; // Browsers may keep the choice when the page is reloaded.
     r.addEventListener('change', () => { speed = +r.value; });
+  });
+
+  document.querySelectorAll('[name=view]').forEach((r) => {
+    if (r.checked) tab.dataset.view = r.value;
+    r.addEventListener('change', () => {
+      tab.dataset.view = r.value;
+      measure();
+    });
   });
 
   tab.addEventListener('click', (e) => {
@@ -234,4 +279,37 @@
   measure();
   if (document.readyState === 'complete') tune();
   else addEventListener('load', tune);
+}
+
+// The score player further down. It's a big download, so nothing of it is fetched until someone presses play.
+{
+  const deck = document.querySelector('.deck'), play = document.getElementById('p-play'), say = document.getElementById('p-say');
+  deck.hidden = document.querySelector('.views').hidden = false;
+  // Until then there's a picture of it, one for each way to show it.
+  const NAMES = { tab: 'guitar tab', both: 'notes and guitar tab', notes: 'notes' };
+  document.querySelectorAll('[name=p-view]').forEach((r) => {
+    const show = () => {
+      const picture = document.querySelector('#sheet picture'), img = picture?.querySelector('img');
+      if (!img || !r.checked) return;
+      picture.querySelector('source').srcset = `img/canon-${r.value}-phone.webp`;
+      img.src = `img/canon-${r.value}.webp`;
+      img.alt = `The start of Pachelbel’s Canon as ${NAMES[r.value]}`;
+    };
+    show();
+    r.addEventListener('change', show);
+  });
+  const add = (src) => new Promise((done, failed) => {
+    document.head.append(Object.assign(document.createElement('script'), { src, onload: done, onerror: failed }));
+  });
+  play.addEventListener('click', async () => {
+    play.classList.add('on', 'wait');
+    say.textContent = 'Loading…';
+    try {
+      await add('player/alphaTab.min.js');
+      await add('player/player.js');
+    } catch {
+      play.classList.remove('on', 'wait');
+      say.textContent = 'That didn’t load. Check your connection and reload the page.';
+    }
+  }, { once: true });
 }
