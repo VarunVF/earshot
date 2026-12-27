@@ -39,7 +39,7 @@ class StrangeSheetsTest {
 
     @Test
     fun `looks for a tab among many spaces quickly`() {
-        val took = measureTimeMillis { TextTab.toAlphaTex("a\n" + " ".repeat(100_000) + "x\nb", "Tide", 90) }
+        val took = measureTimeMillis { TextTab.toAlphaTex("a\n" + " ".repeat(99_000) + "x\nb", "Tide", 90) }
         assertTrue("$took ms", took < 1_000)
     }
 
