@@ -11,25 +11,30 @@
     android:orientation="vertical"
     tools:ignore="UnusedAttribute">
 
+    <!-- What a taller widget has to spare goes above and below, so the line stays close to the song. -->
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="3" />
+
     <include
         layout="@layout/widget_row"
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1" />
+        android:layout_height="44dp" />
 
     <!-- A tap that just misses the line lands in the margin above it, which does nothing. -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="30dp"
-        android:layout_marginTop="6dp">
+        android:layout_marginTop="4dp"
+        android:layout_weight="1">
 
         <ProgressBar
             android:id="@+id/widget_line"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
             android:layout_height="12dp"
-            android:layout_marginBottom="6dp"
-            android:layout_gravity="bottom"
+            android:layout_marginTop="8dp"
             android:importantForAccessibility="no"
             android:layoutDirection="ltr"
             android:max="1000"
