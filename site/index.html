@@ -109,7 +109,14 @@
         </fieldset>
         <div class="note">
           <p id="p-say" aria-live="polite">Press play to load it (1.3 MB).</p>
-          <button class="all" id="p-all" hidden>Stop looping</button>
+          <button class="this" id="p-loop" hidden>Loop this bar</button>
+          <span class="looped" id="p-looped" hidden>
+            <button id="p-less" aria-label="Bars in the loop: less"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3"/></svg>
+            <span id="p-bars" aria-live="polite">1 bar</span>
+            <button id="p-more" aria-label="Bars in the loop: more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+            <button class="stop" id="p-stop" aria-label="Stop looping"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          </span>
         </div>
       </div>
     </div>

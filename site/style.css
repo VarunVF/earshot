@@ -92,10 +92,10 @@ label :focus-visible+span{outline:3px solid var(--ink);outline-offset:3px}
 #sheet{position:relative;z-index:1;padding:clamp(4px,1.6vw,20px) clamp(0px,1.2vw,16px)}
 #sheet>div{position:relative}
 #sheet picture img{width:100%}
-.marks{position:absolute;inset:0;z-index:1001;pointer-events:none}
-.marks button{position:absolute;padding:0;border:0;background:none;cursor:pointer;pointer-events:auto}
-.marks button[aria-pressed=false]:hover{background:rgba(201,184,255,.08)}
-.marks [aria-pressed=true]{background:rgba(201,184,255,.24)}
+.marks{position:absolute;inset:0;z-index:1001;pointer-events:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.marks button{position:absolute;padding:0;border:0;background:none;cursor:pointer;pointer-events:auto;touch-action:manipulation}
+.marks .in{background:rgba(201,184,255,.24)}
+@media(hover:hover){.marks button:not(.in):hover{background:rgba(201,184,255,.08)}}
 .marks button:focus-visible{outline-offset:-3px;color:var(--lilac)}
 .at-cursor-beat{background:var(--coral)}
 .deck{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px;padding:16px clamp(16px,2vw,28px) 20px;background:#26262d;position:sticky;bottom:0;z-index:2}
@@ -113,10 +113,18 @@ label :focus-visible+span{outline:3px solid var(--ink);outline-offset:3px}
 .deck fieldset{background:#17171b}
 .deck label :checked+span{background:#4a4658}
 .deck label :focus-visible+span{outline-color:var(--lilac)}
-.note{flex-basis:100%;display:flex;align-items:center;gap:8px 18px;min-height:43px}
+.note{flex-basis:100%;display:flex;align-items:center;justify-content:space-between;gap:4px 18px;min-height:44px}
 .note p{max-width:none;line-height:1.35}
-.all{flex:none;padding:8px 16px;border:1.5px solid #5a5862;border-radius:99px;background:none;color:#f4f2f0;font:600 16px/24px Inter,system-ui,sans-serif;cursor:pointer}
-.all:hover{border-color:#f4f2f0}
+.this{flex:none;padding:8px 12px;border:0;border-radius:99px;background:none;color:var(--coral);font:600 16px/24px Inter,system-ui,sans-serif;cursor:pointer}
+.this:hover{background:#34343d}
+.looped{flex:none;display:flex;align-items:center;font-weight:600}
+.looped svg{display:block;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.looped>svg{color:#a9a6b2;margin-right:8px}
+.looped span{min-width:4em}
+.looped button{padding:11px;border:0;border-radius:50%;background:none;color:var(--lilac);cursor:pointer}
+.looped .stop{color:#f4f2f0}
+.looped button:hover{background:#34343d}
+.looped button:disabled{color:#5a5862;background:none;cursor:default}
 .score .credit{grid-column:1/-1;max-width:none;margin:16px 0 36px;font-size:15px}
 .score ul{grid-column:1/-1;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px clamp(28px,4vw,56px)}
 .score li{padding:0}
@@ -164,7 +172,13 @@ footer span:last-child{margin-left:auto}
   .deck .play{width:52px;height:52px}
   .deck fieldset{padding:3px}
   .deck label span{padding:7px 7px;font-size:14px}
-  .note p{font-size:15px}
+  .note{gap:4px 8px}
+  .note p{font-size:14px}
+  .note:has(.looped:not([hidden])){justify-content:center}
+  .note:has(.looped:not([hidden])) p{display:none}
+  .looped button{padding:10px}
+  .looped span{min-width:3.6em;font-size:15px}
+  .this{font-size:15px;padding-inline:8px}
   .loop img,.chords img{order:2}
   .pair{gap:var(--gap)}
   .pair figcaption{order:-1;margin:0 0 32px}
