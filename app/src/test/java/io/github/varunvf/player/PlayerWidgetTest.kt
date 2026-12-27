@@ -3,6 +3,7 @@ package io.github.varunvf.player
 import android.app.Activity
 import android.appwidget.AppWidgetManager
 import android.graphics.Bitmap
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.Looper
 import android.text.TextUtils
@@ -101,11 +102,28 @@ class PlayerWidgetTest {
 
     @Test
     fun aTapJustOffTheLineDoesNothing() {
-        for (height in listOf(80, 102)) {
+        // Between the bottom of the cover and where the places to tap begin.
+        for ((height, gap) in listOf(80 to 47f, 90 to 55f, 102 to 64f)) {
             val tap = placed(height)
-            for (x in listOf(30f, 150f, 250f)) tap(x, height - 33f)
+            for (x in listOf(30f, 150f, 250f)) tap(x, gap)
             assertEquals(emptyList<Float>(), asked())
             assertFalse(opened())
+        }
+    }
+
+    @Test
+    fun theLineStaysCloseToTheSongInATallerWidget() {
+        val density = app.resources.displayMetrics.density
+        for (height in listOf(80, 90, 102, 130)) {
+            val home = FrameLayout(app)
+            val widget = views("Tide", "Kavi", played = 0.5f).apply(app, home) as ViewGroup
+            fun exactly(dp: Int) = View.MeasureSpec.makeMeasureSpec((dp * density).toInt(), View.MeasureSpec.EXACTLY)
+            widget.measure(exactly(WIDTH), exactly(height))
+            widget.layout(0, 0, widget.measuredWidth, widget.measuredHeight)
+            fun place(id: Int) = Rect().also { widget.findViewById<View>(id).run { getDrawingRect(it); widget.offsetDescendantRectToMyCoords(this, it) } }
+            val gap = (place(R.id.widget_line).exactCenterY() - place(R.id.widget_cover).bottom) / density
+            assertEquals("at $height", 18f, gap, 1.5f)
+            assertTrue("room to tap at $height", place(R.id.widget_parts).height() / density >= 29)
         }
     }
 

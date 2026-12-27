@@ -1,0 +1,5 @@
+Tidies the home screen widget.
+
+- The line sits closer to the song above it. It's just as easy to tap
+
+Updating keeps your library.
