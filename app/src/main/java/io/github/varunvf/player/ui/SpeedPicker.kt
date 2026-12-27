@@ -32,13 +32,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.playback.PracticeController
+import kotlin.math.roundToInt
 
-/** The speed on a button, which opens the usual ones to pick from. [now] is what the speed trainer has got to. */
+/** The speed on a button, which opens the usual ones to pick from. [now] is what the speed trainer has got to. If all there is is a metronome, it's
+ * shown by its tempo, which is [bpm] at full speed. */
 @Composable
-fun SpeedPicker(practice: Practice, now: Int, change: ((Practice) -> Practice) -> Unit) {
+fun SpeedPicker(practice: Practice, now: Int, bpm: Int? = null, change: ((Practice) -> Practice) -> Unit) {
     var open by rememberSaveable { mutableStateOf(false) }
     var typing by rememberSaveable { mutableStateOf(false) }
     val colours = MaterialTheme.colorScheme
+    val shown = if (bpm == null) "$now%" else "${(bpm * now / 100f).roundToInt()} bpm"
     val set = { speed: Int -> change { it.copy(speed = speed) } }
     Box {
         Row(
@@ -47,17 +50,17 @@ fun SpeedPicker(practice: Practice, now: Int, change: ((Practice) -> Practice) -
                 .clip(RoundedCornerShape(20.dp))
                 .background(colours.surfaceContainerHighest)
                 .clickable(onClickLabel = "Change the speed", role = Role.Button) { open = true }
-                .semantics { contentDescription = "Speed, $now%" }
+                .semantics { contentDescription = "Speed, $shown" }
                 .padding(start = 14.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text("$now%", style = MaterialTheme.typography.labelLarge, maxLines = 1)
+            Text(shown, style = MaterialTheme.typography.labelLarge, maxLines = 1)
             Icon(EarshotIcons.Down, contentDescription = null, Modifier.size(18.dp), tint = colours.onSurfaceVariant)
         }
         DropdownMenu(open, onDismissRequest = { open = false }, shape = RoundedCornerShape(24.dp), containerColor = colours.surfaceContainerHigh) {
             Column(Modifier.width(272.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(if (practice.trainer) "Speed to start from" else "Speed", style = MaterialTheme.typography.titleSmall)
+                Text((if (practice.trainer) "Speed to start from" else "Speed") + if (bpm == null) "" else ", from $bpm bpm", style = MaterialTheme.typography.titleSmall)
                 for (row in USUAL_SPEEDS.chunked(3)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (speed in row) {

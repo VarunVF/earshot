@@ -277,16 +277,17 @@ class PracticeController(
 
     /**
      * Plays [sound] in place of the song's recording, from the same moment. Null brings the recording back. It takes a
-     * while to make a sound, so another song than [trackId] may be on by now.
+     * while to make a sound, so another song than [trackId] may be on by now. If the new one isn't as long, [place] says
+     * where a moment has gone.
      */
-    fun hear(sound: Uri?, trackId: Long? = null) {
+    fun hear(sound: Uri?, trackId: Long? = null, place: (Long) -> Long = { it }) {
         if (trackId != null && trackId != currentTrackId()) return
         val player = player ?: return
         val item = player.currentMediaItem ?: return
         val uri = sound ?: item.requestMetadata.mediaUri ?: return
         if (item.localConfiguration?.uri == uri) return
         val index = player.currentMediaItemIndex
-        val position = player.currentPosition
+        val position = place(player.currentPosition)
         smooth?.set(emptyList()) // The loop's start was prepared from the other sound.
         swapping = true
         // Replacing the item would move the player to the next song for a moment, which loses this one's place in a shuffled queue.

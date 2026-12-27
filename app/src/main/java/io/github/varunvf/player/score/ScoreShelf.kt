@@ -21,6 +21,7 @@ import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -32,9 +33,6 @@ class NotAllPicturesException : IOException("Only pictures can go together")
 
 /** It's a text tab, but none of it can be read. */
 class BrokenTabException(val skipped: TextTab.Skipped) : IOException("$skipped")
-
-/** It's a PDF or pictures, which have no notes to play, so they need a song. */
-class PagesAloneException : IOException("PDFs and pictures need a song")
 
 /** A song's tab or score, opened. */
 sealed interface OpenScore {
@@ -73,9 +71,8 @@ class ScoreShelf(
     /** Copies in a picked file, or several pictures. Throws if it isn't a tab or score. */
     suspend fun add(track: Track, uris: List<Uri>): OpenScore = change {
         val pictures = uris.count { isPicture(context, it) }
-        if (pictures > 0 && track.isScoreOnly) throw PagesAloneException()
         if (uris.size > 1 && pictures < uris.size) throw NotAllPicturesException()
-        if (pictures > 0) addPictures(track, uris.asSequence().map { PicturePages.read(context, it) }, ::turnsFor) else addFile(track, uris.single())
+        if (pictures > 0) addPictures(track, uris.asSequence().map { PicturePages.read(context, it) }, turns = ::turnsFor) else addFile(track, uris.single())
     }
 
     /**
@@ -92,7 +89,7 @@ class ScoreShelf(
             val saved = scores.get(track.id)?.takeIf { it.arePictures } ?: throw IOException("The pictures have gone")
             PicturePages(File(folder, saved.file)).use { now ->
                 val pictures = order.asSequence().map(now::bytes) + adding.asSequence().map { PicturePages.read(context, it) }
-                addPictures(track, pictures) { _, _ -> PageTurns.read(saved.marks).reordered(order) }
+                addPictures(track, pictures, order) { _, _ -> PageTurns.read(saved.marks).reordered(order) }
             }
         }
     }
@@ -101,10 +98,8 @@ class ScoreShelf(
         (context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't open the file")).use { file ->
             val start = file.readStart(ScorePages.START_BYTES)
             val whole = SequenceInputStream(start.inputStream(), file)
-            if (ScorePages.isPdf(start)) {
-                if (track.isScoreOnly) throw PagesAloneException()
-                addPdf(track, whole)
-            } else addSheet(track, whole.readUpTo(BIGGEST))
+            if (ScorePages.isPdf(start)) addPages(track, PDF, ScorePages.openPdf, turns = ::turnsFor) { copyPdf(whole, it) }
+            else addSheet(track, whole.readUpTo(BIGGEST))
         }
 
     /** Keeps a tab that was typed or pasted. Throws if there isn't one in it. */
@@ -114,20 +109,39 @@ class ScoreShelf(
      * Keeps a score that has no song. [name] is for one that doesn't say what it's called. [place] is given what was read, and
      * says which of the library's scores without a song it's for: a new one, or the one that has this file already.
      */
-    suspend fun addAlone(uri: Uri, name: String, place: suspend (OpenSheet, sizeBytes: Long) -> Long): OpenSheet = change {
-        val file = (context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't open the file")).use { input ->
+    suspend fun addAlone(uri: Uri, name: String, place: suspend (OpenScore, sizeBytes: Long) -> Long): OpenScore = change {
+        if (isPicture(context, uri)) return@change addPicturesAlone(listOf(uri), place)
+        (context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't open the file")).use { input ->
             val start = input.readStart(ScorePages.START_BYTES)
-            if (ScorePages.isPdf(start) || isPicture(context, uri)) throw PagesAloneException()
-            SequenceInputStream(start.inputStream(), input).readUpTo(BIGGEST)
+            val whole = SequenceInputStream(start.inputStream(), input)
+            if (ScorePages.isPdf(start)) addPagesAlone(PDF, ScorePages.openPdf, place) { copyPdf(whole, it) }
+            else addAlone(whole.readUpTo(BIGGEST), name, place)
         }
-        addAlone(file, name, place)
+    }
+
+    /** Like the other, for several pictures in order. */
+    suspend fun addAlone(pictures: List<Uri>, place: suspend (OpenScore, sizeBytes: Long) -> Long): OpenScore = change { addPicturesAlone(pictures, place) }
+
+    private suspend fun addPicturesAlone(pictures: List<Uri>, place: suspend (OpenScore, Long) -> Long) =
+        addPagesAlone(PICTURES, ::PicturePages, place) { out -> PicturePages.write(pictures.asSequence().map { PicturePages.read(context, it) }, out) }
+
+    private suspend fun addPagesAlone(ending: String, open: (File) -> ScorePages, place: suspend (OpenScore, Long) -> Long, write: (OutputStream) -> Unit): OpenPages {
+        val (file, pages) = keepPages(ending, open, write)
+        try {
+            val fresh = SavedScore(0, file, clicks = Clicks.guess(pages).write())
+            val id = place(OpenPages(fresh, pages), fileBytes(file) ?: 0)
+            return OpenPages(scores.get(id) ?: fresh.copy(trackId = id).also { scores.save(it) }, pages)
+        } catch (e: Throwable) {
+            pages.close()
+            throw e
+        }
     }
 
     /** Like the other, for a tab that was typed or pasted. */
-    suspend fun addAlone(text: String, name: String, place: suspend (OpenSheet, sizeBytes: Long) -> Long): OpenSheet =
+    suspend fun addAlone(text: String, name: String, place: suspend (OpenScore, sizeBytes: Long) -> Long): OpenScore =
         change { addAlone(text.toByteArray(), name, place) }
 
-    private suspend fun addAlone(file: ByteArray, name: String, place: suspend (OpenSheet, Long) -> Long): OpenSheet {
+    private suspend fun addAlone(file: ByteArray, name: String, place: suspend (OpenScore, Long) -> Long): OpenSheet {
         val fresh = read(file, SavedScore(0, nameOf(file)), name)
         save(file)
         val id = place(fresh, file.size.toLong())
@@ -157,7 +171,7 @@ class ScoreShelf(
     }
 
     /** PDFs can be big, so they're never held in memory whole. */
-    private suspend fun addPdf(track: Track, input: InputStream): OpenPages = addPages(track, PDF, ScorePages.openPdf, ::turnsFor) { out ->
+    private fun copyPdf(input: InputStream, out: OutputStream) {
         val buffer = ByteArray(64 * 1024)
         var size = 0L
         while (true) {
@@ -169,25 +183,29 @@ class ScoreShelf(
         }
     }
 
-    private suspend fun addPictures(track: Track, pictures: Sequence<ByteArray>, turns: (SavedScore?, Int) -> PageTurns): OpenPages =
-        addPages(track, PICTURES, ::PicturePages, turns) { PicturePages.write(pictures, it) }
+    private suspend fun addPictures(track: Track, pictures: Sequence<ByteArray>, order: List<Int>? = null, turns: (SavedScore?, Int) -> PageTurns): OpenPages =
+        addPages(track, PICTURES, ::PicturePages, order, turns) { PicturePages.write(pictures, it) }
 
-    /** [turns] is given the score that the song had, and how many pages the new one has. */
+    /**
+     * [turns] is given the score that the song had, and how many pages the new one has. If they're its pages in a new
+     * [order], that's where each was before.
+     */
     private suspend fun addPages(
         track: Track,
         ending: String,
         open: (File) -> ScorePages,
+        order: List<Int>? = null,
         turns: (SavedScore?, Int) -> PageTurns,
         write: (OutputStream) -> Unit,
     ): OpenPages {
-        folder.mkdirs()
-        val part = File(folder, "adding.part")
-        val digest = MessageDigest.getInstance("SHA-256")
-        DigestOutputStream(part.outputStream().buffered(), digest).use(write)
-        val pages = open(part)
+        val (file, pages) = keepPages(ending, open, write)
         try {
-            val saved = SavedScore(track.id, hex(digest) + ending, marks = turns(scores.get(track.id), pages.sizes.size).toString())
-            if (!part.renameTo(File(folder, saved.file))) throw IOException("Couldn't save the score")
+            val before = scores.get(track.id)
+            val count = pages.sizes.size
+            val saved = if (track.isScoreOnly) {
+                val clicks = Clicks.read(before?.clicks)?.run { reordered(order ?: bars.indices.toList(), count) }?.takeIf { it.fits } ?: Clicks.guess(pages)
+                SavedScore(track.id, file, clicks = clicks.write())
+            } else SavedScore(track.id, file, marks = turns(before, count).toString())
             scores.save(saved)
             sounds(track.id).forEach { it.delete() }
             return OpenPages(saved, pages)
@@ -195,6 +213,21 @@ class ScoreShelf(
             pages.close()
             throw e
         }
+    }
+
+    /** Keeps the file that [write] makes, and returns its name and its pages. */
+    private fun keepPages(ending: String, open: (File) -> ScorePages, write: (OutputStream) -> Unit): Pair<String, ScorePages> {
+        folder.mkdirs()
+        val part = File(folder, "adding.part")
+        val digest = MessageDigest.getInstance("SHA-256")
+        DigestOutputStream(part.outputStream().buffered(), digest).use(write)
+        val pages = open(part)
+        val name = hex(digest) + ending
+        if (!part.renameTo(File(folder, name))) {
+            pages.close()
+            throw IOException("Couldn't save the score")
+        }
+        return name to pages
     }
 
     /** The turns to begin with when a score of [count] pages takes the place of [before]. */
@@ -214,6 +247,14 @@ class ScoreShelf(
     suspend fun saveMarks(trackId: Long, marks: List<BarMark>) = scores.setMarks(trackId, BarMark.write(marks))
 
     suspend fun saveTurns(trackId: Long, turns: PageTurns) = scores.setMarks(trackId, turns.toString())
+
+    suspend fun saveClicks(trackId: Long, clicks: Clicks) = scores.setClicks(trackId, clicks.write())
+
+    /** The tempo that a score without a song is written in, or that the user gave its metronome. Null if its file is missing. */
+    suspend fun bpm(track: Track): Int? {
+        val saved = scores.get(track.id) ?: return null
+        return if (saved.isPaged) Clicks.read(saved.clicks)?.bpm else (open(track) as? OpenSheet)?.sheet?.bpm?.roundToInt()
+    }
 
     suspend fun saveShown(trackId: Long, part: Int, notation: Notation) = scores.setShown(trackId, part, notation.name)
 
@@ -325,7 +366,8 @@ class ScoreShelf(
      * Null if there's no score that Earshot can play.
      */
     suspend fun wholeName(trackId: Long): String? {
-        val saved = scores.get(trackId)?.takeIf { !it.isPaged } ?: return null
+        val saved = scores.get(trackId) ?: return null
+        if (saved.isPaged) return Clicks.read(saved.clicks)?.let { "$trackId$WHOLE${Integer.toHexString(it.hashCode())}.wav" }
         // Only text tabs follow the song's tuning.
         val tuning = if (kindOf(saved.file) == ScoreKind.Text) tunings.get(trackId) else null
         return "$trackId$WHOLE${Integer.toHexString(Triple(saved.file, saved.prefersSongTuning, tuning).hashCode())}.wav"
@@ -334,13 +376,18 @@ class ScoreShelf(
     /** The sound called [name], if it's been made. */
     fun whole(name: String): File? = File(cache, name).takeIf { it.exists() }?.also { it.setLastModified(System.currentTimeMillis()) }
 
-    /** Makes the sound of a score that has no song, called [name], with all its parts at the score's own tempo. */
+    /** Makes the sound of a score that has no song, called [name], with all its parts at the score's own tempo. For a PDF or pictures, that's its metronome. */
     suspend fun makeWhole(track: Track, name: String, onProgress: (Float) -> Unit): File = withContext(Dispatchers.Default) {
-        val score = open(track) as? OpenSheet ?: throw FileNotFoundException("The score has gone")
+        val saved = scores.get(track.id)
         val making = File(cache, "making-$name")
         try {
-            val parts = score.sheet.parts.map { it.index }.toSet()
-            score.sheet.play(context, parts, ScoreTiming(score.sheet.bars, emptyList()), making, onProgress) { ensureActive() }
+            if (saved?.isPaged == true) {
+                val clicks = Clicks.read(saved.clicks) ?: throw FileNotFoundException("The metronome isn't set")
+                clicks.play(making, onProgress) { ensureActive() }
+            } else {
+                val sheet = (open(track) as? OpenSheet)?.sheet ?: throw FileNotFoundException("The score has gone")
+                sheet.play(context, sheet.parts.map { it.index }.toSet(), ScoreTiming(sheet.bars, emptyList()), making, onProgress) { ensureActive() }
+            }
             // They're big, so only the latest few are kept.
             sounds(track.id).filter { it.isWhole }.forEach { it.delete() }
             cache.listFiles().orEmpty().filter { it.isWhole }.sortedByDescending { it.lastModified() }.drop(MOST_WHOLE - 1).forEach { it.delete() }

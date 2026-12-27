@@ -67,11 +67,24 @@ fun ScoresList(vm: MainViewModel, query: String) {
     val (order, scores) = sorted ?: return
     var adding by rememberSaveable { mutableStateOf(false) }
     var pasting by rememberSaveable { mutableStateOf(false) }
+    var naming by rememberSaveable { mutableStateOf(ArrayList<String>()) }
+    val pictures = rememberPicturePicker { naming = it.mapTo(ArrayList(), Uri::toString) }
+    if (naming.isNotEmpty()) {
+        val picked = naming.map(Uri::parse)
+        NameDialog(
+            "Name this score",
+            confirm = "Add",
+            taken = emptyList(),
+            onConfirm = { vm.addScore(picked, it) },
+            onDismiss = { naming = ArrayList() },
+        )
+    }
     // File managers don't know these types, so allow any and check the contents.
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> uri?.let(vm::addScore) }
     if (adding) {
         AddScoreDialog(
             onFile = { adding = false; pick.launch(arrayOf("*/*")) },
+            onPictures = { adding = false; pictures.pick() },
             onPaste = { adding = false; pasting = true },
             onDismiss = { adding = false },
         )
@@ -142,7 +155,7 @@ private fun NoScores(onAdd: () -> Unit) {
     ) {
         Text("No scores yet", style = MaterialTheme.typography.titleLarge)
         Text(
-            "Add a tab or score to practise with, even if you don't have the song. Earshot plays its notes. Scores that you add to your songs are here too.",
+            "Add a tab or score to practise with, even if you don't have the song. Earshot plays its notes, or a metronome for PDFs and pictures. Scores that you add to your songs are here too.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
@@ -151,14 +164,15 @@ private fun NoScores(onAdd: () -> Unit) {
 }
 
 @Composable
-private fun AddScoreDialog(onFile: () -> Unit, onPaste: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
+private fun AddScoreDialog(onFile: () -> Unit, onPictures: () -> Unit, onPaste: () -> Unit, onDismiss: () -> Unit) = AlertDialog(
     onDismissRequest = onDismiss,
     title = { Text("Add a score") },
     text = {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("No song needed. You can add the recording later.")
             MainButton("Choose a file", onFile, Modifier.fillMaxWidth(), EarshotIcons.File)
-            Text("Guitar Pro, MusicXML or a text tab", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Guitar Pro, MusicXML, PDF or a text tab", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            QuietButton("Choose pictures", onPictures, Modifier.fillMaxWidth(), EarshotIcons.Picture)
             QuietButton("Paste a tab", onPaste, Modifier.fillMaxWidth(), EarshotIcons.Edit)
         }
     },

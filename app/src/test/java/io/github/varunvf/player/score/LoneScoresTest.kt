@@ -107,10 +107,52 @@ class LoneScoresTest {
 
     @Test
     fun `turns down what it can't play`() {
-        val pdf = File(context.cacheDir, "a.pdf").apply { writeText("%PDF-1.4") }
-        assertThrows(PagesAloneException::class.java) { runBlocking { lone.add(Uri.fromFile(pdf)) } }
+        FakePdf.use()
+        val damaged = File(context.cacheDir, "a.pdf").apply { writeText("%PDF-1.4") }
+        assertThrows(Exception::class.java) { runBlocking { lone.add(Uri.fromFile(damaged)) } }
         assertThrows(Exception::class.java) { runBlocking { lone.add("only words", "") } }
         assertEquals(0, runBlocking { db.trackDao().getAll().size })
+    }
+
+    @Test
+    fun `a PDF or pictures have a metronome instead of notes`() = runBlocking {
+        FakePdf.use()
+        val pdf = lone.add(Uri.fromFile(FakePdf.file(context, "Rooftop Study", 3)))
+        assertEquals("Rooftop Study" to true, pdf.track.title to pdf.hasClicks)
+        val lines = List(4) { FakePictures.file(context, "line $it", 1000, 250) }
+        val pictures = lone.add(lines, " Lines ").track
+        assertEquals("Lines", pictures.title)
+        assertEquals(pictures, lone.add(lines, "Again").track)
+        val clicks = Clicks.read(db.scoreDao().get(pictures.id)?.clicks)!!
+        assertEquals(clicks.lengthMs, pictures.durationMs)
+        val wav = sounds.of(pictures)
+        assertEquals(clicks.lengthMs / 1000.0, seconds(wav) * 2, 0.01) // At half the rate.
+
+        db.noteDao().save(Note(trackId = pictures.id, positionMs = clicks.turns.turns[2].songMs, text = "Slide", createdAt = 1))
+        db.practiceDao().saveSection(Section(trackId = pictures.id, name = "Riff", startMs = 0, endMs = clicks.turns.turns[1].songMs))
+        val slower = clicks.copy(bpm = 50)
+        lone.changeClicks(pictures.id, clicks, slower)
+        assertEquals(slower.turns.turns[2].songMs, db.noteDao().getAll().single().positionMs)
+        assertEquals(slower.turns.turns[1].songMs, db.practiceDao().getAllSections().single().endMs)
+        assertEquals(slower.lengthMs, db.trackDao().get(pictures.id)?.durationMs)
+        assertNotEquals(wav, sounds.of(pictures))
+
+        // The third picture is first, and there's a new one after it.
+        val changed = shelf.changePictures(pictures, listOf(2), listOf(lines[0]))!!
+        assertEquals(listOf(4, 4), Clicks.read(changed.saved.clicks)?.bars)
+        assertEquals(50, Clicks.read(changed.saved.clicks)?.bpm)
+        changed.pages!!.close()
+    }
+
+    @Test
+    fun `pages still turn as they did once they have a song`() = runBlocking {
+        val pictures = lone.add(List(3) { FakePictures.file(context, "line $it", 1000, 250) }, "Lines").track
+        val turns = Clicks.read(db.scoreDao().get(pictures.id)?.clicks)!!.turns
+        db.trackDao().insert(track(50, "Lines"))
+        assertFalse(lone.addRecording(pictures, db.trackDao().get(50)!!))
+        val saved = db.scoreDao().get(50)!!
+        assertEquals(turns to null, PageTurns.read(saved.marks) to saved.clicks)
+        assertTrue(db.trackDao().get(pictures.id)!!.isRemoved)
     }
 
     @Test

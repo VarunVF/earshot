@@ -163,6 +163,8 @@ data class SavedScore(
     val notation: String? = null,
     /** For a text tab: whether to use the song's tuning, even though the letters beside the strings say another. */
     @ColumnInfo(defaultValue = "0") val prefersSongTuning: Boolean = false,
+    /** For a PDF or pictures without a song: the metronome in its place, as [io.github.varunvf.player.score.Clicks] writes it. */
+    val clicks: String? = null,
 )
 
 /** How an instrument is set up for a song. */

@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Base64
 import androidx.room.withTransaction
+import io.github.varunvf.player.score.Clicks
 import io.github.varunvf.player.score.ScoreShelf
 import io.github.varunvf.player.score.ScoreShelf.Companion.arePictures
 import io.github.varunvf.player.score.ScoreShelf.Companion.isPaged
@@ -225,6 +226,7 @@ class BackupRepository(
                 database.scoreDao().getAll().mapNotNull { score ->
                     val saved = JSONObject().put("song", score.trackId).put("marks", score.marks).putOpt("part", score.part).putOpt("notation", score.notation)
                     if (score.prefersSongTuning) saved.put("prefersSongTuning", true)
+                    saved.putOpt("clicks", score.clicks)
                     // PDFs and pictures come later in the file, if they aren't too big.
                     if (score.isPaged) saved.put(if (score.arePictures) "pictures" else "pdf", score.file)
                     else scores.packed(score.file)?.let { saved.put("file", Base64.encodeToString(it, Base64.NO_WRAP)) }
@@ -350,6 +352,7 @@ class BackupRepository(
     /** Keeps the file of a score in the backup, and returns its name. If the backup is without the file, it's only the name. */
     private fun fileOf(score: JSONObject): String? {
         score.optString("missing").takeIf(ScoreShelf::isSheetName)?.let { return it }
+        score.optString("pdf").ifEmpty { score.optString("pictures") }.takeIf(ScoreShelf::isPagedName)?.let { return it }
         return runCatching { Base64.decode(score.getString("file"), Base64.NO_WRAP) }.getOrNull()?.let(scores::unpack)
     }
 
@@ -474,7 +477,7 @@ class BackupRepository(
             if (trackId in present) continue
             val paged = saved.optString("pdf").ifEmpty { saved.optString("pictures") }
             if (ScoreShelf.isPagedName(paged)) {
-                dao.save(SavedScore(trackId, paged, saved.optString("marks")))
+                dao.save(SavedScore(trackId, paged, saved.optString("marks"), clicks = Clicks.read(saved.textOrNull("clicks"))?.write()))
                 present += trackId
                 continue
             }

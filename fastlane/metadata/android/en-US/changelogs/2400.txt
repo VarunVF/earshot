@@ -1,0 +1,8 @@
+Practise with pictures and PDFs, even without the song.
+
+- Add screenshots of a tab, photos or a PDF under Scores in the Library
+- A metronome plays in place of the song. Tap its tempo, and say how many bars each picture has
+- Pictures and pages turn by themselves, and you can slow down or loop any of them
+- Got the recording later? Add it, and your page turns come along
+
+Updating keeps your library.
