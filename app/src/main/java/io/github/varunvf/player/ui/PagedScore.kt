@@ -315,7 +315,7 @@ fun Side(scores: ScoreViewModel, place: PagePlace, page: Int?, width: Float, px:
 
 /** Loops what's on the page. */
 @Composable
-fun LoopedPage(vm: MainViewModel, turns: PageTurns, song: Track, practice: Practice) {
+fun LoopedPage(vm: MainViewModel, turns: PageTurns, song: Track, practice: Practice, arePictures: Boolean) {
     val change = vm.practice::change
     if (practice.loopStartMs != null || practice.loopEndMs != null) {
         TextButton(onClick = { change { it.withParts(emptyList()) } }) { Text("Stop looping") }
@@ -326,7 +326,7 @@ fun LoopedPage(vm: MainViewModel, turns: PageTurns, song: Track, practice: Pract
                 val end = turns.turns.getOrNull(on + 1)?.songMs ?: song.durationMs
                 change { it.withParts(listOf(turns.turns[on].songMs..end)) }
             },
-        ) { Text("Loop this page") }
+        ) { Text(if (arePictures) "Loop picture" else "Loop this page") }
     }
 }
 

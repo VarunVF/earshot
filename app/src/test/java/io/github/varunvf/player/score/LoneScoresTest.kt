@@ -107,10 +107,98 @@ class LoneScoresTest {
 
     @Test
     fun `turns down what it can't play`() {
-        val pdf = File(context.cacheDir, "a.pdf").apply { writeText("%PDF-1.4") }
-        assertThrows(PagesAloneException::class.java) { runBlocking { lone.add(Uri.fromFile(pdf)) } }
+        FakePdf.use()
+        val damaged = File(context.cacheDir, "a.pdf").apply { writeText("%PDF-1.4") }
+        assertThrows(Exception::class.java) { runBlocking { lone.add(Uri.fromFile(damaged)) } }
         assertThrows(Exception::class.java) { runBlocking { lone.add("only words", "") } }
         assertEquals(0, runBlocking { db.trackDao().getAll().size })
+    }
+
+    @Test
+    fun `a PDF or pictures have a metronome instead of notes`() = runBlocking {
+        FakePdf.use()
+        val pdf = lone.add(Uri.fromFile(FakePdf.file(context, "Rooftop Study", 3)))
+        assertEquals("Rooftop Study" to true, pdf.track.title to pdf.hasClicks)
+        val lines = List(4) { FakePictures.file(context, "line $it", 1000, 250) }
+        val pictures = lone.add(lines, " Lines ").track
+        assertEquals("Lines", pictures.title)
+        assertEquals(pictures, lone.add(lines, "Again").track)
+        val clicks = Clicks.read(db.scoreDao().get(pictures.id)?.clicks)!!
+        assertEquals(clicks.lengthMs, pictures.durationMs)
+        val wav = sounds.of(pictures)
+        assertEquals(clicks.lengthMs / 1000.0, seconds(wav) * 2, 0.01) // At half the rate.
+
+        db.noteDao().save(Note(trackId = pictures.id, positionMs = clicks.turns.turns[2].songMs, text = "Slide", createdAt = 1))
+        db.practiceDao().saveSection(Section(trackId = pictures.id, name = "Riff", startMs = 0, endMs = clicks.turns.turns[1].songMs))
+        db.practiceDao().save(Practice(pictures.id, loopStartMs = 0, loopEndMs = clicks.turns.turns[1].songMs))
+        val slower = clicks.copy(bpm = 50)
+        lone.changeClicks(pictures.id, clicks, slower)
+        assertEquals(slower.turns.turns[2].songMs, db.noteDao().getAll().single().positionMs)
+        assertEquals(slower.turns.turns[1].songMs, db.practiceDao().getAllSections().single().endMs)
+        assertEquals(slower.turns.turns[1].songMs to 50, db.practiceDao().get(pictures.id)?.run { loopEndMs to bpm })
+        assertEquals(slower.lengthMs, db.trackDao().get(pictures.id)?.durationMs)
+        assertNotEquals(wav, sounds.of(pictures))
+
+        // The third picture is first, and there's a new one after it.
+        val changed = shelf.changePictures(pictures, listOf(2), listOf(lines[0]))!!
+        assertEquals(listOf(4, 4), Clicks.read(changed.saved.clicks)?.bars)
+        assertEquals(50, Clicks.read(changed.saved.clicks)?.bpm)
+        changed.pages!!.close()
+    }
+
+    @Test
+    fun `pages still turn as they did once they have a song`() = runBlocking {
+        val pictures = lone.add(List(3) { FakePictures.file(context, "line $it", 1000, 250) }, "Lines").track
+        val turns = Clicks.read(db.scoreDao().get(pictures.id)?.clicks)!!.turns
+        db.trackDao().insert(track(50, "Lines"))
+        assertFalse(lone.addRecording(pictures, db.trackDao().get(50)!!))
+        val saved = db.scoreDao().get(50)!!
+        assertEquals(turns to null, PageTurns.read(saved.marks) to saved.clicks)
+        assertTrue(db.trackDao().get(pictures.id)!!.isRemoved)
+    }
+
+    @Test
+    fun `pictures that came without their metronome get a guess, and can still have a song`() = runBlocking {
+        val pictures = lone.add(List(3) { FakePictures.file(context, "line $it", 1000, 250) }, "Lines").track
+        val saved = db.scoreDao().get(pictures.id)!!
+        db.scoreDao().save(saved.copy(clicks = null))
+        assertTrue(sounds.of(pictures).exists())
+        assertEquals(saved.clicks, db.scoreDao().get(pictures.id)?.clicks)
+        assertEquals(setOf(pictures.id), shelf.guessed)
+
+        db.scoreDao().save(saved.copy(clicks = null))
+        db.trackDao().insert(track(50, "Lines"))
+        assertFalse(lone.addRecording(pictures, db.trackDao().get(50)!!))
+        assertEquals(saved.file to "", db.scoreDao().get(50)?.run { file to marks })
+    }
+
+    @Test
+    fun `each metronome has a sound of its own, and one that's too long has none`() = runBlocking {
+        val pictures = lone.add(List(2) { FakePictures.file(context, "line $it", 1000, 250) }, "Lines").track
+        val names = listOf(Clicks(100, 4, listOf(4, 4)), Clicks(100, 3, listOf(5, 4)), Clicks(100, 4, listOf(5, 4))).map {
+            shelf.saveClicks(pictures.id, it)
+            shelf.wholeName(pictures.id)
+        }
+        assertEquals(3, names.distinct().size)
+        shelf.saveClicks(pictures.id, Clicks(30, 12, List(100) { 99 }))
+        assertThrows(java.io.IOException::class.java) { play(pictures.uri) }
+        Unit
+    }
+
+    @Test
+    fun `makes room when the kept sounds are big`() = runBlocking {
+        val pictures = lone.add(listOf(FakePictures.file(context, "line", 1000, 250)), "Line").track
+        val (latest, older) = listOf(300 to 2_000L, 250 to 1_000L).map { (megabytes, at) ->
+            File(context.cacheDir, "parts/$megabytes-all-a.wav").also { file ->
+                file.parentFile!!.mkdirs()
+                java.io.RandomAccessFile(file, "rw").use { it.setLength(megabytes * 1_000_000L) } // Takes no room.
+                file.setLastModified(at)
+            }
+        }
+        sounds.of(pictures)
+        assertEquals(true to false, latest.exists() to older.exists())
+        latest.delete()
+        Unit
     }
 
     @Test

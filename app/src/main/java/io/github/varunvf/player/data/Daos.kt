@@ -410,6 +410,9 @@ interface ScoreDao {
     @Query("UPDATE scores SET prefersSongTuning = :prefers WHERE trackId = :trackId")
     suspend fun setPrefersSongTuning(trackId: Long, prefers: Boolean)
 
+    @Query("UPDATE scores SET clicks = :clicks WHERE trackId = :trackId")
+    suspend fun setClicks(trackId: Long, clicks: String)
+
     @Query("DELETE FROM scores WHERE trackId = :trackId")
     suspend fun delete(trackId: Long)
 

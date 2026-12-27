@@ -13,6 +13,7 @@ import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.score.BarMark
 import io.github.varunvf.player.score.CHORD_TAB
+import io.github.varunvf.player.score.Clicks
 import io.github.varunvf.player.score.FakePdf
 import io.github.varunvf.player.score.FakePictures
 import io.github.varunvf.player.score.LoneScores
@@ -166,6 +167,63 @@ class BackupTest {
         // Adding it again brings it back.
         assertEquals(restored.id, LoneScores(context, newPhone, newScores, { null }, { null }).add(CHORD_TAB, "").track.id)
         assertTrue(newScores.open(restored) is OpenSheet)
+    }
+
+    @Test
+    fun `pictures without a song keep their metronome`() = runBlocking {
+        val lone = LoneScores(context, oldPhone, oldScores, { null }, { null })
+        val score = lone.add(List(2) { FakePictures.file(context, "line $it", 1000, 250) }, "Lines").track
+        val before = Clicks.read(oldPhone.scoreDao().get(score.id)?.clicks)!!
+        lone.changeClicks(score.id, before, Clicks(84, 3, listOf(2, 5)))
+        BackupRepository(context, oldPhone, settings, oldCovers, oldScores).backUp(uri)
+        BackupRepository(context, newPhone, settings, newCovers, newScores).restore(uri)
+        val restored = newPhone.trackDao().getAll().single()
+        assertEquals("84 3 2,5", newPhone.scoreDao().get(restored.id)?.clicks)
+        assertEquals(2, (newScores.open(restored) as OpenPages).pages!!.use { it.sizes.size })
+    }
+
+    @Test
+    fun `an older backup goes to the beats of the metronome as it is now`() = runBlocking {
+        val lone = LoneScores(context, oldPhone, oldScores, { null }, { null })
+        val score = lone.add(List(2) { FakePictures.file(context, "line $it", 1000, 250) }, "Lines").track
+        val before = Clicks.read(oldPhone.scoreDao().get(score.id)?.clicks)!!
+        val page = before.turns.turns[1].songMs
+        oldPhone.noteDao().save(Note(trackId = score.id, positionMs = page + 1_230, text = "Slide", createdAt = 1))
+        oldPhone.practiceDao().saveSection(Section(trackId = score.id, name = "Riff", startMs = page, endMs = before.lengthMs))
+        oldPhone.playlistDao().create(Playlist(name = "Set", createdAt = 1), listOf(score.id))
+        oldPhone.playlistDao().run { setStageOptions(getAllEntries().single().id, startMs = page, trimDb = 0, playsOn = null) }
+        val backup = BackupRepository(context, oldPhone, settings, oldCovers, oldScores)
+        backup.backUp(uri)
+        // Twice, so that times have been rounded more than once.
+        val between = before.copy(bpm = 170)
+        val now = before.copy(bpm = 47)
+        lone.changeClicks(score.id, before, between)
+        lone.changeClicks(score.id, between, now)
+        val notes = oldPhone.noteDao().getAll()
+        val sections = oldPhone.practiceDao().getAllSections()
+        oldPhone.practiceDao().save(Practice(score.id))
+        backup.restore(uri)
+        assertEquals(notes, oldPhone.noteDao().getAll())
+        assertEquals(sections, oldPhone.practiceDao().getAllSections())
+
+        // What had been deleted here comes back on the right beat too.
+        for (note in notes) oldPhone.noteDao().delete(note.id)
+        oldPhone.playlistDao().run { for (playlist in getAll()) delete(playlist.id) }
+        backup.restore(uri)
+        assertTrue(oldPhone.noteDao().getAll().single().positionMs!! - notes.single().positionMs!! in -10L..10L)
+        assertEquals(now.turns.turns[1].songMs, oldPhone.playlistDao().getAllEntries().single().startMs)
+    }
+
+    @Test
+    fun `a metronome that an older Earshot didn't restore comes with the next restore`() = runBlocking {
+        val lone = LoneScores(context, oldPhone, oldScores, { null }, { null })
+        val score = lone.add(List(2) { FakePictures.file(context, "line $it", 1000, 250) }, "Lines").track
+        oldScores.saveClicks(score.id, Clicks(84, 3, listOf(2, 5)))
+        val backup = BackupRepository(context, oldPhone, settings, oldCovers, oldScores)
+        backup.backUp(uri)
+        oldPhone.scoreDao().save(oldPhone.scoreDao().get(score.id)!!.copy(clicks = null))
+        backup.restore(uri)
+        assertEquals("84 3 2,5", oldPhone.scoreDao().get(score.id)?.clicks)
     }
 
     @Test

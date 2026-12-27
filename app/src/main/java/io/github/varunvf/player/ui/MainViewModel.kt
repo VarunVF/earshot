@@ -11,6 +11,7 @@ import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.PlayerWidget
 import io.github.varunvf.player.data.AudioFormat
 import io.github.varunvf.player.data.AutoBackupState
+import io.github.varunvf.player.data.BackupRepository
 import io.github.varunvf.player.data.FilledSmartPlaylist
 import io.github.varunvf.player.data.FolderSummary
 import io.github.varunvf.player.data.GroupKind
@@ -55,6 +56,7 @@ import io.github.varunvf.player.playback.trySave
 import io.github.varunvf.player.score.HasScoreException
 import io.github.varunvf.player.score.LoneScores
 import io.github.varunvf.player.score.LostScoreException
+import io.github.varunvf.player.score.ScoreShelf.Companion.isPaged
 import io.github.varunvf.player.tuner.TunerSettings
 import java.io.File
 import java.time.Instant
@@ -235,7 +237,12 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
     var addingScore by mutableStateOf(false)
         private set
 
+    /** A PDF or pictures that have just been added without a song. Only the user can say how fast they go, so their screen asks. */
+    var settingClicksOf by mutableStateOf<Long?>(null)
+
     fun addScore(uri: Uri) = addScore(NOT_A_SCORE) { earshot.loneScores.add(uri) }
+
+    fun addScore(pictures: List<Uri>, name: String) = addScore(NOT_A_SCORE) { earshot.loneScores.add(pictures, name) }
 
     fun addScore(text: String, name: String) = addScore(NO_TAB) { earshot.loneScores.add(text, name) }
 
@@ -246,8 +253,10 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
             addingScore = true
             try {
                 val added = add()
+                if (added.hasClicks) settingClicksOf = added.track.id
                 openScore(added.track)
                 if (added.skipped.isNotEmpty()) message = "Some lines were left out. To fix them, open the menu and choose Edit this tab"
+                if (added.hasClicks && added.track.sizeBytes > BackupRepository.MAX_PAGED_BYTES) message = tooBigForBackups(hasClicks = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -302,12 +311,14 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
                     message = "Earshot can't play that file"
                     return@launch
                 }
+                val isPaged = earshot.database.scoreDao().get(scoreId)?.isPaged == true
                 val linedUp = earshot.loneScores.addRecording(score, song)
                 // Nothing from here on can be cancelled, as the song has the score.
                 player.removeSongs(setOf(scoreId))
                 player.prepareSong(song)
                 openingMovedScore = song.id
                 message = if (linedUp) "Lined up with the song. Check that the line is on the beat"
+                else if (isPaged) "To turn the pages in time with the song, open the menu and choose Page turns"
                 else "Earshot couldn't match this to the song. To line it up by hand, open the menu"
             } catch (e: CancellationException) {
                 throw e
@@ -806,6 +817,9 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
             )
         }
     }
+
+    /** Whether it's a PDF or pictures without a song, which play a metronome. */
+    suspend fun playsClicks(track: Track): Boolean = track.isScoreOnly && earshot.database.scoreDao().get(track.id)?.isPaged == true
 
     suspend fun audioFormat(track: Track): AudioFormat? = earshot.songFiles.format(track)
 

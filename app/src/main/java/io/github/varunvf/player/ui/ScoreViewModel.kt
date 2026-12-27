@@ -3,6 +3,7 @@ package io.github.varunvf.player.ui
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -15,8 +16,10 @@ import io.github.varunvf.player.data.SavedScore
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.fileName
 import io.github.varunvf.player.playback.PracticeController
+import io.github.varunvf.player.playback.TapTempo
 import io.github.varunvf.player.score.BarMark
 import io.github.varunvf.player.score.BrokenTabException
+import io.github.varunvf.player.score.Clicks
 import io.github.varunvf.player.score.LineUp
 import io.github.varunvf.player.score.Notation
 import io.github.varunvf.player.score.LockedPdfException
@@ -25,7 +28,6 @@ import io.github.varunvf.player.score.OpenPages
 import io.github.varunvf.player.score.OpenScore
 import io.github.varunvf.player.score.OpenSheet
 import io.github.varunvf.player.score.PageTurns
-import io.github.varunvf.player.score.PagesAloneException
 import io.github.varunvf.player.score.ScorePages
 import io.github.varunvf.player.score.ScoreShelf
 import io.github.varunvf.player.score.ScoreTiming
@@ -35,6 +37,7 @@ import io.github.varunvf.player.score.SheetLayout
 import io.github.varunvf.player.score.SheetPiece
 import io.github.varunvf.player.score.TabTuning
 import io.github.varunvf.player.score.TextTab
+import io.github.varunvf.player.score.moved
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -74,6 +77,17 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     var adding by mutableStateOf(false)
         private set
     var turns by mutableStateOf(PageTurns())
+        private set
+
+    /** The metronome that plays a PDF or pictures without a song. It says when the pages turn, too. */
+    var clicks by mutableStateOf<Clicks?>(null)
+        private set
+
+    /** Earshot has only guessed the metronome, so the user should be asked for it. */
+    var asksForClicks by mutableStateOf(false)
+
+    /** The tempo that the user is tapping, until it's set. */
+    var tapped by mutableStateOf<Int?>(null)
         private set
 
     /** Pages that have been drawn lately, so that turning to one doesn't take a moment. */
@@ -130,6 +144,7 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
         // One that wasn't there the last time can have come with a backup.
         val hasNone = opened && !adding && sheet == null && pages == null
         if (this.track?.id == track.id && !hasNone) return
+        setTapped()
         this.track = track
         opened = false
         // It was picked for this song, so it mustn't wait for another one if the user leaves before this has opened.
@@ -139,12 +154,17 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
         sounding?.cancel()
         hearing = null
         making = null
+        asksForClicks = false
         show(null)
         viewModelScope.launch {
             val score = shelf.open(track)
             if (isStillFor(track, score)) {
                 show(score)
                 opened = true
+                if (score != null && clicks != null && shelf.guessed.remove(track.id)) {
+                    asksForClicks = true
+                    hearChanged(track, score)
+                }
                 add?.invoke()
             }
         }
@@ -196,7 +216,7 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     }
 
     /** Uses a picked file, or several pictures. [inOrder] is false if they come in any order, and then they go by their names. */
-    fun add(uris: List<Uri>, inOrder: Boolean) = add(if (isAlone) NOT_A_SCORE else "Earshot can't read that. Try a PDF, picture, Guitar Pro, MusicXML or a text tab", fromFile = true) { track ->
+    fun add(uris: List<Uri>, inOrder: Boolean) = add(NOT_A_SCORE, fromFile = true) { track ->
         shelf.add(track, if (inOrder || uris.size < 2) uris else withContext(Dispatchers.IO) { byName(uris) })
     }
 
@@ -208,23 +228,28 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     }
 
     /** Changes which pictures the song has, as [ScoreShelf.changePictures] says. */
-    fun changePictures(order: List<Int>, extra: List<Uri> = emptyList()) = add("Earshot couldn't change the pictures") { shelf.changePictures(it, order, extra) }
+    fun changePictures(order: List<Int>, extra: List<Uri> = emptyList()) =
+        add("Earshot couldn't change the pictures", order = order) { shelf.changePictures(it, order, extra) }
 
     /** Uses a tab that was pasted or typed. */
     fun add(text: String) = add(NO_TAB) { shelf.add(it, text) }
 
-    private fun add(problem: String, fromFile: Boolean = false, added: suspend (Track) -> OpenScore?) {
+    /** [order] is for the same pages in a new order: where each was before. */
+    private fun add(problem: String, fromFile: Boolean = false, order: List<Int>? = null, added: suspend (Track) -> OpenScore?) {
         val track = track ?: run {
-            onceOpened = { add(problem, fromFile, added) }
+            onceOpened = { add(problem, fromFile, order, added) }
             return
         }
+        setTapped()
         viewModelScope.launch {
             adding = true
             val pagesBefore = pages?.sizes?.size
             try {
                 savingTurns?.join()
+                settingClicks?.join()
                 val score = added(track)
                 if (!isStillFor(track, score)) return@launch
+                val clicksBefore = clicks
                 if (track.isScoreOnly) sounding?.cancel() else hear(null)
                 show(score)
                 when (score) {
@@ -232,10 +257,18 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
                         if (fromFile) skipped = score.text?.let(TextTab::skipped).orEmpty()
                         if (track.isScoreOnly) hearChanged(track, score) else if (score.saved.marks.isEmpty()) listen()
                     }
-                    is OpenPages -> if ((shelf.fileBytes(score.saved.file) ?: 0) > BackupRepository.MAX_PAGED_BYTES) {
-                        message = "This is too big for backups, so keep a copy. Its page turns do go in"
-                    } else if (score.pages?.arePictures == true && pagesBefore == null && score.pages.sizes.size > 1) {
-                        message = "If they're in the wrong order, open the menu and choose Pictures"
+                    is OpenPages -> {
+                        val now = clicks
+                        if (now != null && clicksBefore != null) hearClicks(track, clicksBefore, now, order ?: clicksBefore.bars.indices.toList())
+                        else if (now != null) {
+                            hearChanged(track, score)
+                            asksForClicks = true
+                        }
+                        if ((shelf.fileBytes(score.saved.file) ?: 0) > BackupRepository.MAX_PAGED_BYTES) {
+                            message = tooBigForBackups(hasClicks = now != null)
+                        } else if (score.pages?.arePictures == true && pagesBefore == null && score.pages.sizes.size > 1) {
+                            message = "If they're in the wrong order, open the menu and choose Pictures"
+                        }
                     }
                     null -> {}
                 }
@@ -252,17 +285,70 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     }
 
     /** Plays a score that has no recording as it is now. */
-    private suspend fun hearChanged(track: Track, score: OpenSheet) {
+    private suspend fun hearChanged(track: Track, score: OpenScore) {
         hearing = null
         making = null
         earshot.loneScores.changed(track.id, score)
-        val length = score.sheet.lengthMs
+        val length = (score as? OpenSheet)?.sheet?.lengthMs ?: clicks?.lengthMs ?: 0
+        val bpm = shelf.bpm(track)
         // The bars that were looped may have gone.
         earshot.practice.change {
             val end = it.loopEndMs ?: it.loopStartMs?.plus(PracticeController.SHORTEST_LOOP_MS) ?: 0
-            if (it.trackId == track.id && end > length) it.withParts(emptyList()) else it
+            if (it.trackId != track.id) it else (if (end > length) it.withParts(emptyList()) else it).copy(bpm = bpm ?: it.bpm)
         }
         hearWhole(track)
+    }
+
+    /** Sets the metronome, for a PDF or pictures without a song. */
+    fun changeClicks(new: Clicks) {
+        val track = track ?: return
+        val before = clicks ?: return
+        if (adding || new == before) return
+        if (!new.fits) {
+            message = "That would last more than 3 hours, which is too long to play"
+            return
+        }
+        clicks = new
+        turns = new.turns
+        val earlier = settingClicks
+        // Leaving mustn't stop this halfway, with some things on the old beats.
+        settingClicks = earshot.scope.launch {
+            earlier?.join()
+            hearClicks(track, before, new, before.bars.indices.toList())
+        }
+    }
+
+    private var settingClicks: Job? = null
+    private val taps = TapTempo()
+    private var settling: Job? = null
+
+    /** Every tap makes the tempo more exact, so it's only set after the last one. */
+    fun tapTempo() {
+        tapped = taps.tap(SystemClock.elapsedRealtime())?.bpm ?: tapped
+        settling?.cancel()
+        settling = viewModelScope.launch {
+            delay(TAPS_SETTLE_MS)
+            setTapped()
+        }
+    }
+
+    /** Sets the tempo that was tapped, without waiting for more taps. */
+    fun setTapped() {
+        val new = tapped?.let { clicks?.copy(bpm = it) }
+        tapped = null
+        if (new == null) return
+        // It's the tempo that the user wants to hear now.
+        if (new.fits) earshot.practice.change { it.copy(speed = 100, trainer = false) }
+        changeClicks(new)
+    }
+
+    /** Plays the metronome as it is [now]. The loop, and where the player is, stay on the same beats. */
+    private suspend fun hearClicks(track: Track, before: Clicks, now: Clicks, order: List<Int>) {
+        earshot.practice.last(track.id) // Waits for a loop that's still being saved, so that it moves too.
+        earshot.loneScores.changeClicks(track.id, before, now, order)
+        earshot.practice.hear(earshot.scoreSounds.address(track), track.id) { before.moved(it, now, order) }
+        // After the player has moved, as this can take it to the start of the loop.
+        earshot.practice.change { if (it.trackId == track.id) it.moved(before, now, order) else it }
     }
 
     fun remove() {
@@ -276,7 +362,8 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
         val before = pages
         pages = (opened as? OpenPages)?.pages
         missing = opened?.saved?.takeIf { opened is OpenPages && opened.pages == null }
-        turns = if (opened is OpenPages) PageTurns.read(opened.saved.marks) else PageTurns()
+        clicks = if (opened is OpenPages && isAlone) Clicks.read(opened.saved.clicks) else null
+        turns = clicks?.turns ?: if (opened is OpenPages) PageTurns.read(opened.saved.marks) else PageTurns()
         drawn.evictAll()
         // Waits for a page that's being drawn.
         if (before != null) viewModelScope.launch(pageDesk) { before.close() }
@@ -478,25 +565,30 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     }
 
     override fun onCleared() {
+        setTapped()
         if (!isAlone || hearing != null) earshot.practice.hear(null)
         pages?.close()
     }
 
     private companion object {
         const val SETTLE_MS = 400L
+        const val TAPS_SETTLE_MS = 1_200L
         const val DRAWN_BYTES = 96 * 1024 * 1024
     }
 }
 
-const val NOT_A_SCORE = "Earshot can't read that. Try a Guitar Pro or MusicXML file, or a text tab"
+const val NOT_A_SCORE = "Earshot can't read that. Try a PDF, picture, Guitar Pro, MusicXML or a text tab"
 const val NO_TAB = "There's no tab in that. It needs a line of dashes for each string"
+
+/** For a PDF or pictures over [BackupRepository.MAX_PAGED_BYTES]. What was set for them is still backed up. */
+fun tooBigForBackups(hasClicks: Boolean) =
+    "This is too big for backups, so keep a copy. Its ${if (hasClicks) "metronome does" else "page turns do"} go in"
 
 /** What to tell the user when a score couldn't be added. [otherwise] is for when it's only that Earshot can't read it. */
 fun scoreProblem(problem: Throwable, otherwise: String): String = when (problem) {
     is LockedPdfException -> "That PDF has a password. Save a copy without one, then choose that"
     is BrokenTabException -> "This tab can't be read. ${problem.skipped}"
     is NotAllPicturesException -> "Choose one file, or several pictures"
-    is PagesAloneException -> "Pictures and PDFs need a song. Open the song's menu, choose Score and add them there"
     is OutOfMemoryError -> "That's too big for this phone to open"
     else -> otherwise
 }

@@ -19,6 +19,7 @@ import io.github.varunvf.player.playback.PlaybackService
 import io.github.varunvf.player.playback.PlayerUiState
 import io.github.varunvf.player.playback.toMediaItem
 import io.github.varunvf.player.score.CHORD_TAB
+import io.github.varunvf.player.score.FakePictures
 import io.github.varunvf.player.ui.theme.EarshotTheme
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -153,12 +154,10 @@ class LoneScoreScreenTest {
         assertEquals("score", playing?.scheme)
         assertNotEquals(score.durationMs, runBlocking { app.database.trackDao().get(score.id) }?.durationMs)
         assertEquals("the looped bars have gone", null, app.practice.state.value?.practice?.loopEndMs)
-        // Pictures have no notes to play.
-        val picture = File(app.cacheDir, "a.pdf").apply { writeText("%PDF-1.4") }
-        scores.add(listOf(Uri.fromFile(picture)), inOrder = true)
-        compose.waitForIdle()
-        until { !scores.adding }
-        compose.waitUntil(5_000) { compose.onAllNodes(hasText("need a song", substring = true)).fetchSemanticsNodes().isNotEmpty() }
-        assertEquals(1, scores.sheet!!.bars.size)
+        // Pictures have no notes to play, so they get a metronome.
+        val tab = playing
+        scores.add(listOf(FakePictures.file(app, "line", 1000, 250)), inOrder = true)
+        until { scores.clicks != null && playing != tab }
+        assertEquals(100, app.practice.state.value?.practice?.bpm)
     }
 }

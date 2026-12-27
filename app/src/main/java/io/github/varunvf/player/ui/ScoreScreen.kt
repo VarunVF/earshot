@@ -134,7 +134,7 @@ fun ScoreScreen(
     onAddRecording: (Track) -> Unit = {},
     onOpenTuner: (Track) -> Unit = {},
 ) {
-    val practised = rememberPractisedSong(vm, trackId, onBack, onLeave = { scores.hear(null) })
+    val practised = rememberPractisedSong(vm, trackId, onBack, onLeave = { scores.setTapped(); scores.hear(null) })
     val back = practised.leave
     val song = practised.song
     if (song == null) return
@@ -168,6 +168,24 @@ fun ScoreScreen(
     }
     var liningUp by rememberSaveable { mutableStateOf(false) }
     var arranging by rememberSaveable { mutableStateOf(false) }
+    var settingClicks by rememberSaveable { mutableStateOf(false) }
+    val setClicks = {
+        scores.setTapped() // The dialog begins with it.
+        settingClicks = true
+    }
+    LaunchedEffect(vm.settingClicksOf) {
+        if (vm.settingClicksOf == song.id) settingClicks = true
+        vm.settingClicksOf = null
+    }
+    LaunchedEffect(scores.asksForClicks) {
+        if (scores.asksForClicks) settingClicks = true
+        scores.asksForClicks = false
+    }
+    // While pages are being added, how many there will be isn't known.
+    val opening = scores.clicks.takeUnless { scores.adding }
+    if (settingClicks && opening != null) {
+        ClicksDialog(opening, arePictures = scores.pages?.arePictures == true, onSet = scores::changeClicks) { settingClicks = false }
+    }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(scores.message) {
         scores.message?.let { snackbar.showSnackbar(it) }
@@ -192,7 +210,9 @@ fun ScoreScreen(
                     if (song.isScoreOnly) {
                         OverflowMenu(
                             listOfNotNull(
-                                if (sheet != null) "Add its recording" to { onAddRecording(song) } else null,
+                                if (opening != null) "Metronome" to setClicks else null,
+                                if (opened?.arePictures == true) "Pictures" to { arranging = true } else null,
+                                if (sheet != null || pages != null) "Add its recording" to { onAddRecording(song) } else null,
                                 "Change its name" to { naming = true },
                                 "Add to playlist" to { vm.addingToPlaylist = listOf(song) },
                                 if (scores.text != null) "Edit this tab" to { typing = true } else null,
@@ -230,7 +250,13 @@ fun ScoreScreen(
             if (sheet != null && timing != null) {
                 PractiseControls(vm, { if (liningUp) LiningUp(vm, scores, timing) { liningUp = false } }, moves = true) { LoopedBars(vm, timing, it) }
             } else if (pages != null) {
-                PractiseControls(vm, { if (liningUp) SetTurns(vm, scores, pages, wide) { liningUp = false } }, moves = true) { LoopedPage(vm, scores.turns, song, it) }
+                val clicks = scores.clicks
+                val above = @Composable {
+                    if (clicks != null) {
+                        if (!scores.adding) ClickTools(vm, scores, clicks, pages.pages.arePictures) { setClicks() }
+                    } else if (liningUp) SetTurns(vm, scores, pages, wide) { liningUp = false }
+                }
+                PractiseControls(vm, above, moves = true, bpm = clicks?.bpm) { LoopedPage(vm, scores.turns, song, it, pages.pages.arePictures) }
             }
         },
     ) { pad ->
@@ -239,24 +265,20 @@ fun ScoreScreen(
                 !scores.opened || scores.adding -> LinearProgressIndicator(Modifier.fillMaxWidth())
                 pages != null -> {
                     if (!wide) PageButtons(pages, settingTurns = liningUp, Modifier.fillMaxWidth()) { liningUp = true }
-                    PageView(vm, scores, pages, settingTurns = liningUp)
+                    Box {
+                        PageView(vm, scores, pages, settingTurns = liningUp)
+                        // Over the pages, as most take only a moment and the pages would jump.
+                        if (scores.makingWhole != null) Column(Modifier.background(MaterialTheme.colorScheme.surface)) { SoundProgress(scores) }
+                    }
                 }
-                sheet == null && song.isScoreOnly -> LostScore(choose)
+                sheet == null && song.isScoreOnly -> LostScore(scores.missing, choose) { picker.pick() }
                 sheet == null -> NoScore(scores.missing, choose, { picker.pick() }) { typing = true }
                 else -> {
                     if (scores.skipped.isNotEmpty()) SkippedRow(scores.skipped, onFix = { typing = true }) { scores.skipped = emptyList() }
                     scores.tuning?.let { TuningRow(vm, scores, song, it) }
                     Choices(scores)
-                    val made = scores.making ?: scores.makingWhole
-                    if (scores.makingWhole != null) {
-                        Text(
-                            "Getting its sound ready",
-                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (made != null) LinearProgressIndicator({ made }, Modifier.fillMaxWidth()) else if (scores.listening) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    SoundProgress(scores)
+                    if (scores.making == null && scores.makingWhole == null && scores.listening) LinearProgressIndicator(Modifier.fillMaxWidth())
                     Page(vm, scores, song)
                 }
             }
@@ -264,9 +286,24 @@ fun ScoreScreen(
     }
 }
 
+/** How much of the score's sound has been made, while that's going on. */
+@Composable
+private fun SoundProgress(scores: ScoreViewModel) {
+    if (scores.makingWhole != null) {
+        Text(
+            "Getting its sound ready",
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    val made = scores.making ?: scores.makingWhole ?: return
+    LinearProgressIndicator({ made }, Modifier.fillMaxWidth())
+}
+
 /** Android's own backup brings a score back without its file. */
 @Composable
-private fun LostScore(onChoose: () -> Unit) {
+private fun LostScore(missing: SavedScore?, onChoose: () -> Unit, onPictures: () -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
@@ -278,7 +315,7 @@ private fun LostScore(onChoose: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        MainButton("Choose a file", onChoose)
+        if (missing?.arePictures == true) MainButton("Choose pictures", onPictures) else MainButton("Choose a file", onChoose)
     }
 }
 
@@ -766,9 +803,10 @@ private fun TurnPages(list: LazyListState, layout: SheetLayout, cursor: State<Cu
 /** How much room the loop's controls have. [words] is whether it's enough to say what the number of bars is. */
 class LoopRoom(val words: Boolean)
 
-/** Playing, the speed and the loop, with [above] over them while something is being set up. With [moves], there are ways to move through the song too. */
+/** Playing, the speed and the loop, with [above] over them while something is being set up. With [moves], there are ways to move
+ * through the song too. [bpm] is the tempo of a metronome that plays instead of a song. */
 @Composable
-fun PractiseControls(vm: MainViewModel, above: @Composable () -> Unit, moves: Boolean = false, loop: @Composable LoopRoom.(Practice) -> Unit) {
+fun PractiseControls(vm: MainViewModel, above: @Composable () -> Unit, moves: Boolean = false, bpm: Int? = null, loop: @Composable LoopRoom.(Practice) -> Unit) {
     val player by vm.player.state.collectAsStateWithLifecycle()
     val state by vm.practice.state.collectAsStateWithLifecycle()
     val practice = state?.practice ?: return
@@ -779,7 +817,7 @@ fun PractiseControls(vm: MainViewModel, above: @Composable () -> Unit, moves: Bo
             Icon(if (playing) EarshotIcons.Pause else EarshotIcons.Play, contentDescription = if (playing) "Pause" else "Play")
         }
     }
-    val speed = @Composable { SpeedPicker(practice, state?.speed ?: practice.speed, change) }
+    val speed = @Composable { SpeedPicker(practice, state?.speed ?: practice.speed, bpm, change) }
     Column(Modifier.background(MaterialTheme.colorScheme.surfaceContainer).navigationBarsPadding().padding(8.dp)) {
         above()
         // The buttons sit closer than usual, so that they all fit beside each other on a phone.

@@ -378,7 +378,7 @@ class SheetLayout(
 }
 
 /** Writes sound to a file as it's made. In one channel, as it's one instrument. */
-private class WavWriter(file: File, private val rate: Int) : AutoCloseable {
+internal class WavWriter(file: File, private val rate: Int) : AutoCloseable {
     private val out = RandomAccessFile(file, "rw").apply {
         setLength(0)
         write(ByteArray(HEADER))
@@ -405,6 +405,13 @@ private class WavWriter(file: File, private val rate: Int) : AutoCloseable {
         }
         out.write(bytes.array())
         frames += to - from
+    }
+
+    fun write(samples: ShortArray) {
+        val bytes = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (sample in samples) bytes.putShort(sample)
+        out.write(bytes.array())
+        frames += samples.size
     }
 
     override fun close() {

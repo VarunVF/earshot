@@ -4,15 +4,18 @@ import android.content.Context
 import android.net.Uri
 import android.util.Base64
 import androidx.room.withTransaction
+import io.github.varunvf.player.score.Clicks
 import io.github.varunvf.player.score.ScoreShelf
 import io.github.varunvf.player.score.ScoreShelf.Companion.arePictures
 import io.github.varunvf.player.score.ScoreShelf.Companion.isPaged
+import io.github.varunvf.player.score.moved
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -225,6 +228,7 @@ class BackupRepository(
                 database.scoreDao().getAll().mapNotNull { score ->
                     val saved = JSONObject().put("song", score.trackId).put("marks", score.marks).putOpt("part", score.part).putOpt("notation", score.notation)
                     if (score.prefersSongTuning) saved.put("prefersSongTuning", true)
+                    saved.putOpt("clicks", score.clicks)
                     // PDFs and pictures come later in the file, if they aren't too big.
                     if (score.isPaged) saved.put(if (score.arePictures) "pictures" else "pdf", score.file)
                     else scores.packed(score.file)?.let { saved.put("file", Base64.encodeToString(it, Base64.NO_WRAP)) }
@@ -258,6 +262,7 @@ class BackupRepository(
         val result = database.withTransaction {
             val (songs, missing) = importSongs(json)
             importFolders(json)
+            moveToBeatsHere(json, songs)
             val playlists = importPlaylists(json, songs)
             importSmartPlaylists(json)
             val notes = importNotes(json, songs)
@@ -350,7 +355,64 @@ class BackupRepository(
     /** Keeps the file of a score in the backup, and returns its name. If the backup is without the file, it's only the name. */
     private fun fileOf(score: JSONObject): String? {
         score.optString("missing").takeIf(ScoreShelf::isSheetName)?.let { return it }
+        score.optString("pdf").ifEmpty { score.optString("pictures") }.takeIf(ScoreShelf::isPagedName)?.let { return it }
         return runCatching { Base64.decode(score.getString("file"), Base64.NO_WRAP) }.getOrNull()?.let(scores::unpack)
+    }
+
+    /**
+     * The metronome of a PDF or pictures may have been changed since the backup, or set to something else on this phone. What the
+     * backup has for them then goes to the same beats, where it's also seen to be here already.
+     */
+    private suspend fun moveToBeatsHere(json: JSONObject, songs: Map<Long, Long>) {
+        val here = database.scoreDao().getAll().associateBy { it.trackId }
+        val changed = HashMap<Long, Pair<Clicks, Clicks>>()
+        for (score in json.objects("scores")) {
+            val before = Clicks.read(score.textOrNull("clicks")) ?: continue
+            val same = here[songs[score.getLong("song")]]?.takeIf { it.file == fileOf(score) } ?: continue
+            val now = Clicks.read(same.clicks) ?: continue
+            if (now != before) changed[score.getLong("song")] = before to now
+        }
+        if (changed.isEmpty()) return
+        fun each(name: String, move: (JSONObject, Long, Clicks, Clicks) -> Unit) {
+            for (saved in json.objects(name)) {
+                val (before, now) = changed[saved.getLong("song")] ?: continue
+                move(saved, songs.getValue(saved.getLong("song")), before, now)
+            }
+        }
+        // After several changes, what's here can be a few milliseconds off.
+        fun near(a: Long?, b: Long) = a != null && abs(a - b) <= SAME_BEAT_MS
+        val notes = database.noteDao().getAll()
+        each("notes") { note, trackId, before, now ->
+            val at = note.longOrNull("positionMs")?.let { before.moved(it, now) } ?: return@each
+            val same = notes.firstOrNull { it.trackId == trackId && it.text == note.getString("text") && near(it.positionMs, at) }
+            note.put("positionMs", same?.positionMs ?: at)
+        }
+        val sections = database.practiceDao().getAllSections()
+        each("sections") { section, trackId, before, now ->
+            val range = before.moved(section.getLong("startMs")..section.getLong("endMs"), now)
+            val same = sections.firstOrNull { it.trackId == trackId && it.name == section.getString("name") && near(it.startMs, range.first) && near(it.endMs, range.last) }
+            section.put("startMs", same?.startMs ?: range.first).put("endMs", same?.endMs ?: range.last)
+        }
+        each("practice") { practice, trackId, before, now ->
+            val moved = practiceToJson(practiceFromJson(practice, trackId).moved(before, now))
+            for (name in listOf("loopStartMs", "loopEndMs", "parts", "bpm", "beatAtMs")) practice.put(name, moved.opt(name))
+        }
+        each("lyrics") { lyrics, trackId, before, now ->
+            val moved = SavedLyrics(trackId, lyrics.getString("text"), lyrics.optBoolean("typed")).moved(trackId) { before.moved(it, now) }
+            if (moved != null) lyrics.put("text", moved.text).put("typed", true)
+        }
+        each("chords") { chords, trackId, before, now ->
+            SavedChords(trackId, chords.getString("sheet")).moved(trackId) { before.moved(it, now) }?.let { chords.put("sheet", it.sheet) }
+        }
+        for (playlist in json.objects("playlists")) {
+            val ids = playlist.getJSONArray("songs")
+            val options = playlist.optJSONArray("stageOptions") ?: continue
+            for (i in 0 until ids.length()) {
+                val (before, now) = changed[ids.getLong(i)] ?: continue
+                val option = options.optJSONObject(i) ?: continue
+                option.put("startMs", before.moved(option.optLong("startMs"), now))
+            }
+        }
     }
 
     private suspend fun importFolders(json: JSONObject) {
@@ -471,10 +533,18 @@ class BackupRepository(
                 // Android's own backup leaves files out. If this isn't the same one, it's cleared away afterwards.
                 runCatching { Base64.decode(saved.getString("file"), Base64.NO_WRAP) }.getOrNull()?.let(scores::unpack)
             }
-            if (trackId in present) continue
+            if (trackId in present) {
+                // Before 0.24.0, Earshot restored PDFs and pictures without their metronome.
+                val clicks = Clicks.read(saved.textOrNull("clicks"))
+                val here = dao.get(trackId)
+                if (clicks != null && here?.isPaged == true && here.clicks == null && database.trackDao().get(trackId)?.isScoreOnly == true) {
+                    scores.saveClicks(trackId, clicks)
+                }
+                continue
+            }
             val paged = saved.optString("pdf").ifEmpty { saved.optString("pictures") }
             if (ScoreShelf.isPagedName(paged)) {
-                dao.save(SavedScore(trackId, paged, saved.optString("marks")))
+                dao.save(SavedScore(trackId, paged, saved.optString("marks"), clicks = Clicks.read(saved.textOrNull("clicks"))?.write()))
                 present += trackId
                 continue
             }
@@ -667,6 +737,7 @@ class BackupRepository(
         private const val MAX_LINE_BYTES = 16 * 1024 * 1024
         private const val PDF_LINE = "pdf "
         private const val PICTURES_LINE = "pictures "
+        private const val SAME_BEAT_MS = 10
 
         /** The biggest PDF, or pictures for one song, that goes in a backup, and the most that all of them can come to. */
         const val MAX_PAGED_BYTES = 10L * 1024 * 1024

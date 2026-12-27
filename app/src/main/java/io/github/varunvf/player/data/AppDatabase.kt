@@ -35,6 +35,7 @@ import kotlin.random.Random
 // 16: lyrics the user has typed or timed (0.13.0)
 // 17: tabs that are played in their song's tuning (0.17.0)
 // 18: chord sheets (0.21.0)
+// 19: a metronome for PDFs and pictures without a song (0.24.0)
 @Database(
     entities = [
         Track::class,
@@ -56,7 +57,7 @@ import kotlin.random.Random
         SongTuning::class,
         SavedChords::class,
     ],
-    version = 18,
+    version = 19,
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
@@ -74,6 +75,7 @@ import kotlin.random.Random
         AutoMigration(from = 15, to = 16),
         AutoMigration(from = 16, to = 17),
         AutoMigration(from = 17, to = 18),
+        AutoMigration(from = 18, to = 19),
     ],
     exportSchema = true,
 )

@@ -311,6 +311,21 @@ class MigrationTest {
     }
 
     @Test
+    fun updatingFrom0230KeepsScores() = runBlocking {
+        createOldDatabase(18).use { old ->
+            old.execSQL(
+                "INSERT INTO tracks (id, uri, source, title, durationMs, folder, sizeBytes, dateAddedSec, favourite, playCount) " +
+                    "VALUES (7, 'score:7', 'score', 'Tide', 185000, 'Scores', 4000, 1700000000, 1, 12)",
+            )
+            old.execSQL("INSERT INTO scores (trackId, file, marks, prefersSongTuning) VALUES (7, 'abc', '', 1)")
+        }
+
+        val db = AppDatabase.build(context)
+        assertEquals(SavedScore(7, "abc", prefersSongTuning = true, clicks = null), db.scoreDao().get(7))
+        db.close()
+    }
+
+    @Test
     fun updatingFrom0120KeepsLyricsFromFiles() = runBlocking {
         createOldDatabase(15).use { old ->
             old.execSQL(

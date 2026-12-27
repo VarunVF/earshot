@@ -39,6 +39,7 @@ object EarshotIcons {
     val Practice by lined("M2.5 17.5h2.5M9 17.5h6M19 17.5h2.5M5 17.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 17.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M17 11a5 5 0 0 0-10 0M4.5 8.5L7 11l2.5-2.5")
     val Folder by lined("M3 6h6l2 2h10v11H3z")
     val File by lined("M6 3h8l4 4v14H6zM12 11v6M9 14h6")
+    val Picture by lined("M4 5h16v14H4zM4 16l4.5-4.5 3.5 3.5 3-3 5 5M15.5 9h.01")
     val Star by lined("M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z")
     val Clock by lined("M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 8v4l3 2")
     val Added by lined("M12 4v10M8 10l4 4 4-4M5 19h14")

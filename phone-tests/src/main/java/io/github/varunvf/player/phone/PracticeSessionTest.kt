@@ -226,6 +226,27 @@ class PracticeSessionTest {
     }
 
     @Test
+    fun practisesAPdfWithoutItsSong() = with(phone) {
+        put("paper-boats.pdf", DOWNLOADS)
+        openWithSongs()
+        tap("Scores")
+        tap("Add a score")
+        tap("Choose a file")
+        pickDownload("paper-boats.pdf")
+        see("Bars on each page", LONG_MS)
+        tap("Bars on each page: more")
+        picture("metronome")
+        tap("Done")
+        tap("Play")
+        see("Pause", LONG_MS)
+        tap("Loop this page")
+        see("Stop looping")
+        picture("alone")
+        see("Tap tempo")
+        checkRunning()
+    }
+
+    @Test
     fun followsAPdf() = with(phone) {
         put("paper-boats.pdf", DOWNLOADS)
         openWithSongs()

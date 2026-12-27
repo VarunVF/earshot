@@ -421,8 +421,12 @@ class PlaybackServiceTest {
         waitUntil("two songs") { connection.queue.value.size == 2 }
         connection.showChanges(long.copy(title = "Moon"))
         waitUntil("the new title") { app.livePlayer?.getMediaItemAt(1)?.mediaMetadata?.title == "Moon" }
-        // These songs have no files, so the player may have skipped to the long one already.
-        app.livePlayer?.stop()
+        // These songs have no files, so the player skips to the long one and gives up there. Going back before that would
+        // have it skip again.
+        waitUntil("giving up") {
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(1)) // The player tries a few times first.
+            app.livePlayer?.run { currentMediaItemIndex == 1 && playbackState == Player.STATE_IDLE } == true
+        }
         app.livePlayer?.seekTo(0, 0)
         // Waits for its turn after anything that the player is still writing down.
         val saved = app.scope.async { app.queues.saveResumePoint(3, 600_000, long.durationMs) }

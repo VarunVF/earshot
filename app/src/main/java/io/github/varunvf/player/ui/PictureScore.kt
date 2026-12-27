@@ -141,7 +141,8 @@ fun PicturesDialog(scores: ScoreViewModel, place: PagePlace, onDone: () -> Unit)
                             if (order != List(place.count) { it }) scores.changePictures(order)
                             onDone()
                         },
-                        enabled = !scores.adding,
+                        // Without a song, they're all there is.
+                        enabled = !scores.adding && (order.isNotEmpty() || !scores.isAlone),
                     ) { Text("Done") }
                 }
                 LazyColumn(Modifier.weight(1f).widthIn(max = 640.dp), list) {

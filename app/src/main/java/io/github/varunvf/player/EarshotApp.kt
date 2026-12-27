@@ -28,10 +28,8 @@ import io.github.varunvf.player.playback.SaveProblems
 import io.github.varunvf.player.playback.SleepTimer
 import io.github.varunvf.player.playback.Unplayable
 import io.github.varunvf.player.score.LoneScores
-import io.github.varunvf.player.score.OpenSheet
 import io.github.varunvf.player.score.ScoreShelf
 import io.github.varunvf.player.score.ScoreSounds
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.plus
@@ -101,7 +99,7 @@ class EarshotApp : Application() {
 
     /** The song's tempo and key, as far as its file or its score says. */
     suspend fun tempoAndKey(track: Track): TempoAndKey =
-        if (track.isScoreOnly) TempoAndKey((scores.open(track) as? OpenSheet)?.sheet?.bpm?.roundToInt()) else songFiles.tempoAndKey(track)
+        if (track.isScoreOnly) TempoAndKey(scores.bpm(track)) else songFiles.tempoAndKey(track)
 
     val waveforms: WaveformLoader by lazy { WaveformLoader(this, scoreSounds::of) }
     val covers: CoverLoader by lazy { CoverLoader(this, customCovers) }
