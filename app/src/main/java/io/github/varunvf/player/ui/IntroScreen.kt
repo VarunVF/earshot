@@ -30,7 +30,7 @@ private val features = listOf(
     Feature(EarshotIcons.Stage, "Stage mode", "Turn a playlist you made into a setlist in large type, worked by a foot pedal if you have one."),
     Feature(EarshotIcons.Smart, "Playlists that fill themselves", "Most played, not heard lately, or rules you set."),
     Feature(EarshotIcons.Queue, "Several queues", "Set a queue aside to play something else, and come back to it later."),
-    Feature(EarshotIcons.Clock, "Listening stats", "See what you've played most, in Settings. It all stays on your phone."),
+    Feature(EarshotIcons.Clock, "Listening stats", "See what you've played most, in Settings. Earshot never sends it anywhere."),
 )
 
 /** A short look at what Earshot can do. Shown first in setup, with [onContinue], and from Settings, with [onBack]. */

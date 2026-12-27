@@ -202,7 +202,7 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
                         if (fromFile) skipped = score.text?.let(TextTab::skipped).orEmpty()
                         if (score.saved.marks.isEmpty()) listen()
                     }
-                    is OpenPages -> if ((shelf.pagedBytes(score.saved.file) ?: 0) > BackupRepository.MAX_PAGED_BYTES) {
+                    is OpenPages -> if ((shelf.fileBytes(score.saved.file) ?: 0) > BackupRepository.MAX_PAGED_BYTES) {
                         message = "This is too big for backups, so keep a copy. Its page turns do go in"
                     } else if (score.pages?.arePictures == true && pagesBefore == null && score.pages.sizes.size > 1) {
                         message = "If they're in the wrong order, open the menu and choose Pictures"

@@ -1,15 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- No cloud backup. Only a direct phone-to-phone transfer may copy the library and settings. -->
+<!--
+  Android's own backup, for people who have it turned on. Earshot itself never goes online.
+  The cloud backup stops altogether for an app with more than 25 MB, so scores and covers, which can be big, only go
+  straight to a new phone. Changes can wait in the file that ends in -wal before they go into the database itself.
+-->
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="root" />
-        <exclude domain="file" />
-        <exclude domain="database" />
-        <exclude domain="sharedpref" />
-        <exclude domain="external" />
+        <include domain="database" path="earshot.db" />
+        <include domain="database" path="earshot.db-wal" />
+        <include domain="file" path="datastore/" />
     </cloud-backup>
     <device-transfer>
         <include domain="database" path="earshot.db" />
+        <include domain="database" path="earshot.db-wal" />
         <include domain="file" path="datastore/" />
         <include domain="file" path="covers/" />
         <include domain="file" path="scores/" />

@@ -2,6 +2,7 @@ package io.github.varunvf.player.data
 
 import android.app.job.JobScheduler
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -144,6 +145,25 @@ class AutoBackupTest {
         backups.catchUp()
         assertEquals(2, storage.names.size)
         assertNotNull(job)
+    }
+
+    /** Android's own backup brings the settings back without the scores, which only the earlier backups have. */
+    @Test
+    fun keepsTheBackupsFromBeforeEarshotWasPutBack() = runBlocking {
+        backups.turnOn(FolderProvider.TREE)
+        val before = storage.names.single()
+        context.contentResolver.releasePersistableUriPermission(
+            FolderProvider.TREE,
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+        )
+        nextDay()
+        assertNull(backups.turnOn(FolderProvider.TREE))
+        assertTrue(context.contentResolver.persistedUriPermissions.any { it.uri == FolderProvider.TREE && it.isWritePermission })
+        repeat(6) {
+            nextDay("Note $it")
+            assertNull(backups.run())
+        }
+        assertTrue(before in storage.names)
     }
 
     @Test

@@ -81,7 +81,8 @@ class QueueRepository(private val dao: QueueDao) {
         }
     }
 
-    suspend fun hasSomethingToPlay(): Boolean = dao.lastUsed()?.let { dao.tracks(it.id).isNotEmpty() } ?: false
+    /** Not if none of its songs have a file, as on a new phone before a scan. */
+    suspend fun hasSomethingToPlay(): Boolean = dao.lastUsed()?.let { queue -> dao.tracks(queue.id).any { !it.isMissing } } ?: false
 
     private suspend fun load(queue: SavedQueue): LoadedQueue? {
         val tracks = dao.tracks(queue.id)

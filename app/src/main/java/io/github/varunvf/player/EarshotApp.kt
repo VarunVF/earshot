@@ -31,9 +31,19 @@ import kotlinx.coroutines.plus
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** Holds the app-wide singletons. Everything stays on the device. */
+/** Holds the app-wide singletons. Earshot never goes online. */
 class EarshotApp : Application() {
-    val database: AppDatabase by lazy { AppDatabase.build(this) }
+    val database: AppDatabase by lazy { AppDatabase.build(this) { isOnNewPhone.value = true } }
+
+    /** Set when Android has brought the library from another phone, until the user is asked to find its songs here. */
+    val isOnNewPhone = MutableStateFlow(false)
+
+    /** A widget or headset can open the library first, so until this is called Earshot remembers to ask, even once it's closed. */
+    fun askedToFindSongs() {
+        isOnNewPhone.value = false
+        AppDatabase.songsToFind(this).delete()
+    }
+
     val settings: SettingsStore by lazy { SettingsStore(this) }
     val library: LibraryRepository by lazy { LibraryRepository(this, database) }
     val playlists: PlaylistRepository by lazy { PlaylistRepository(this, database) }
