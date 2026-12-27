@@ -38,14 +38,26 @@ data class Clicks(
     fun moved(ms: Long, now: Clicks, order: List<Int> = bars.indices.toList()): Long =
         place(bars.indices.lastOrNull { starts[it] <= ms + ROUNDING_MS } ?: 0, ms, now, order)
 
-    /** The same for a loop. One of whole pages stays that way. */
-    fun moved(loop: LongRange, now: Clicks, order: List<Int> = bars.indices.toList()): LongRange =
-        moved(loop.first, now, order)..place(bars.indices.lastOrNull { starts[it] < loop.last - ROUNDING_MS } ?: 0, loop.last, now, order)
+    /** The same for a loop. One of whole pages stays that way. It's empty if none of its pages are left. */
+    fun moved(loop: LongRange, now: Clicks, order: List<Int> = bars.indices.toList()): LongRange {
+        val first = bars.indices.lastOrNull { starts[it] <= loop.first + ROUNDING_MS } ?: 0
+        val last = bars.indices.lastOrNull { starts[it] < loop.last - ROUNDING_MS } ?: 0
+        val start = place(first, loop.first, now, order)
+        if ((first..last).none { order.indexOf(it) in now.bars.indices }) return start..start
+        return start..place(last, loop.last, now, order, isEnd = true)
+    }
 
-    private fun place(page: Int, ms: Long, now: Clicks, order: List<Int>): Long {
-        val to = order.indexOf(page)
-        // Its page has gone, so this is the one in its place.
-        if (to !in now.bars.indices) return now.starts[page.coerceIn(now.bars.indices)].roundToLong()
+    private fun place(page: Int, ms: Long, now: Clicks, order: List<Int>, isEnd: Boolean = false): Long {
+        fun find(page: Int) = order.indexOf(page).takeIf { it in now.bars.indices }
+        val to = find(page)
+        if (to == null) {
+            // Its page has gone, so this goes to the nearest one that's left. An end only takes in what was before it.
+            val before = (page - 1 downTo 0).firstNotNullOfOrNull(::find)
+            val after = (page + 1..bars.lastIndex).firstNotNullOfOrNull(::find)
+            return now.starts[if (isEnd && before != null) before + 1 else after ?: before ?: 0].roundToLong()
+        }
+        // Times are rounded, and what's just before a page's first beat mustn't end up a long way before it at a slower tempo.
+        if (ms <= starts[page] + ROUNDING_MS) return now.starts[to].roundToLong()
         if (ms >= starts[page + 1] - ROUNDING_MS) return now.starts[to + 1].roundToLong()
         return (now.starts[to] + (ms - starts[page]) / beatMs * now.beatMs).coerceAtMost(now.starts[to + 1]).roundToLong()
     }
@@ -84,7 +96,7 @@ data class Clicks(
         private const val SAMPLE_RATE = 22_050
         private const val ROUNDING_MS = 1.0
 
-        /** Null if it makes no sense. */
+        /** Null if it makes no sense. One that's too long to play does, as the user can still put it right. */
         fun read(text: String?): Clicks? {
             val (bpm, beats, bars) = text?.split(' ')?.takeIf { it.size == 3 } ?: return null
             val counts = bars.split(',').map { it.toIntOrNull()?.takeIf(BARS::contains) ?: return null }
@@ -92,7 +104,7 @@ data class Clicks(
                 bpm.toIntOrNull()?.takeIf(MetronomeSettings.TEMPOS::contains) ?: return null,
                 beats.toIntOrNull()?.takeIf(MetronomeSettings.BEATS::contains) ?: return null,
                 counts,
-            ).takeIf { it.fits }
+            )
         }
 
         /** A guess to begin with: about four bars to a line of music, and more on a whole page. */

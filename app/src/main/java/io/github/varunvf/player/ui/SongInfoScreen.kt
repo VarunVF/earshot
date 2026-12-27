@@ -88,6 +88,7 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
     val notes by remember(trackId) { vm.notesFor(trackId) }.collectAsStateWithLifecycle(emptyList())
     val changedFrom by remember(trackId) { vm.detailsInFile(trackId) }.collectAsStateWithLifecycle(null)
     val format by produceState<AudioFormat?>(null, track?.uri, track?.sizeBytes) { value = track?.let { vm.audioFormat(it) } }
+    val playsClicks by produceState(false, track?.id) { value = track != null && vm.playsClicks(track) }
     // What's in the fields, or null when nothing is being edited.
     var form by rememberSaveable(stateSaver = formSaver) { mutableStateOf(null) }
     val tuning by remember(trackId) { vm.tuningFor(trackId) }.collectAsStateWithLifecycle(null)
@@ -179,7 +180,7 @@ fun SongInfoScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, onOpenP
                     SelectionContainer {
                         Column {
                             if (edit == null) Facts(detailFacts(track, format))
-                            Facts(fileFacts(track, format))
+                            Facts(fileFacts(track, format, playsClicks))
                         }
                     }
                 }
@@ -392,7 +393,7 @@ private fun detailFacts(track: Track, format: AudioFormat?): List<Pair<String, S
 
 /** The facts that can't be edited. */
 @Composable
-private fun fileFacts(track: Track, format: AudioFormat?): List<Pair<String, String>> {
+private fun fileFacts(track: Track, format: AudioFormat?, playsClicks: Boolean): List<Pair<String, String>> {
     val context = LocalContext.current
     val now = System.currentTimeMillis()
     fun day(ms: Long) = DateUtils.formatDateTime(context, ms, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR)
@@ -415,7 +416,7 @@ private fun fileFacts(track: Track, format: AudioFormat?): List<Pair<String, Str
             format?.channels?.let { if (it == 1) "mono" else if (it == 2) "stereo" else "$it channels" },
         ).joinToString(" · ").ifEmpty { "Unknown" },
         "Size" to Formatter.formatShortFileSize(context, track.sizeBytes),
-        if (track.isScoreOnly) "Recording" to "None. Earshot plays the score" else (if (track.source == SOURCE_PICKED) "File" else "Location") to (track.path ?: track.folder),
+        if (track.isScoreOnly) "Recording" to "None. Earshot plays ${if (playsClicks) "a metronome" else "the score"}" else (if (track.source == SOURCE_PICKED) "File" else "Location") to (track.path ?: track.folder),
     )
 }
 

@@ -60,9 +60,32 @@ class ScoreShelf(
 
     /** Null if the song has none, or its file can't be read. */
     suspend fun open(track: Track): OpenScore? = withContext(Dispatchers.Default) {
-        val saved = scores.get(track.id) ?: return@withContext null
+        val saved = scores.get(track.id)?.let { if (track.isScoreOnly) withClicks(it) else it } ?: return@withContext null
         if (saved.isPaged) return@withContext OpenPages(saved, pagesOf(saved))
         runCatching { read(File(folder, saved.file).readBytes(), saved, track.title) }.getOrNull()
+    }
+
+    /**
+     * Scores that have no song and came without their metronome, from a backup that an older Earshot restored. They have a
+     * guess now, and the user should set it.
+     */
+    val guessed: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+    private val guessing = Mutex()
+
+    /** For a score without a song. If it's a PDF or pictures, they need a metronome. */
+    private suspend fun withClicks(saved: SavedScore): SavedScore {
+        if (!saved.isPaged || Clicks.read(saved.clicks) != null) return saved
+        return withContext(Dispatchers.IO) {
+            guessing.withLock {
+                // It may have been set meanwhile.
+                val now = scores.get(saved.trackId) ?: saved
+                val clicks = if (Clicks.read(now.clicks) == null) pagesOf(now)?.use(Clicks::guess) else null
+                if (clicks == null) return@withLock now
+                saveClicks(now.trackId, clicks)
+                guessed += now.trackId
+                now.copy(clicks = clicks.write())
+            }
+        }
     }
 
     private fun pagesOf(saved: SavedScore): ScorePages? =
@@ -252,7 +275,7 @@ class ScoreShelf(
 
     /** The tempo that a score without a song is written in, or that the user gave its metronome. Null if its file is missing. */
     suspend fun bpm(track: Track): Int? {
-        val saved = scores.get(track.id) ?: return null
+        val saved = scores.get(track.id)?.let { if (track.isScoreOnly) withClicks(it) else it } ?: return null
         return if (saved.isPaged) Clicks.read(saved.clicks)?.bpm else (open(track) as? OpenSheet)?.sheet?.bpm?.roundToInt()
     }
 
@@ -366,8 +389,9 @@ class ScoreShelf(
      * Null if there's no score that Earshot can play.
      */
     suspend fun wholeName(trackId: Long): String? {
-        val saved = scores.get(trackId) ?: return null
-        if (saved.isPaged) return Clicks.read(saved.clicks)?.let { "$trackId$WHOLE${Integer.toHexString(it.hashCode())}.wav" }
+        val saved = scores.get(trackId)?.let { withClicks(it) } ?: return null
+        // How the bars are shared out between the pages can't be heard.
+        if (saved.isPaged) return Clicks.read(saved.clicks)?.let { "$trackId$WHOLE${it.bpm}-${it.beats}-${it.bars.sum()}.wav" }
         // Only text tabs follow the song's tuning.
         val tuning = if (kindOf(saved.file) == ScoreKind.Text) tunings.get(trackId) else null
         return "$trackId$WHOLE${Integer.toHexString(Triple(saved.file, saved.prefersSongTuning, tuning).hashCode())}.wav"
@@ -382,7 +406,7 @@ class ScoreShelf(
         val making = File(cache, "making-$name")
         try {
             if (saved?.isPaged == true) {
-                val clicks = Clicks.read(saved.clicks) ?: throw FileNotFoundException("The metronome isn't set")
+                val clicks = Clicks.read(saved.clicks)?.takeIf { it.fits } ?: throw FileNotFoundException("The metronome isn't set, or is too long")
                 clicks.play(making, onProgress) { ensureActive() }
             } else {
                 val sheet = (open(track) as? OpenSheet)?.sheet ?: throw FileNotFoundException("The score has gone")
@@ -390,7 +414,13 @@ class ScoreShelf(
             }
             // They're big, so only the latest few are kept.
             sounds(track.id).filter { it.isWhole }.forEach { it.delete() }
-            cache.listFiles().orEmpty().filter { it.isWhole }.sortedByDescending { it.lastModified() }.drop(MOST_WHOLE - 1).forEach { it.delete() }
+            cache.listFiles().orEmpty().filter { it.isWhole }.sortedByDescending { it.lastModified() }.let { others ->
+                var bytes = making.length()
+                others.filterIndexed { i, other ->
+                    bytes += other.length()
+                    i >= MOST_WHOLE - 1 || bytes > MOST_WHOLE_BYTES
+                }
+            }.forEach { it.delete() }
             val file = File(cache, name)
             if (!making.renameTo(file)) throw IOException("Couldn't save the sound")
             file
@@ -431,6 +461,9 @@ class ScoreShelf(
         /** In the name of a sound that has all of a score's parts, for one that has no song. */
         private const val WHOLE = "-all-"
         private const val MOST_WHOLE = 8
+
+        /** Enough for the longest metronome, or an hour and a half of other scores. */
+        private const val MOST_WHOLE_BYTES = 500_000_000L
         private const val BIGGEST = 20_000_000
 
         /** Enough for a scanned songbook. */

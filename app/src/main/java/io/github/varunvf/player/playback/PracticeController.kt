@@ -285,9 +285,14 @@ class PracticeController(
         val player = player ?: return
         val item = player.currentMediaItem ?: return
         val uri = sound ?: item.requestMetadata.mediaUri ?: return
-        if (item.localConfiguration?.uri == uri) return
+        val before = player.currentPosition
+        val position = place(before)
+        if (item.localConfiguration?.uri == uri) {
+            // The same sound can be for something else now, such as pages in another order.
+            if (position != before) player.seekTo(position)
+            return
+        }
         val index = player.currentMediaItemIndex
-        val position = place(player.currentPosition)
         smooth?.set(emptyList()) // The loop's start was prepared from the other sound.
         swapping = true
         // Replacing the item would move the player to the next song for a moment, which loses this one's place in a shuffled queue.

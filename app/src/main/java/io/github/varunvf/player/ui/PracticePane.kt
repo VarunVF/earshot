@@ -302,6 +302,7 @@ private fun PracticeSettings(vm: MainViewModel, track: Track, state: PracticeSta
     val practice = state.practice
     val change = vm.practice::change
     val tags by produceState(TempoAndKey(), track.uri, track.sizeBytes) { value = vm.tempoAndKey(track) }
+    val playsClicks by produceState(false, track.id) { value = vm.playsClicks(track) }
     val closed by vm.closedPracticeGroups.collectAsStateWithLifecycle()
 
     @Composable
@@ -326,7 +327,9 @@ private fun PracticeSettings(vm: MainViewModel, track: Track, state: PracticeSta
         else -> "${practice.bpm} bpm"
     }
     Group("Tempo", tempo) {
-        Panel { TempoTools(state, tags, change, track.isScoreOnly) { vm.exactPosition().takeIf { vm.player.state.value.isPlaying } } }
+        // Another tempo here would only change the count-in and the light, and they'd be off the metronome.
+        if (playsClicks) Panel { Hint("This is how fast the metronome goes. To change it, open the score and choose Metronome in its menu") }
+        else Panel { TempoTools(state, tags, change, track.isScoreOnly) { vm.exactPosition().takeIf { vm.player.state.value.isPlaying } } }
     }
     val before = listOfNotNull(
         "${practice.gapMs / 1000} s gap".takeIf { practice.gapMs > 0 },

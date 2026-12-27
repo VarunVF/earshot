@@ -1,6 +1,5 @@
 package io.github.varunvf.player.ui
 
-import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
@@ -23,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -37,44 +35,29 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.formatDuration
 import io.github.varunvf.player.playback.MetronomeSettings
-import io.github.varunvf.player.playback.TapTempo
 import io.github.varunvf.player.score.Clicks
-import kotlinx.coroutines.delay
 
 /** The metronome that plays a PDF or pictures without a song: its beat, its tempo and how many bars go by before each page turns. */
 @Composable
-fun ClickTools(vm: MainViewModel, scores: ScoreViewModel, clicks: Clicks, onSet: () -> Unit) = FlowRow(
+fun ClickTools(vm: MainViewModel, scores: ScoreViewModel, clicks: Clicks, arePictures: Boolean, onSet: () -> Unit) = FlowRow(
     Modifier.fillMaxWidth().padding(horizontal = 8.dp),
     horizontalArrangement = Arrangement.SpaceBetween,
     itemVerticalAlignment = Alignment.CenterVertically,
 ) {
     Beats(vm, clicks)
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val taps = remember { TapTempo() }
-        var tapped by remember { mutableStateOf<Int?>(null) }
-        var count by remember { mutableIntStateOf(0) }
-        val current by rememberUpdatedState(clicks)
-        LaunchedEffect(count) {
-            val bpm = tapped ?: return@LaunchedEffect
-            // Every tap makes it more exact, so this waits for the last one.
-            delay(SETTLE_MS)
-            tapped = null
-            // It's the tempo that the user wants to hear now.
-            vm.practice.change { it.copy(speed = 100, trainer = false) }
-            scores.changeClicks(current.copy(bpm = bpm))
-        }
+    // With very large text, one goes under the other.
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         TextButton(
             onClick = {
                 vm.player.pause() // Clicks at the old tempo would only be in the way.
-                tapped = taps.tap(SystemClock.elapsedRealtime())?.bpm ?: tapped
-                count++
+                scores.tapTempo()
             },
-        ) { Text(tapped?.let { "$it bpm" } ?: "Tap tempo", maxLines = 1) }
+        ) { Text(scores.tapped?.let { "$it bpm" } ?: "Tap tempo", maxLines = 1) }
         val usual = clicks.usualBars
-        val bars = if (usual == 1) "1 bar" else "$usual bars"
-        // "About" because some pages have fewer or more.
-        TextButton(onClick = onSet, Modifier.semantics { contentDescription = "Metronome, $bars on each page" }) {
-            Text(if (clicks.bars.all { it == usual }) "$bars each" else "About $bars each", maxLines = 1)
+        // "About" if some pages have fewer or more.
+        val bars = (if (clicks.bars.all { it == usual }) "" else "About ") + if (usual == 1) "1 bar" else "$usual bars"
+        TextButton(onClick = onSet, Modifier.semantics { contentDescription = "Metronome. $bars on each ${if (arePictures) "picture" else "page"}" }) {
+            Text("$bars each")
         }
     }
 }
@@ -100,10 +83,11 @@ private fun Beats(vm: MainViewModel, clicks: Clicks) {
 /** For saying how fast the music goes, and how much of it is on each page. */
 @Composable
 fun ClicksDialog(clicks: Clicks, arePictures: Boolean, onSet: (Clicks) -> Unit, onDismiss: () -> Unit) {
-    var bpm by rememberSaveable { mutableIntStateOf(clicks.bpm) }
-    var beats by rememberSaveable { mutableIntStateOf(clicks.beats) }
-    var bars by rememberSaveable { mutableStateOf(ArrayList(clicks.bars)) }
-    var differ by rememberSaveable { mutableStateOf(clicks.bars.distinct().size > 1) }
+    // Starts over if the pages change meanwhile, as the bars go with them.
+    var bpm by rememberSaveable(clicks) { mutableIntStateOf(clicks.bpm) }
+    var beats by rememberSaveable(clicks) { mutableIntStateOf(clicks.beats) }
+    var bars by rememberSaveable(clicks) { mutableStateOf(ArrayList(clicks.bars)) }
+    var differ by rememberSaveable(clicks) { mutableStateOf(clicks.bars.distinct().size > 1) }
     val page = if (arePictures) "picture" else "page"
     val new = Clicks(bpm, beats, bars)
     AlertDialog(
@@ -156,5 +140,3 @@ private fun Count(label: String, value: Int, range: IntRange, unit: String = "",
     }
     if (typing) NumberDialog(label, value, range, unit, onSet) { typing = false }
 }
-
-private const val SETTLE_MS = 1_200L

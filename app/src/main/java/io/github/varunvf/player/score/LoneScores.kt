@@ -17,6 +17,7 @@ import io.github.varunvf.player.data.SavedScore
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.TypedLyrics
 import io.github.varunvf.player.data.fileName
+import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.score.ScoreShelf.Companion.isPaged
 import java.io.IOException
 import java.util.UUID
@@ -103,10 +104,7 @@ class LoneScores(
         is OpenPages -> Clicks.read(score.saved.clicks)?.lengthMs ?: 0
     }
 
-    /**
-     * Sets the metronome of a PDF or pictures. What the user made for the score stays on the same beats, apart from its loop,
-     * which the player has. [order] is as in [Clicks.moved].
-     */
+    /** Sets the metronome of a PDF or pictures. What the user made for the score stays on the same beats. [order] is as in [Clicks.moved]. */
     suspend fun changeClicks(trackId: Long, before: Clicks, now: Clicks, order: List<Int> = before.bars.indices.toList()) = database.withTransaction {
         val saved = database.scoreDao().get(trackId) ?: return@withTransaction
         shelf.saveClicks(trackId, now)
@@ -119,6 +117,7 @@ class LoneScores(
                 val range = before.moved(section.startMs..section.endMs, now, order)
                 if (range.last > range.first) saveSection(section.copy(startMs = range.first, endMs = range.last))
             }
+            get(trackId)?.let { save(it.moved(before, now, order)) }
         }
         database.lyricsDao().run { get(trackId)?.moved(trackId, ::at)?.let { saveAll(listOf(it)) } }
         database.chordsDao().run { get(trackId)?.moved(trackId, ::at)?.let { save(it) } }
@@ -132,31 +131,18 @@ class LoneScores(
         }
     }
 
-    private fun SavedLyrics.moved(to: Long, at: (Long) -> Long): SavedLyrics? = read()?.let { lyrics ->
-        SavedLyrics(to, TypedLyrics.write(Lyrics(lyrics.lines.map { it.copy(timeMs = it.timeMs?.let(at)) })), typed = true)
-    }
-
-    private fun SavedChords.moved(to: Long, at: (Long) -> Long): SavedChords? = ChordSheet.read(sheet)?.let { sheet ->
-        val moved = sheet.lines.map { line ->
-            val start = line.timeMs ?: return@map line
-            line.copy(timeMs = at(start), chords = line.chords.map { chord -> chord.copy(afterMs = chord.afterMs?.let { at(start + it) - at(start) }) })
-        }
-        copy(trackId = to, sheet = ChordSheet(moved).write())
-    }
-
     /**
      * Gives a score without a recording to [song], with everything the user made for it, and takes it out of the library.
      * Returns whether Earshot could line it up with the song. If not, it goes by the score's own tempo until the user does.
-     * A PDF or pictures always do, turning as they did with their metronome.
+     * A PDF or pictures turn as they did with their metronome.
      * Cancelling this while it listens changes nothing. After that it's too late, and it finishes as usual.
      */
     suspend fun addRecording(alone: Track, song: Track): Boolean {
         if (database.scoreDao().get(song.id) != null) throw HasScoreException()
-        val clicks = database.scoreDao().get(alone.id)?.takeIf { it.isPaged }?.let {
-            if (shelf.fileBytes(it.file) == null) throw LostScoreException()
-            Clicks.read(it.clicks)
-        }
-        val sheet = if (clicks != null) null else (shelf.open(alone) as? OpenSheet)?.sheet ?: throw LostScoreException()
+        val paged = database.scoreDao().get(alone.id)?.takeIf { it.isPaged }
+        if (paged != null && shelf.fileBytes(paged.file) == null) throw LostScoreException()
+        val turns = Clicks.read(paged?.clicks)?.turns
+        val sheet = if (paged != null) null else (shelf.open(alone) as? OpenSheet)?.sheet ?: throw LostScoreException()
         val marks = sheet?.let { withContext(Dispatchers.Default) { find(it, song) } }.orEmpty()
         val bars = sheet?.bars.orEmpty()
         withContext(NonCancellable) {
@@ -164,7 +150,7 @@ class LoneScores(
                 database.withTransaction {
                     val saved = database.scoreDao().get(alone.id) ?: throw LostScoreException()
                     if (database.scoreDao().get(song.id) != null) throw HasScoreException()
-                    database.scoreDao().save(saved.copy(trackId = song.id, marks = clicks?.turns?.toString() ?: BarMark.write(marks), clicks = null))
+                    database.scoreDao().save(saved.copy(trackId = song.id, marks = turns?.toString() ?: BarMark.write(marks), clicks = null))
                     Move(alone, song, ScoreTiming(bars, emptyList()), ScoreTiming(bars, marks)).run()
                     database.trackDao().setRemoved(listOf(alone.id), System.currentTimeMillis())
                     database.queueDao().takeOut(setOf(alone.id))
@@ -244,4 +230,34 @@ class LoneScores(
             database.chordsDao().run { if (get(to.id) == null) get(from.id)?.moved(to.id, ::at)?.let { save(it) } }
         }
     }
+}
+
+/** The same lyrics for the song [to], each line at the time that [at] gives for its own. */
+internal fun SavedLyrics.moved(to: Long, at: (Long) -> Long): SavedLyrics? = read()?.let { lyrics ->
+    SavedLyrics(to, TypedLyrics.write(Lyrics(lyrics.lines.map { it.copy(timeMs = it.timeMs?.let(at)) })), typed = true)
+}
+
+/** Like the other, for chords. */
+internal fun SavedChords.moved(to: Long, at: (Long) -> Long): SavedChords? = ChordSheet.read(sheet)?.let { sheet ->
+    val moved = sheet.lines.map { line ->
+        val start = line.timeMs ?: return@map line
+        line.copy(timeMs = at(start), chords = line.chords.map { chord -> chord.copy(afterMs = chord.afterMs?.let { at(start + it) - at(start) }) })
+    }
+    copy(trackId = to, sheet = ChordSheet(moved).write())
+}
+
+/** The same loop once a metronome has changed. One that goes on to the end, or begins at the start, still does. */
+fun Practice.moved(before: Clicks, now: Clicks, order: List<Int> = before.bars.indices.toList()): Practice {
+    val start = loopStartMs
+    val end = loopEndMs
+    val looped = if (start != null && end != null) {
+        withParts(partList.ifEmpty { listOf(start..end) }.map { before.moved(it, now, order) }.filter { it.last - it.first >= PracticeController.SHORTEST_LOOP_MS })
+    } else {
+        withParts(emptyList()).copy(
+            loopStartMs = start?.let { before.moved(it, now, order) }?.takeIf { it < now.lengthMs },
+            loopEndMs = end?.let { before.moved(0..it, now, order).last }?.takeIf { it > 0 },
+        )
+    }
+    // The first click is a beat.
+    return looped.copy(bpm = now.bpm, beatAtMs = 0)
 }

@@ -2,6 +2,7 @@ package io.github.varunvf.player.ui
 
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -135,6 +137,84 @@ class LonePagesScreenTest {
         until { player.currentPosition == 20_400L }
     }
 
+    /** The end of the loop comes to just behind where the music was, which mustn't move it twice. */
+    @Test
+    fun `the music stays on its beat in a loop when the tempo goes up`() {
+        compose.onNodeWithText("Cancel").performClick()
+        app.practice.change { it.withParts(listOf(28_800L..38_400L)) }
+        player.seekTo(36_000)
+        compose.runOnIdle { scores.changeClicks(scores.clicks!!.copy(bpm = 110)) }
+        until { app.practice.state.value?.practice?.loopStartMs == 26_182L }
+        assertEquals(32_727L, player.currentPosition)
+    }
+
+    @Test
+    fun `a tapped tempo is kept when the user leaves at once, and the loop goes with it`() {
+        compose.onNodeWithText("Cancel").performClick()
+        app.practice.change { it.withParts(listOf(9_600L..19_200L)) }
+        compose.runOnIdle {
+            android.os.SystemClock.setCurrentTimeMillis(android.os.SystemClock.uptimeMillis() + 500)
+            scores.tapTempo()
+            android.os.SystemClock.setCurrentTimeMillis(android.os.SystemClock.uptimeMillis() + 500)
+            scores.tapTempo()
+        }
+        compose.onNodeWithContentDescription("Back").performClick()
+        val clicks = scores.clicks!!
+        assertEquals(120, clicks.bpm)
+        assertEquals(null, app.practice.state.value)
+        until { runBlocking { app.database.practiceDao().get(score.id) }?.loopStartMs == clicks.turns.turns[1].songMs }
+        assertEquals("120 4 4,4,4,4", runBlocking { app.database.scoreDao().get(score.id) }?.clicks)
+    }
+
+    @Test
+    fun `turns down a tempo that would last too long`() {
+        compose.onNodeWithText("Cancel").performClick()
+        val long = Clicks(300, 12, List(4) { 99 })
+        compose.runOnIdle { scores.changeClicks(long) }
+        assertEquals(long, scores.clicks)
+        compose.runOnIdle { scores.changeClicks(Clicks(30, 12, List(40) { 99 })) }
+        compose.waitUntil(5_000) {
+            compose.waitForIdle()
+            compose.onAllNodes(hasText("more than 3 hours", substring = true)).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(long, scores.clicks)
+    }
+
+    @Test
+    fun `asks for the metronome of pictures that came without one`() {
+        compose.onNodeWithText("Cancel").performClick()
+        val other = runBlocking {
+            app.loneScores.add(listOf(FakePictures.file(app, "other", 1000, 250)), "Other").track.also {
+                app.database.scoreDao().save(app.database.scoreDao().get(it.id)!!.copy(clicks = null))
+            }
+        }
+        compose.runOnIdle { scores.open(other) }
+        until { compose.onAllNodes(hasText("Bars on each picture")).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(Clicks(100, 4, listOf(4)), scores.clicks)
+    }
+
+    @Test
+    fun `more pictures while the metronome is being set start it over`() {
+        compose.onNodeWithContentDescription("Tempo: more").performClick()
+        compose.runOnIdle { scores.changePictures(listOf(0, 1), emptyList()) }
+        until { !scores.adding && scores.clicks?.bars?.size == 2 }
+        compose.onNodeWithText("Done").performClick()
+        assertEquals(Clicks(100, 4, listOf(4, 4)), scores.clicks)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp", fontScale = 2f)
+    fun `the bars can be read in very large text`() {
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle { scores.changeClicks(Clicks(100, 4, listOf(24, 24, 24, 20))) }
+        compose.onNodeWithContentDescription("Metronome. About 24 bars on each picture").assertIsDisplayed()
+        val found = ArrayList<TextLayoutResult>()
+        compose.onNodeWithText("About 24 bars each", useUnmergedTree = true).assertIsDisplayed().fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(found)
+        val words = found.single()
+        assertEquals("About 24 bars each".length, words.getLineEnd(words.lineCount - 1, visibleEnd = true))
+        for (line in 0 until words.lineCount) assertTrue(words.getLineRight(line) <= words.size.width)
+    }
+
     @Test
     fun `taps set the tempo`() {
         compose.onNodeWithText("Cancel").performClick()
@@ -159,5 +239,7 @@ class LonePagesScreenTest {
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Add its recording").performClick()
         assertEquals(score.id, recordingFor)
+        // What the practice tools and the song's details go by.
+        assertTrue(runBlocking { vm.playsClicks(score) })
     }
 }

@@ -11,6 +11,7 @@ import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.PlayerWidget
 import io.github.varunvf.player.data.AudioFormat
 import io.github.varunvf.player.data.AutoBackupState
+import io.github.varunvf.player.data.BackupRepository
 import io.github.varunvf.player.data.FilledSmartPlaylist
 import io.github.varunvf.player.data.FolderSummary
 import io.github.varunvf.player.data.GroupKind
@@ -255,6 +256,7 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
                 if (added.hasClicks) settingClicksOf = added.track.id
                 openScore(added.track)
                 if (added.skipped.isNotEmpty()) message = "Some lines were left out. To fix them, open the menu and choose Edit this tab"
+                if (added.hasClicks && added.track.sizeBytes > BackupRepository.MAX_PAGED_BYTES) message = tooBigForBackups(hasClicks = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -815,6 +817,9 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
             )
         }
     }
+
+    /** Whether it's a PDF or pictures without a song, which play a metronome. */
+    suspend fun playsClicks(track: Track): Boolean = track.isScoreOnly && earshot.database.scoreDao().get(track.id)?.isPaged == true
 
     suspend fun audioFormat(track: Track): AudioFormat? = earshot.songFiles.format(track)
 
