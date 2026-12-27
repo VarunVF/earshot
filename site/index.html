@@ -84,11 +84,34 @@
 
   <section class="wrap score">
     <h2>The tab keeps up with the recording</h2>
-    <p class="lead">Add a Guitar Pro or MusicXML file, or paste a tab as text. A line moves along it while the song plays. Hold a bar and drag to loop from there.</p>
-    <picture>
-      <source media="(max-width:760px)" srcset="img/score-phone.webp" width="1152" height="1122">
-      <img loading="lazy" src="img/score-tablet.webp" width="2200" height="1376" alt="Guitar tab in Earshot, with a line showing where the song is">
-    </picture>
+    <p class="lead">Add a Guitar Pro or MusicXML file, or paste a tab as text, and a line moves along it while the song plays. Try it here with Pachelbel’s Canon.</p>
+    <div class="player" id="player">
+      <div id="sheet">
+        <picture>
+          <source media="(max-width:760px)" srcset="img/canon-phone.webp" width="700" height="1000">
+          <img loading="lazy" src="img/canon.webp" width="2200" height="1000" alt="The start of Pachelbel’s Canon as guitar tab">
+        </picture>
+      </div>
+      <div class="deck" hidden>
+        <button class="play" id="p-play" aria-label="Play the Canon"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="p1" d="M8 5v14l11-7z"/><path class="p2" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+        <input type="range" id="p-seek" min="0" max="1" value="0" step="1" aria-label="Place in the song" disabled>
+        <span id="p-clock">0:00</span>
+        <fieldset>
+          <legend>Speed</legend>
+          <label><input type="radio" name="p-speed" value="50"><span>50%</span></label>
+          <label><input type="radio" name="p-speed" value="75"><span>75%</span></label>
+          <label><input type="radio" name="p-speed" value="100" checked><span>100%</span></label>
+        </fieldset>
+        <fieldset>
+          <legend>Hear</legend>
+          <label><input type="radio" name="p-sound" value="recording" checked><span>Recording</span></label>
+          <label><input type="radio" name="p-sound" value="synth"><span>Computer</span></label>
+        </fieldset>
+        <p id="p-say" aria-live="polite">Press play to load it (about 1.5 MB).</p>
+        <button class="all" id="p-all" hidden>Stop looping</button>
+      </div>
+    </div>
+    <p class="credit">CREDIT</p>
     <ul>
       <li><b>PDFs turn their own pages.</b> Tap once as the song reaches each page, and your hands stay free from then on.</li>
       <li><b>Photos and screenshots work too.</b> Put pictures of sheet music in order and time them like pages.</li>

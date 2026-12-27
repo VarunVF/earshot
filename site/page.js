@@ -235,3 +235,23 @@
   if (document.readyState === 'complete') tune();
   else addEventListener('load', tune);
 }
+
+// The score player further down. It's a big download, so nothing of it is fetched until someone presses play.
+{
+  const deck = document.querySelector('.deck'), play = document.getElementById('p-play'), say = document.getElementById('p-say');
+  deck.hidden = false;
+  const add = (src) => new Promise((done, failed) => {
+    document.head.append(Object.assign(document.createElement('script'), { src, onload: done, onerror: failed }));
+  });
+  play.addEventListener('click', async () => {
+    play.classList.add('on', 'wait');
+    say.textContent = 'Loading…';
+    try {
+      await add('player/alphaTab.min.js');
+      await add('player/player.js');
+    } catch {
+      play.classList.remove('on', 'wait');
+      say.textContent = 'That didn’t load. Check your connection and reload the page.';
+    }
+  }, { once: true });
+}

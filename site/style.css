@@ -87,8 +87,37 @@ label :focus-visible+span{outline:3px solid var(--ink);outline-offset:3px}
 .loop img{width:100%}
 .score{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:0 clamp(36px,6vw,88px);align-items:end}
 .score h2+.lead{margin-top:0}
-.score picture{grid-column:1/-1;margin-block:clamp(32px,4.5vw,60px) 32px}
-.score img{width:100%;border-radius:26px;border:12px solid #0b0b0d;box-shadow:0 0 0 1.5px #3a3a42}
+/* The score player, in the app's colours. */
+.player{grid-column:1/-1;margin-top:clamp(32px,4.5vw,60px);background:#1c1c21;border-radius:26px;overflow:clip}
+#sheet{position:relative;z-index:1;padding:clamp(4px,1.6vw,20px) clamp(0px,1.2vw,16px)}
+#sheet>div{position:relative}
+#sheet picture img{width:100%}
+.marks{position:absolute;inset:0;z-index:1001;pointer-events:none}
+.marks button{position:absolute;padding:0;border:0;background:none;cursor:pointer;pointer-events:auto}
+.marks button[aria-pressed=false]:hover{background:rgba(201,184,255,.08)}
+.marks [aria-pressed=true]{background:rgba(201,184,255,.24)}
+.marks button:focus-visible{outline-offset:-3px;color:var(--lilac)}
+.at-cursor-beat{background:var(--coral)}
+.deck{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px;padding:16px clamp(16px,2vw,28px) 20px;background:#26262d;position:sticky;bottom:0;z-index:2}
+.deck .play{width:60px;height:60px;background:var(--coral)}
+.deck .play:hover{background:#ff8468}
+.deck .play svg{width:30px;fill:var(--ink)}
+.deck .wait::after{inset:-7px;border-top-color:var(--coral)}
+.deck input[type=range]{flex:1 1 200px;height:28px;margin:0;appearance:none;-webkit-appearance:none;background:none;cursor:pointer;--at:0%}
+.deck input::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,var(--coral) var(--at),#45454f var(--at))}
+.deck input::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-7px;border-radius:50%;background:#fff}
+.deck input::-moz-range-track{height:6px;border-radius:3px;background:#45454f}
+.deck input::-moz-range-progress{height:6px;border-radius:3px;background:var(--coral)}
+.deck input::-moz-range-thumb{width:20px;height:20px;border:0;border-radius:50%;background:#fff}
+#p-clock{font-variant-numeric:tabular-nums;min-width:3ch}
+.deck fieldset{background:#17171b}
+.deck label :checked+span{background:#4a4658}
+.deck label :focus-visible+span{outline-color:var(--lilac)}
+.deck p{flex-basis:100%;max-width:none}
+.deck p:has(+.all:not([hidden])){flex:0 1 auto}
+.all{padding:8px 16px;border:1.5px solid #5a5862;border-radius:99px;background:none;color:#f4f2f0;font:600 16px/24px Inter,system-ui,sans-serif;cursor:pointer}
+.all:hover{border-color:#f4f2f0}
+.score .credit{grid-column:1/-1;max-width:none;margin:16px 0 36px;font-size:15px}
 .score ul{grid-column:1/-1;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px clamp(28px,4vw,56px)}
 .score li{padding:0}
 .score li b{color:#f4f2f0}
@@ -130,7 +159,8 @@ footer span:last-child{margin-left:auto}
   .play{width:60px;height:60px}
   label span{padding-inline:14px}
   .score h2+.lead{margin-top:22px}
-  .score img{border:0;border-radius:0;box-shadow:none}
+  .player{margin-inline:-14px;border-radius:20px}
+  .deck label span{padding-inline:12px}
   .loop img,.chords img{order:2}
   .pair{gap:var(--gap)}
   .pair figcaption{order:-1;margin:0 0 32px}
