@@ -189,6 +189,17 @@ class LyricsScreensTest {
     }
 
     @Test
+    fun `catches up when the song has skipped past many lines`() {
+        val timed = (2L..20L).map { it * 5_000 to "Line $it" }.toTypedArray<Pair<Long?, String>>()
+        sync(lyrics(null to "One", *timed, null to "Last"))
+        tapAt(5_000)
+        assertNext("Line 2")
+        goTo(110_000)
+        compose.mainClock.advanceTimeBy(2_500)
+        assertNext("Last")
+    }
+
+    @Test
     @Config(qualifiers = "w320dp-h851dp") // The box for typing words never settles on wider screens in Robolectric.
     fun `changes words, and adds and removes lines, without moving the others`() {
         sync(lyrics(10_000L to "One", 20_000L to "Too", 25_000L to "", 30_000L to "Three"), tapAlong = false)

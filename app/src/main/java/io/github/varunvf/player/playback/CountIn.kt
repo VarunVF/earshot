@@ -6,6 +6,7 @@ import android.media.AudioTrack
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sin
 
@@ -151,7 +152,7 @@ class TapTempo {
         val beat = (taps.last() - taps.first()) / (taps.size - 1.0)
         // Taps land a little early or late, so the beat goes through the middle of them all.
         val lastBeat = taps.average() + beat * (taps.size - 1) / 2
-        return Tapped((60_000 / beat).toInt().coerceIn(30, 300), (atMs - lastBeat).roundToLong())
+        return Tapped((60_000 / beat).roundToInt().coerceIn(30, 300), (atMs - lastBeat).roundToLong())
     }
 }
 

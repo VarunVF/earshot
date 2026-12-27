@@ -168,6 +168,8 @@ class PlaybackLogicTest {
         assertNull(taps.tap(9000)) // Starts over after a gap.
         assertEquals(Tapped(60, 0), taps.tap(10_000))
         assertEquals(Tapped(57, 17), taps.tap(11_100)) // A little late.
+        assertNull(taps.tap(20_000))
+        assertEquals(119, taps.tap(20_505)?.bpm) // 118.8
     }
 
     @Test

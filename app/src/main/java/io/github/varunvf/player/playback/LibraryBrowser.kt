@@ -46,14 +46,15 @@ class LibraryBrowser(private val database: AppDatabase) {
         }
     }
 
-    suspend fun item(id: String): MediaItem? = when {
-        id == ROOT -> root
+    suspend fun item(id: String): MediaItem? = if (id == ROOT) root else withContext(Dispatchers.Default) { findItem(id) }
+
+    private suspend fun findItem(id: String): MediaItem? = when {
         id.startsWith(SONG) -> parse(id)?.let { (track, from) -> database.trackDao().get(track)?.let { song(it, from) } }
         else -> children(ROOT)?.firstOrNull { it.mediaId == id }
             ?: list(id)?.let { folder(id, it.first, MediaMetadata.MEDIA_TYPE_PLAYLIST) }
     }
 
-    suspend fun search(query: String): List<MediaItem> = find(query).map { song(it, "$SEARCH$query") }
+    suspend fun search(query: String): List<MediaItem> = withContext(Dispatchers.Default) { find(query).map { song(it, "$SEARCH$query") } }
 
     /** What to play for a song or folder picked in another app. Null if it isn't one of ours. */
     suspend fun select(id: String): Selection? = withContext(Dispatchers.Default) {
@@ -64,9 +65,9 @@ class LibraryBrowser(private val database: AppDatabase) {
     }
 
     /** For "play … on Earshot". An empty request plays anything. */
-    suspend fun selectBySearch(query: String): Selection? {
+    suspend fun selectBySearch(query: String): Selection? = withContext(Dispatchers.Default) {
         val tracks = if (query.isBlank()) library().shuffled() else find(query)
-        return if (tracks.isEmpty()) null else Selection(query.ifBlank { "All songs" }, tracks, 0)
+        if (tracks.isEmpty()) null else Selection(query.ifBlank { "All songs" }, tracks, 0)
     }
 
     /** The name and songs of a folder that has songs in it. */

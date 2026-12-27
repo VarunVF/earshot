@@ -54,6 +54,7 @@ import io.github.varunvf.player.BuildConfig
 import io.github.varunvf.player.data.AutoBackup
 import io.github.varunvf.player.data.BackupProblem
 import io.github.varunvf.player.data.BackupRepository
+import io.github.varunvf.player.data.SettingsStore
 import io.github.varunvf.player.playback.GainMode
 import io.github.varunvf.player.playback.HeadsetButton
 import io.github.varunvf.player.playback.Pedal
@@ -206,7 +207,7 @@ fun SettingsScreen(
                 title = "Resume long songs",
                 about = "For mixes, live sets and audiobooks",
                 current = resumeFrom,
-                options = listOf(0, 10, 20, 30, 60),
+                options = SettingsStore.RESUME_FROM_MINUTES,
                 label = { if (it == 0) "Off" else "$it minutes or longer" },
                 onPick = vm::setResumeFromMinutes,
             )

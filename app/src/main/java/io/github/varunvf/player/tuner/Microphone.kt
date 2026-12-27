@@ -9,7 +9,9 @@ import android.media.MediaRecorder
 import androidx.annotation.RequiresPermission
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
@@ -31,21 +33,24 @@ class Microphone(private val context: Context) {
     /** Uses the microphone for as long as this is collected. It hears [strings] better, with [a] as the pitch of A, if it's given them. */
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     fun listen(strings: Tuning?, a: Int): Flow<Heard> = flow {
-        val recorder = open()
-        if (recorder == null) {
+        while (currentCoroutineContext().isActive) {
+            listenUntilItStops(strings, a)
+            // Such as when a call takes the microphone. It may be free again in a moment.
             emit(Heard.Blocked)
-            return@flow
+            delay(TRY_AGAIN_MS)
         }
+    }.flowOn(Dispatchers.IO)
+
+    @RequiresPermission(Manifest.permission.RECORD_AUDIO)
+    private suspend fun FlowCollector<Heard>.listenUntilItStops(strings: Tuning?, a: Int) {
+        val recorder = open() ?: return
         try {
             recorder.startRecording()
             val follower = NoteFollower(SAMPLE_RATE, strings, a)
             val new = ShortArray(STEP)
             var silentSteps = 0
             while (currentCoroutineContext().isActive) {
-                if (!recorder.fill(new)) {
-                    emit(Heard.Blocked)
-                    return@flow
-                }
+                if (!recorder.fill(new)) return
                 // A real microphone always has a little noise.
                 silentSteps = if (new.all { it == 0.toShort() }) silentSteps + 1 else 0
                 val hz = follower.next(FloatArray(STEP) { new[it] / 32_768f })
@@ -54,7 +59,7 @@ class Microphone(private val context: Context) {
         } finally {
             recorder.release()
         }
-    }.flowOn(Dispatchers.IO)
+    }
 
     private fun AudioRecord.fill(into: ShortArray): Boolean {
         var have = 0
@@ -100,5 +105,6 @@ class Microphone(private val context: Context) {
 
         /** About a second and a half. */
         const val SILENT_STEPS = 30
+        const val TRY_AGAIN_MS = 1_000L
     }
 }

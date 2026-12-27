@@ -362,6 +362,32 @@ class ScoreScreenTest {
     }
 
     @Test
+    fun `correcting a very long tab doesn't cut its end off`() {
+        val tab = listOf("e", "B", "G", "D", "A", "E").joinToString("\n") { "$it|----------------|0---0---3---2---|" } + "\n" + "Slowly\n".repeat(15_000) + "The end"
+        scores.add(tab)
+        until { scores.text == tab }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Edit this tab").performClick()
+        compose.onNodeWithContentDescription("Tab").performTextReplacement(tab.replaceFirst("2---", "5---"))
+        compose.onNodeWithText("Save").performClick()
+        until { scores.text?.contains("5---") == true }
+        assertEquals(tab.replaceFirst("2---", "5---"), scores.text)
+    }
+
+    @Test
+    fun `says when a tab is too long to paste`() {
+        val tab = listOf("e", "B", "G", "D", "A", "E").joinToString("\n") { "$it|----------------|0---0---3---2---|" }
+        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", tab + "\nSlowly".repeat(15_000)))
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Paste a tab").performClick()
+        until { compose.onAllNodesWithText("That's too long", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Add").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Tab").performTextReplacement(tab)
+        compose.onAllNodesWithText("That's too long", substring = true).assertCountEquals(0)
+        compose.onNodeWithText("Add").assertIsEnabled()
+    }
+
+    @Test
     fun `says which lines of a tab were left out`() {
         val good = listOf("e", "B", "G", "D", "A", "E").joinToString("\n") { "$it|----------------|" + if (it == "E") "0---0---3---2---|" else "----------------|" }
         val typo = good.replace("D|---", "D|-l-")

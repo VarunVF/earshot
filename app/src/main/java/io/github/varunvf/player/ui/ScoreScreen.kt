@@ -298,10 +298,16 @@ private fun SkippedLines(skipped: List<TextTab.Skipped>, modifier: Modifier = Mo
 private fun TabDialog(before: String?, onDone: (String) -> Unit, onDismiss: () -> Unit) {
     val clipboard = LocalClipboard.current
     var text by rememberSaveable { mutableStateOf(before.orEmpty()) }
+    var tooLong by rememberSaveable { mutableStateOf(false) }
+    // Cutting its end off would lose it without a word. A file can have a longer one, which can still be corrected.
+    val change = { new: String ->
+        tooLong = new.length > maxOf(MOST_TAB_TEXT, before.orEmpty().length)
+        if (!tooLong) text = new
+    }
     LaunchedEffect(Unit) {
         if (text.isNotEmpty()) return@LaunchedEffect
         val copied = clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
-        if (copied != null && TextTab.isTab(copied)) text = copied
+        if (copied != null && TextTab.isTab(copied)) change(copied)
     }
     val isTab = remember(text) { TextTab.isTab(text) }
     val skipped = remember(text) { TextTab.skipped(text) }
@@ -318,7 +324,9 @@ private fun TabDialog(before: String?, onDone: (String) -> Unit, onDismiss: () -
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (skipped.isNotEmpty()) {
+                if (tooLong) {
+                    Text("That's too long to put here. Try it as a file.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                } else if (skipped.isNotEmpty()) {
                     SkippedLines(skipped)
                 } else if (!isTab && text.isNotBlank()) {
                     Text(
@@ -329,7 +337,7 @@ private fun TabDialog(before: String?, onDone: (String) -> Unit, onDismiss: () -
                 }
                 BasicTextField(
                     text,
-                    { text = it },
+                    change,
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -800,6 +808,9 @@ private fun LiningUp(vm: MainViewModel, scores: ScoreViewModel, timing: ScoreTim
 }
 
 private const val MOST_SKIPPED_SHOWN = 3
+
+/** Many times more than a long tab has. Anything bigger is too much for Android to keep while the phone is turned. */
+private const val MOST_TAB_TEXT = 100_000
 private const val EXAMPLE = """e|-----------------|
 B|-----------------|
 G|---------0-------|
