@@ -97,7 +97,8 @@ label :focus-visible+span{outline:3px solid var(--ink);outline-offset:3px}
 .marks .in{background:rgba(201,184,255,.24)}
 @media(hover:hover){.marks button:not(.in):hover{background:rgba(201,184,255,.08)}}
 .marks button:focus-visible{outline-offset:-3px;color:var(--lilac)}
-.at-cursor-beat{background:var(--coral)}
+.at-cursors{visibility:hidden}
+.line{position:absolute;left:-1.5px;top:0;z-index:1002;width:3px;border-radius:1.5px;background:var(--coral);pointer-events:none;will-change:transform}
 .deck{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px;padding:16px clamp(16px,2vw,28px) 20px;background:#26262d;position:sticky;bottom:0;z-index:2}
 .deck .play{width:60px;height:60px;background:var(--coral)}
 .deck .play:hover{background:#ff8468}

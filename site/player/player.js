@@ -1,14 +1,26 @@
 // The score player. page.js loads this, and alphaTab with it, once someone asks for the player.
 {
   const here = 'player/';
-  // When each half bar starts in the recording, in milliseconds. The player isn't a machine, so they aren't quite even.
-  const HALVES = [30, 1400, 2758, 4056, 5396, 6781, 8151, 9443, 10789, 12133, 13445, 14774, 16115, 17424, 18757, 20060, 21430, 22751, 24135, 25447, 26802, 28132, 29435, 30758, 32094, 33391, 34703, 36032, 37379, 38714, 40012, 41329];
+  // When each eighth note starts in the recording, in milliseconds, two bars to a line. It's played by a person, so they
+  // aren't quite even.
+  const EIGHTHS = [
+    30, 390, 734, 1069, 1400, 1757, 2076, 2398, 2757, 3090, 3421, 3746, 4054, 4431, 4764, 5083,
+    5394, 5791, 6128, 6446, 6780, 7115, 7454, 7798, 8150, 8464, 8795, 9128, 9443, 9794, 10120, 10435,
+    10789, 11127, 11474, 11810, 12133, 12451, 12799, 13113, 13444, 13766, 14097, 14422, 14773, 15113, 15448, 15769,
+    16115, 16446, 16766, 17083, 17422, 17760, 18080, 18413, 18755, 19079, 19423, 19736, 20058, 20394, 20730, 21053,
+    21430, 21774, 22108, 22440, 22749, 23097, 23462, 23833, 24129, 24453, 24794, 25090, 25444, 25813, 26154, 26454,
+    26801, 27151, 27482, 27802, 28130, 28458, 28785, 29106, 29434, 29759, 30114, 30412, 30757, 31094, 31417, 31751,
+    32092, 32440, 32745, 33066, 33391, 33710, 34027, 34365, 34702, 35043, 35360, 35684, 36031, 36357, 36678, 37073,
+    37378, 37713, 38041, 38373, 38714, 39052, 39367, 39688, 40012, 40344, 40657, 41001, 41329, 41656, 41975, 42308,
+  ], END = 42638;
   const picture = document.querySelector('#sheet picture');
   const $ = (id) => document.getElementById(id);
   const box = $('player'), sheet = document.createElement('div'), play = $('p-play'), say = $('p-say'), seek = $('p-seek'), clock = $('p-clock');
   const loopThis = $('p-loop'), looped = $('p-looped'), less = $('p-less'), more = $('p-more'), bars = $('p-bars');
   const marks = document.createElement('div');
   marks.className = 'marks';
+  const line = document.createElement('div');
+  line.className = 'line';
 
   $('sheet').append(sheet);
 
@@ -88,9 +100,68 @@
       b.addEventListener('click', () => { if (ready && !dragged) go(starts(i)); });
       return b;
     }));
-    sheet.append(marks);
+    places = findPlaces();
+    sheet.append(marks, line);
+    draw();
     show();
   }
+  // The line that follows the song. alphaTab has its own, but it moves in steps and trails the sound. This one is put where
+  // the sound is on every frame.
+  const STEP = 480, FRAME_MS = 16; // An eighth note in alphaTab's ticks, and how long a frame takes to be seen.
+  let places = [], heard = null; // Where each eighth note is drawn, and where alphaTab last said the computer sound was.
+  function findPlaces() {
+    const all = [];
+    api.boundsLookup.staffSystems.forEach((system, row) => {
+      for (const bar of system.bars) {
+        const { y, h, x, w } = bar.visualBounds;
+        for (const beat of bar.bars[0].beats) all.push({ tick: beat.beat.absolutePlaybackStart, x: beat.onNotesX, end: x + w, y, h, row });
+      }
+    });
+    // The line runs on to the next note, or to the end of the row.
+    all.forEach((p, i) => { if (all[i + 1]?.row === p.row) p.end = all[i + 1].x; });
+    return all;
+  }
+  // Browsers only move an audio element's currentTime on now and then, so a reading can be old. The newest one of the last
+  // half second is the one that's furthest ahead of a steady clock, so the line goes by that.
+  let readings = [], pace = 0;
+  function songMs(audio) {
+    const now = performance.now(), read = audio.currentTime * 1000, rate = audio.playbackRate;
+    if (!playing || audio.paused) { readings = []; return read; }
+    const ahead = read - now * rate, last = readings.at(-1);
+    // It has jumped, as at the end of a loop, or changed speed.
+    if (rate !== pace || (last && Math.abs(ahead - last.ahead) > 150)) readings = [];
+    pace = rate;
+    readings.push({ now, ahead });
+    while (readings[0].now < now - 500) readings.shift();
+    return Math.max(...readings.map((r) => r.ahead)) + (now + FRAME_MS) * rate;
+  }
+  function tickNow() {
+    const audio = api.player.output?.audioElement, now = performance.now();
+    if (audio) {
+      const ms = songMs(audio);
+      const i = Math.max(0, EIGHTHS.findLastIndex((start) => start <= ms));
+      const next = EIGHTHS[i + 1] ?? END;
+      return (i + Math.min(1, Math.max(0, (ms - EIGHTHS[i]) / (next - EIGHTHS[i])))) * STEP;
+    }
+    if (!heard) return api.tickPosition;
+    return heard.tick + (playing ? Math.min(now - heard.when, 200) + FRAME_MS : 0) * score.tempo * 960 / 60000 * api.playbackSpeed;
+  }
+  function draw() {
+    if (!places.length) return;
+    let tick = ready ? tickNow() : 0;
+    // It mustn't show past the end of a loop while the sound goes back.
+    const range = api.playbackRange;
+    if (range && playing && tick >= range.endTick) tick = range.endTick - 1;
+    const p = places[Math.max(0, places.findLastIndex((place) => place.tick <= tick))];
+    const x = p.x + (p.end - p.x) * Math.min(1, Math.max(0, tick - p.tick) / STEP);
+    line.style.height = `${p.h}px`;
+    line.style.transform = `translate(${x}px, ${p.y}px)`;
+  }
+  function follow() {
+    draw();
+    if (playing) requestAnimationFrame(follow);
+  }
+
   // The bar under a point, or the nearest one. Lines count first, so that dragging past the end of a line stays on it.
   function barNear(x, y) {
     const off = (v, from, to) => Math.max(from - v, 0, v - to);
@@ -164,6 +235,8 @@
   });
   const time = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, '0')}`;
   api.playerPositionChanged.on((e) => {
+    heard = { tick: e.currentTick, when: performance.now() };
+    if (!playing) draw();
     // Back at the start of the song, so the loop is ahead again.
     if (loop && !api.playbackRange && e.currentTick < ends(loop[1])) go(e.currentTick);
     if (dragging) return;
@@ -210,7 +283,9 @@
     show();
   });
   api.playerStateChanged.on((e) => {
+    const was = playing;
     playing = e.state === 1;
+    if (playing && !was) requestAnimationFrame(follow);
     if (playing) document.dispatchEvent(new CustomEvent('sound', { detail: play }));
     show();
   });
@@ -230,7 +305,7 @@
     score = alphaTab.importer.ScoreLoader.loadAlphaTex(new TextDecoder().decode(tab), api.settings);
     score.backingTrack = new alphaTab.model.BackingTrack();
     score.backingTrack.rawAudioFile = recording;
-    score.applyFlatSyncPoints(HALVES.map((ms, i) => ({ barIndex: i >> 1, barPosition: i % 2 / 2, barOccurence: 0, millisecondOffset: ms })));
+    score.applyFlatSyncPoints(EIGHTHS.map((ms, i) => ({ barIndex: i >> 3, barPosition: i % 8 / 8, barOccurence: 0, millisecondOffset: ms })));
     api.renderScore(score, [0]);
     needSounds();
   })().catch((e) => { console.error(e); say.textContent = 'That didn’t load. Check your connection and reload the page.'; });
