@@ -247,7 +247,9 @@ class PracticeController(
         // already, and the song would play on to its very end.
         val end = new.loopEndMs?.takeIf { it != old.practice.loopEndMs }
         val past = if (end == null) null else player?.let { it.currentPosition - end }
-        if (past != null && past in 0..JUST_PASSED_MS) endLoop()
+        // It has just been played once, unless it's another part altogether.
+        val samePart = new.loopStartMs == old.practice.loopStartMs && new.parts == old.practice.parts
+        if (past != null && past in 0..JUST_PASSED_MS) if (samePart) endLoop() else goToLoopStart()
         watchLoopEnd()
         if (past != null && past in -NEARLY_THERE_MS until 0) handler.postDelayed(repeatIfPassed, NEARLY_THERE_MS)
         if (newTempo || heard == null && new.loopStartMs != old.practice.loopStartMs) findBeats()

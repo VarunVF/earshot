@@ -262,7 +262,8 @@ class PlaybackTest {
         })
         player.play()
         until { player.currentPosition > 6_000 }
-        practice.change { it.copy(loopStartMs = 1_000, loopEndMs = player.currentPosition - 20) }
+        practice.change { it.copy(loopStartMs = 1_000) }
+        practice.change { it.copy(loopEndMs = player.currentPosition - 20) }
         until { practice.state.value?.repeatsDone == 1 }
         assertTrue("It played on to $leftAt", leftAt.first() < 90_000)
         assertTrue(player.playWhenReady)
@@ -276,13 +277,25 @@ class PlaybackTest {
     }
 
     @Test
+    fun `another part that ended a moment ago starts without counting a repeat`() {
+        load(songs[1])
+        startPractice()
+        player.play()
+        until { player.currentPosition > 6_000 }
+        practice.change { it.copy(loopStartMs = 1_000, loopEndMs = player.currentPosition - 20) }
+        assertEquals(1_000L, player.currentPosition)
+        assertEquals(0, practice.state.value?.repeatsDone)
+    }
+
+    @Test
     fun `remembers the repeat it makes when the end is set behind the music`() {
         load(songs[1])
         startPractice()
         practice.change { it.copy(trainer = true) }
         player.play()
         until { player.currentPosition > 6_000 }
-        practice.change { it.copy(loopStartMs = 1_000, loopEndMs = player.currentPosition - 20) }
+        practice.change { it.copy(loopStartMs = 1_000) }
+        practice.change { it.copy(loopEndMs = player.currentPosition - 20) }
         assertEquals(1, practice.state.value?.repeatsDone)
         assertEquals(1, read { practice.last(2) }?.repeatsDone)
     }
@@ -842,11 +855,11 @@ class PlaybackTest {
         val heard = ArrayList<Hearing>()
         val keeper = countingKeeper(heard)
         player.addListener(keeper)
-        load(songs[1])
+        load(song(8, 600)) // Long enough not to end before the main thread hears that it plays.
         practice.attach(player)
         player.play()
         hearSome()
-        val part = Uri.parse(song(9, 100).uri)
+        val part = Uri.parse(song(9, 600).uri)
         practice.hear(part)
         until { player.currentMediaItem?.localConfiguration?.uri == part }
         hearSome()
@@ -860,7 +873,8 @@ class PlaybackTest {
         val heard = ArrayList<Hearing>()
         val keeper = countingKeeper(heard)
         player.addListener(keeper)
-        load(songs[1], songs[1])
+        val song = song(8, 600)
+        load(song, song)
         player.play()
         hearSome()
         player.seekToNextMediaItem()
