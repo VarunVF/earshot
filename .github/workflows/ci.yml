@@ -18,8 +18,26 @@ jobs:
     name: Build, lint and test
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      phones: ${{ steps.changes.outputs.phones }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      # The phone tests take about 15 minutes and only use the app, so a change to nothing but the web page skips them.
+      - name: See if only the web page changed
+        id: changes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          phones=true
+          # A pull request is checked out as a merge, so its first parent is main. A push says what main was before it.
+          base="${BEFORE:-HEAD^1}"
+          [[ -z "$BEFORE" ]] || git fetch --depth=1 origin "$BEFORE" || base=
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && -n "$base" ]] && files="$(git diff --name-only --no-renames "$base" HEAD)"; then
+            [[ -z "$files" ]] || grep -qv '^site/' <<< "$files" || phones=false
+          fi
+          echo "phones=$phones" | tee -a "$GITHUB_OUTPUT"
 
       - uses: actions/setup-java@v6
         with:
@@ -77,4 +95,5 @@ jobs:
   phones:
     name: Simulated phones
     needs: build
+    if: needs.build.outputs.phones == 'true'
     uses: ./.github/workflows/phone-tests.yml
