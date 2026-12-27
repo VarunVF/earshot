@@ -50,9 +50,11 @@ class QueueRepository(private val dao: QueueDao) {
 
     private suspend fun startNow(name: String, asNew: Boolean): Long {
         val current = activeId ?: dao.lastUsed()?.id
-        val built = current?.let { dao.get(it) }?.takeIf { it.edited && dao.tracks(it.id).isNotEmpty() }
+        // There's nothing in it to go back to, so it would only be in the way among the other queues.
+        val isEmptied = current != null && (unsaved[current] ?: dao.songIds(current)).isEmpty()
+        val built = current?.let { dao.get(it) }?.takeIf { it.edited && dao.tracks(it.id).isNotEmpty() && !isEmptied }
         if (built != null) _kept.tryEmit(built.name)
-        if (current == null || asNew || built != null) {
+        if (current == null || asNew && !isEmptied || built != null) {
             return dao.insert(SavedQueue(name = name, lastUsedAt = System.currentTimeMillis()))
         }
         dao.rename(current, name)
@@ -73,9 +75,9 @@ class QueueRepository(private val dao: QueueDao) {
     /** Like [loadLastUsed], without making it the current queue. */
     suspend fun peekLastUsed(): LoadedQueue? = dao.lastUsed()?.let { LoadedQueue(it, dao.tracks(it.id)) }
 
-    /** Makes another queue the current one. */
+    /** Makes another queue the current one, unless there are no songs in it. */
     suspend fun switchTo(id: Long): LoadedQueue? = lock.withLock {
-        dao.get(id)?.let {
+        dao.get(id)?.takeIf { dao.tracks(id).isNotEmpty() }?.let {
             trySave { dao.markUsed(id, System.currentTimeMillis()) }
             load(it)
         }

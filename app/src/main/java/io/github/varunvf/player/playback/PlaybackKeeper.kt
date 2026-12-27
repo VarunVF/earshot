@@ -33,6 +33,7 @@ class PlaybackKeeper(
     var resumeFromMs: Long? = null
 
     private var ticker: Job? = null
+    private var resuming: Job? = null
     private var hearing: Hearing? = null
     private var meter = HeardMeter(0)
 
@@ -67,8 +68,16 @@ class PlaybackKeeper(
     }
 
     override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-        if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED || timeline.isEmpty) return
+        if (reason != Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) return
         val queue = queues.activeId ?: return
+        if (timeline.isEmpty) {
+            // Otherwise the songs that were taken out would be back the next time Earshot opens.
+            val shuffle = player.shuffleModeEnabled
+            val repeat = player.repeatMode
+            queues.changeTracks(queue, emptyList())
+            scope.launchSave { queues.savePlace(queue, 0, 0, shuffle, repeat) }
+            return
+        }
         val ids = (0 until player.mediaItemCount).mapNotNull { trackId(player.getMediaItemAt(it)) }
         queues.changeTracks(queue, ids)
         save()
@@ -87,18 +96,29 @@ class PlaybackKeeper(
     }
 
     override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
-        if (old.mediaItem?.mediaId == new.mediaItem?.mediaId) return
+        if (old.mediaItem?.mediaId == new.mediaItem?.mediaId) {
+            if (reason == Player.DISCONTINUITY_REASON_SEEK) movedWithin(new)
+            return
+        }
         val id = trackId(old.mediaItem) ?: return
         // The song is over if the player moved on by itself.
         val finished = reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION
         saveResumePoint(id, if (finished) 0 else old.positionMs, old.mediaItem?.mediaMetadata?.durationMs)
     }
 
+    /** The user chose a place in the song. While it's paused, nothing else would write that down. */
+    private fun movedWithin(new: Player.PositionInfo) {
+        resuming?.cancel() // It may still be looking up where the song stopped, and would move it from here.
+        // Back to the start on purpose, so it shouldn't jump ahead again the next time.
+        if (new.positionMs < STILL_AT_START_MS) trackId(new.mediaItem)?.let { saveResumePoint(it, 0, new.mediaItem?.mediaMetadata?.durationMs) }
+        if (!player.isPlaying) save()
+    }
+
     /** Takes a long song back to where it stopped, unless something chose a place in it already. */
     private fun resume(item: MediaItem?) {
         val id = trackId(item) ?: return
         if (!isLong(item?.mediaMetadata?.durationMs)) return
-        scope.launch {
+        resuming = scope.launch {
             val point = queues.resumePoint(id) ?: return@launch
             if (trackId(player.currentMediaItem) == id && player.currentPosition < STILL_AT_START_MS) player.seekTo(point)
         }

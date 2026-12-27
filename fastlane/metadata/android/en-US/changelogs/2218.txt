@@ -1,0 +1,9 @@
+Earshot keeps the right place in the queue.
+
+- A place you choose while the music is paused is remembered
+- A long song that you take back to its start stays there
+- A queue you've emptied no longer comes back
+- A song you leave while hearing one part of its score plays its recording again when you return to it
+- Closing Earshot after the queue has ended also removes its notification
+
+Updating keeps your library.

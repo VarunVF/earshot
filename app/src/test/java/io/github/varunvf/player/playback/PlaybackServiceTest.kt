@@ -23,6 +23,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -80,6 +81,15 @@ class PlaybackServiceTest {
 
         connection.toggleShuffle()
         waitUntil("shuffling") { app.livePlayer?.shuffleModeEnabled == true }
+    }
+
+    @Test
+    fun `closes with the app once the queue is over`() {
+        connection.playTracks(songs, 2, "All songs")
+        waitUntil("playing Lune") { connection.state.value.title == "Lune" && app.livePlayer?.playWhenReady == true }
+        app.livePlayer?.stop() // As after a song that it couldn't play. At the end of the queue it still means to play, too.
+        service.get().onTaskRemoved(null)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
     }
 
     /** Closing the app lets go of the player, and opening it again connects anew. */
