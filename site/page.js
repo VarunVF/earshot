@@ -112,7 +112,7 @@
   function sing(step, when, long) {
     const source = sound.createBufferSource(), gain = sound.createGain();
     source.buffer = plucks.get(midi[step]);
-    gain.gain.setValueAtTime(step % 8 === 0 ? 0.6 : 0.42, when);
+    gain.gain.setValueAtTime(step % 8 === 0 ? 0.38 : 0.265, when); // About as loud as the score player further down.
     gain.gain.setTargetAtTime(0, when + long * 4, 0.12); // Strings ring over each other, as in an arpeggio.
     source.connect(gain).connect(sound.destination);
     source.start(when);

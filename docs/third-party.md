@@ -29,7 +29,7 @@ Earshot makes its metronome clicks, count-ins and tuning notes itself.
 | `alphaTab.min.js` | [alphaTab](https://github.com/CoderLine/alphaTab) 1.9.0, unchanged from the npm package `@coderline/alphatab` | [MPL 2.0](../app/src/main/assets/licences/alphaTab-MPL-2.0.txt) |
 | `Bravura.woff2` | [Bravura](https://github.com/steinbergmedia/bravura), from the same package | [OFL 1.1](../app/src/main/assets/licences/Bravura-OFL.txt) |
 | `sonivox.sf3` | The SONiVOX sounds, copyright 2004-2006 Sonic Network Inc., from the same package | [Apache 2.0](../app/src/main/assets/licences/Apache-2.0.txt) |
-| `canon.mp3` | Pachelbel's Canon in D, [played by Aitua](https://commons.wikimedia.org/wiki/File:Pachelbel_-_Canon_in_D_major,_P._37_(Guitar).ogg). Cut to the first 16 bars, faded at the end and saved as MP3 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
+| `canon.mp3` | Pachelbel's Canon in D, [played by Aitua](https://commons.wikimedia.org/wiki/File:Pachelbel_-_Canon_in_D_major,_P._37_(Guitar).ogg). Cut to the first 16 bars, with the quiet start made louder, faded at the end and saved as MP3 | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 | `canon.alphatex` | The tab of that recording, written for this page | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) |
 
 ## Libraries
