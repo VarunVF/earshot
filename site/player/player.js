@@ -27,7 +27,6 @@
   const api = new alphaTab.AlphaTabApi(sheet, {
     core: { scriptFile: new URL(`${here}alphaTab.min.js`, location.href).href, smuflFontSources: new Map([[alphaTab.FontFileFormat.Woff2, new URL(`${here}Bravura.woff2`, location.href).href]]), enableLazyLoading: false },
     display: {
-      staveProfile: 'Tab',
       scale: innerWidth < 760 ? 0.8 : 1.15,
       barsPerRow: innerWidth < 760 ? 2 : 4,
       resources: {
@@ -35,9 +34,23 @@
         barNumberColor: '#8d8a96', scoreInfoColor: '#f4f2f0', tablatureFont: '600 13px Inter, sans-serif', barNumberFont: '400 11px Inter, sans-serif', markerFont: '600 14px Inter, sans-serif', effectFont: '400 12px Inter, sans-serif',
       },
     },
-    notation: { rhythmMode: 'ShowWithBars', elements: new Map(['ScoreTitle', 'ScoreSubTitle', 'ScoreArtist', 'ScoreAlbum', 'ScoreWords', 'ScoreMusic', 'ScoreCopyright', 'GuitarTuning', 'TrackNames', 'EffectDynamics'].map((k) => [alphaTab.NotationElement[k], false])) },
+    notation: { elements: new Map(['ScoreTitle', 'ScoreSubTitle', 'ScoreArtist', 'ScoreAlbum', 'ScoreWords', 'ScoreMusic', 'ScoreCopyright', 'GuitarTuning', 'TrackNames', 'EffectDynamics'].map((k) => [alphaTab.NotationElement[k], false])) },
     player: { playerMode: 'EnabledBackingTrack', enableUserInteraction: false, enableElementHighlighting: false, scrollMode: 'Off' },
   });
+  // Tab alone has stems and beams of its own. Under notes it doesn't need them.
+  function view(name) {
+    api.settings.display.staveProfile = { tab: alphaTab.StaveProfile.Tab, both: alphaTab.StaveProfile.ScoreTab, notes: alphaTab.StaveProfile.Score }[name];
+    api.settings.notation.rhythmMode = alphaTab.TabRhythmMode[name === 'tab' ? 'ShowWithBars' : 'Hidden'];
+    api.updateSettings();
+  }
+  for (const r of box.querySelectorAll('[name=p-view]')) {
+    if (r.checked) view(r.value);
+    r.addEventListener('change', () => {
+      drop(false);
+      view(r.value);
+      if (score) api.render();
+    });
+  }
   let score = null, ready = false, wanted = true, playing = false, loop = null, dragging = false;
 
   let picking = null; // The bars being dragged over, before they become the loop.
@@ -146,6 +159,14 @@
     if (!heard) return api.tickPosition;
     return heard.tick + (playing ? Math.min(now - heard.when, 200) + FRAME_MS : 0) * score.tempo * 960 / 60000 * api.playbackSpeed;
   }
+  // The score can be taller than the screen, so the page moves to the next row, but only for someone who can see this one.
+  let row = 0;
+  function reach(next, last) {
+    const top = 64, bottom = box.querySelector('.deck').getBoundingClientRect().top - 8, all = sheet.getBoundingClientRect().top;
+    const sees = (p) => p && all + p.y + p.h > top && all + p.y < bottom;
+    if (!sees(last)) return;
+    if (all + next.y < top || all + next.y + next.h > bottom) scrollBy({ top: all + next.y - top - 24 });
+  }
   function draw() {
     if (!places.length) return;
     let tick = ready ? tickNow() : 0;
@@ -154,6 +175,10 @@
     if (range && playing && tick >= range.endTick) tick = range.endTick - 1;
     const p = places[Math.max(0, places.findLastIndex((place) => place.tick <= tick))];
     const x = p.x + (p.end - p.x) * Math.min(1, Math.max(0, tick - p.tick) / STEP);
+    if (p.row !== row) {
+      if (playing && !press) reach(p, places.find((place) => place.row === row));
+      row = p.row;
+    }
     line.style.height = `${p.h}px`;
     line.style.transform = `translate(${x}px, ${p.y}px)`;
   }

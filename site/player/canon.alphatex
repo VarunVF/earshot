@@ -2,9 +2,12 @@
 \artist "Johann Pachelbel"
 \tempo 89
 \track "Guitar"
-\staff {tabs}
+\staff {score tabs}
 \tuning (E4 B3 G3 D3 A2 D2)
+\displaytranspose 0
 \instrument 24
+\ks D
+\ottava 8vb
 \ts (4 4)
 :8 0.4 2.3 3.2 2.3 0.5 2.3 2.2 2.3 |
 2.5 4.4 4.3 4.4 4.6 4.4 2.3 4.4 |
