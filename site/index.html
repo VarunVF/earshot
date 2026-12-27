@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Earshot, an offline music player for people who play along</title>
+<title>Earshot, the music player for people who play along</title>
 <meta name="description" content="A free, offline music player for Android with practice loops, tabs and chord sheets that follow the song, a tuner, a metronome, lyrics and notes. No ads, no accounts, no internet access.">
 <meta name="theme-color" content="#ff6b4a">
 <link rel="canonical" href="https://varunvf.github.io/earshot/">
@@ -29,176 +29,159 @@
 </div>
 
 <header class="hero">
-  <div class="wrap">
-    <div class="pitch">
-      <h1>The music player for people who play along</h1>
-      <p>Loop the solo, slow it down and follow the tab. Earshot plays the music already on your Android phone, and never goes online.</p>
+  <div class="wrap pitch">
+    <h1>The music player for people who play along</h1>
+    <div>
+      <p class="lead">Loop the hard part, slow it down and follow the tab, with the music already on your Android phone.</p>
       <p class="actions">
         <a class="button" href="https://github.com/VarunVF/earshot/releases/latest">Download for Android</a>
-        <a class="quiet" href="https://github.com/VarunVF/earshot">See the code</a>
+        <span>Free, open source, no ads</span>
       </p>
-      <p class="small">Free and open source. Android 8.0 or newer.</p>
-    </div>
-    <div class="stand">
-      <div class="record" aria-hidden="true">
-      <svg viewBox="0 0 108 108">
-        <circle cx="54" cy="54" r="52" fill="#1a0d09"/>
-        <g fill="none" stroke="#ffb27a" stroke-opacity=".28" stroke-width=".35">
-          <circle cx="54" cy="54" r="47"/><circle cx="54" cy="54" r="43.5"/><circle cx="54" cy="54" r="36.5"/><circle cx="54" cy="54" r="33"/><circle cx="54" cy="54" r="29.5"/><circle cx="54" cy="54" r="26"/><circle cx="54" cy="54" r="22.5"/>
-        </g>
-        <circle cx="54" cy="54" r="40" fill="none" stroke="#ffb27a" stroke-opacity=".5" stroke-width=".8"/>
-        <circle cx="54" cy="54" r="16" fill="#ff6b4a"/><circle cx="54" cy="54" r="2.4" fill="#1a0d09"/>
-      </svg>
-      <img class="loop" src="img/arc.webp" width="600" height="1024" alt="">
-      </div>
-      <img class="phone back" src="img/library.webp" width="768" height="1600" alt="The library: a list of songs with their own patterned covers">
-      <img class="phone front" src="img/playing.webp" width="768" height="1600" alt="A song playing, with two notes marked on the seek bar">
     </div>
   </div>
+
+  <section class="wrap try" aria-label="Try a practice loop">
+    <div class="tab" id="tab">
+        <div class="system">
+          <div class="strings"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="region"></div>
+          <div class="measure" style="--b:0"><b>Em</b><span style="--n:0;--s:5">0</span><span style="--n:1;--s:3">2</span><span style="--n:2;--s:2">0</span><span style="--n:3;--s:1">0</span><span style="--n:4;--s:0">0</span><span style="--n:5;--s:1">0</span><span style="--n:6;--s:2">0</span><span style="--n:7;--s:3">2</span></div>
+          <div class="measure" style="--b:1"><b>C</b><span style="--n:0;--s:4">3</span><span style="--n:1;--s:3">2</span><span style="--n:2;--s:2">0</span><span style="--n:3;--s:1">1</span><span style="--n:4;--s:0">0</span><span style="--n:5;--s:1">1</span><span style="--n:6;--s:2">0</span><span style="--n:7;--s:3">2</span></div>
+        </div>
+        <div class="system">
+          <div class="strings"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="region"></div>
+          <div class="measure" style="--b:0"><b>G</b><span style="--n:0;--s:5">3</span><span style="--n:1;--s:3">0</span><span style="--n:2;--s:2">0</span><span style="--n:3;--s:1">0</span><span style="--n:4;--s:0">3</span><span style="--n:5;--s:1">0</span><span style="--n:6;--s:2">0</span><span style="--n:7;--s:3">0</span></div>
+          <div class="measure" style="--b:1"><b>D</b><span style="--n:0;--s:3">0</span><span style="--n:1;--s:2">2</span><span style="--n:2;--s:1">3</span><span style="--n:3;--s:0">2</span><span style="--n:4;--s:1">3</span><span style="--n:5;--s:2">2</span><span style="--n:6;--s:1">3</span><span style="--n:7;--s:0">2</span></div>
+        </div>
+      <div class="head" hidden></div>
+      <button class="grip" id="from" role="slider" aria-label="Start of the loop" aria-valuemin="0" aria-valuemax="14" hidden></button>
+      <button class="grip" id="to" role="slider" aria-label="End of the loop" aria-valuemin="2" aria-valuemax="16" hidden></button>
+    </div>
+    <div class="controls" hidden>
+      <button class="play" id="play" aria-label="Play the loop"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="p1" d="M8 5v14l11-7z"/><path class="p2" d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg></button>
+      <fieldset>
+        <legend>Speed</legend>
+        <label><input type="radio" name="speed" value="50"><span>50%</span></label>
+        <label><input type="radio" name="speed" value="75"><span>75%</span></label>
+        <label><input type="radio" name="speed" value="100" checked><span>100%</span></label>
+      </fieldset>
+      <p id="say" aria-live="polite">Press play. Tap a bar to loop it, or drag the ends.</p>
+    </div>
+  </section>
 </header>
 
-<main id="features">
+<main class="night" id="features">
 
-<section class="ink">
-  <div class="wrap split">
-    <img class="phone" loading="lazy" src="img/practice.webp" width="768" height="1600" alt="Practice mode looping the solo of a song on its waveform, on repeat 3 of 4">
+  <section class="wrap loop">
+    <img loading="lazy" src="img/loop.webp" width="1152" height="865" alt="Practice in Earshot: the solo of a song looping on its waveform, on repeat 3 of 4, with buttons to set where it starts and ends">
     <div>
-      <h2>Stay on the hard part until it isn’t</h2>
-      <p class="lead">Mark where a part starts and ends, and drag its edges on the waveform to get it right. It repeats while you play, as slowly as you need.</p>
-      <dl>
-        <div><dt>Speed and key</dt><dd>Slow a song down without changing its pitch, or move it to a key that suits you. Fine-tune it in cents if the recording is a little off.</dd></div>
-        <div><dt>Sections</dt><dd>Mark the verse, chorus and solo as the song plays. Tap one to loop it, or loop several in a row.</dd></div>
-        <div><dt>Speed trainer</dt><dd>Start slow, and the speed goes up as you repeat.</dd></div>
-        <div><dt>Count-in</dt><dd>Get a gap or a few clicks before each repeat, and a light that flashes on the beat.</dd></div>
-      </dl>
+      <h2>Now do that with your own songs</h2>
+      <p class="lead">In Earshot you loop the real recording. Mark where a part starts and ends, and it repeats while you play.</p>
+      <p>Slow it down without changing its pitch, or move it to another key. Ask for a count-in before each repeat. Let the speed creep up as you get it right. Name the verse, chorus and solo once, and tap one to loop it.</p>
     </div>
-  </div>
-</section>
+  </section>
 
-<section class="ink score">
-  <div class="wrap">
-    <div class="intro">
-      <h2>The tab keeps up with the recording</h2>
-      <p class="lead">Add a Guitar Pro or MusicXML file, or paste a tab as text. A line moves along it while the real song plays.</p>
-    </div>
-    <img class="tablet" loading="lazy" src="img/score-tablet.webp" width="2200" height="1376" alt="Guitar tab on a tablet, with one bar looped and a line showing where the song is">
-    <div class="three">
-      <div><h3>PDFs that turn their own pages</h3><p>Play the song once and tap as it reaches each page. After that, your hands stay on the instrument.</p></div>
-      <div><h3>Photos and screenshots</h3><p>Put pictures of sheet music in order and time them like pages.</p></div>
-      <div><h3>Just your part, or all but yours</h3><p>Pick any instruments in the file, and they play in time with the song at any speed.</p></div>
-    </div>
-  </div>
-</section>
+  <section class="wrap score">
+    <h2>The tab keeps up with the recording</h2>
+    <p class="lead">Add a Guitar Pro or MusicXML file, or paste a tab as text. A line moves along it while the song plays. Hold a bar and drag to loop from there.</p>
+    <picture>
+      <source media="(max-width:760px)" srcset="img/score-phone.webp" width="1152" height="1122">
+      <img loading="lazy" src="img/score-tablet.webp" width="2200" height="1376" alt="Guitar tab in Earshot, with a line showing where the song is">
+    </picture>
+    <ul>
+      <li><b>PDFs turn their own pages.</b> Tap once as the song reaches each page, and your hands stay free from then on.</li>
+      <li><b>Photos and screenshots work too.</b> Put pictures of sheet music in order and time them like pages.</li>
+      <li><b>Hear just your part, or all but yours.</b> Pick any instruments in the file, at any speed.</li>
+    </ul>
+  </section>
 
-<section class="peach">
-  <div class="wrap split">
-    <img class="phone" loading="lazy" src="img/chords.webp" width="768" height="1600" alt="A chord sheet following a song: Am7 now with its shape, then D7sus4 and D, above the lyrics">
+  <section class="wrap chords">
     <div>
       <h2>See the next chord before you need it</h2>
-      <p class="lead">Paste a chord sheet and tap along once as each line begins. From then on, you see the chord to play now and the next two, with where to put your fingers.</p>
-      <dl>
-        <div><dt>Shapes for your tuning</dt><dd>They suit the song’s tuning, on a guitar or ukulele. Tap one to pick another way to play it.</dd></div>
-        <div><dt>Chords over the right words</dt><dd>If one landed in the wrong place, drag it to the word it belongs to.</dd></div>
-        <div><dt>Hide them when you’re ready</dt><dd>Once you know the song, keep just the names.</dd></div>
-        <div><dt>Move around freely</dt><dd>Slow the song down, or go back five seconds and try the change again.</dd></div>
-      </dl>
+      <p class="lead">Paste a chord sheet and tap along once as each line begins. After that, Earshot shows the chord to play now and the next two.</p>
+      <p>The shapes suit the song’s tuning, on a guitar or ukulele. Tap one to play it another way, or hide them once you know the song.</p>
     </div>
-  </div>
-</section>
+    <img loading="lazy" src="img/chords.webp" width="1152" height="1162" alt="A chord sheet following a song: Am7 now with its shape, then D7sus4 and D, above the lyrics">
+  </section>
 
-<section class="lilac">
-  <div class="wrap split flip">
-    <div>
-      <h2>In tune before the first note</h2>
-      <p class="lead">Play a string. Earshot finds which one it is, tells you to tune up or down, and ticks it off once it’s right.</p>
-      <dl>
-        <div><dt>Guitar, bass and ukulele</dt><dd>Drop D, DADGAD and other tunings, or your own.</dd></div>
-        <div><dt>Any other instrument</dt><dd>It names the note and shows how sharp or flat it is, and can show notes as B♭, E♭, F and A instruments read them.</dd></div>
-        <div><dt>A tuning for each song</dt><dd>Save “Drop D, capo 2” with a song, and the tuner opens with those strings.</dd></div>
-        <div><dt>A metronome too</dt><dd>From 30 to 300 beats a minute. Tap the tempo, choose which beats are loud, and add eighths, triplets or sixteenths.</dd></div>
-      </dl>
-    </div>
-    <img class="phone" loading="lazy" src="img/tuner.webp" width="768" height="1600" alt="The tuner in Drop D: three strings are ticked, and the G string is 14 cents flat">
-  </div>
-</section>
+  <section class="wrap pair">
+    <figure>
+      <img loading="lazy" src="img/tuner.webp" width="1152" height="1370" alt="The tuner in Drop D: three strings are ticked, and the G string is 14 cents flat">
+      <figcaption><h2>Tune up</h2><p>Play a string, and Earshot finds which one it is and ticks it off once it’s right. Use Drop D, DADGAD or your own tuning, and save one with each song. It names any note from any instrument, too.</p></figcaption>
+    </figure>
+    <figure>
+      <img loading="lazy" src="img/metronome.webp" width="1152" height="1370" alt="The metronome at 100 beats a minute, four beats in a bar">
+      <figcaption><h2>Keep time</h2><p>A metronome from 30 to 300 beats a minute. Tap the tempo, choose which beats are loud or silent, and add eighths, triplets or sixteenths.</p></figcaption>
+    </figure>
+  </section>
 
-<section class="black">
-  <div class="wrap words">
-    <div class="text">
-      <h2>From the bedroom to the stage</h2>
-      <p class="lead">Your lyrics and notes come with you.</p>
-      <h3>Lyrics in time</h3>
-      <p>They come from the song’s file or an .lrc file, or you type them. Tap as each line begins, and they follow the song from then on.</p>
-      <h3>Notes on a moment</h3>
-      <p>“Bass comes in here.” Your notes are marked on the seek bar, and tapping one takes you there.</p>
-      <h3>Stage mode</h3>
-      <p>Turn a playlist into a setlist in large type, and run it with a foot pedal or headset buttons.</p>
-    </div>
-    <img class="phone" loading="lazy" src="img/lyrics.webp" width="768" height="1600" alt="Lyrics following a song, with the current line highlighted">
+  <section class="wrap stage">
     <img class="phone" loading="lazy" src="img/stage.webp" width="768" height="1600" alt="Stage mode: the first song of four, with its tuning, lyrics and notes in large type">
-  </div>
-</section>
-
-<section class="cream">
-  <div class="wrap">
-    <h2>And a good music player the rest of the time</h2>
-    <div class="grid">
-      <div><h3>Only your music</h3><p>You pick the folders, so voice notes and call recordings stay out. Or open a single file from your file manager.</p></div>
-      <div><h3>Quick through long lists</h3><p>Drag the handle at the edge to jump straight to a letter.</p></div>
-      <div><h3>Playlists that fill themselves</h3><p>Most played, Not heard in a while, or rules of your own.</p></div>
-      <div><h3>Several queues</h3><p>Set one aside, play something else, and come back to it. There’s a sleep timer too.</p></div>
-      <div><h3>Sound</h3><p>An equaliser, and ReplayGain to even out loud and quiet songs.</p></div>
-      <div><h3>Everywhere you listen</h3><p>Lock screen, headset, Bluetooth, a home screen widget and Android Auto.</p></div>
-      <div><h3>Your year in music</h3><p>Listening stats and a look back, which Earshot never sends anywhere.</p></div>
-      <div><h3>Daily backups</h3><p>Your notes, playlists and settings, saved to a folder you choose.</p></div>
-    </div>
-  </div>
-</section>
-
-<section class="coral">
-  <div class="wrap promise">
-    <h2>It can’t go online</h2>
     <div>
-      <p class="lead">Earshot doesn’t have Android’s internet permission, so Android itself stops it from connecting. There are no ads and no accounts.</p>
-      <p>Every build is checked for this, and you can check too: on your phone, open Settings, Apps, Earshot, Permissions. The tuner asks for the microphone, listens only while it’s on the screen, and keeps nothing.</p>
+      <h2>Then take it on stage</h2>
+      <p class="lead">Turn a playlist into a setlist you can read from a music stand, and run it with a foot pedal or headset buttons.</p>
+      <p>Your lyrics follow the song, from its own file, an .lrc file or your typing. Your notes appear at the moment they’re about: “Bass line comes in here.”</p>
+    </div>
+  </section>
+
+</main>
+
+<section class="shell">
+  <div class="wrap rest">
+    <div>
+      <h2>And a good music player the rest of the time</h2>
+      <dl>
+        <div><dt>Only your music</dt><dd>Pick the folders, so voice notes and call recordings stay out. Or open a single file from your file manager.</dd></div>
+        <div><dt>Playlists</dt><dd>Some fill themselves: Most played, Not heard in a while, or rules of your own.</dd></div>
+        <div><dt>Queues</dt><dd>Set one aside, play something else, and come back to it.</dd></div>
+        <div><dt>Sound</dt><dd>An equaliser, and ReplayGain to even out loud and quiet songs.</dd></div>
+        <div><dt>Everywhere</dt><dd>Lock screen, headset, Bluetooth, a home screen widget and Android Auto.</dd></div>
+        <div><dt>Looking back</dt><dd>Listening stats and a review of your year.</dd></div>
+        <div><dt>Backups</dt><dd>A copy of your notes, playlists and settings about once a day, in a folder you choose.</dd></div>
+      </dl>
+    </div>
+    <div class="phones">
+      <img class="phone" loading="lazy" src="img/playing.webp" width="768" height="1600" alt="A song playing, with two notes marked on the seek bar and its tuning under the title">
+      <img class="phone" loading="lazy" src="img/library.webp" width="768" height="1600" alt="The library: a list of songs with their own patterned covers">
+    </div>
+  </div>
+
+  <div class="wrap private">
+    <h2>Earshot can’t go online</h2>
+    <div>
+      <p class="lead">It doesn’t have Android’s internet permission, so Android itself stops it from connecting. No accounts, no ads, and nothing sent to anyone.</p>
+      <p>You can check: on your phone, open Settings, Apps, Earshot, Permissions. The tuner asks for the microphone, listens only while it’s on the screen, and keeps nothing.</p>
+      <p>Your files are yours. If you’ve turned on Android’s own backup, it can keep a copy of your library and notes in your Google account. Android does that, not Earshot, and you can turn it off in Android’s settings.</p>
     </div>
   </div>
 </section>
 
-<section class="cream" id="install">
-  <div class="wrap promise">
-    <h2>Install Earshot</h2>
+<section class="install" id="install">
+  <div class="wrap">
+    <div>
+      <h2>Install Earshot</h2>
+      <p class="actions"><a class="button" href="https://github.com/VarunVF/earshot/releases/latest">Download for Android</a></p>
+      <p>Android 8.0 or newer.</p>
+    </div>
     <div>
       <ol>
         <li>On your phone, open the <a href="https://github.com/VarunVF/earshot/releases/latest">latest release</a> and download the file ending in <b>.apk</b>.</li>
         <li>Open it. The first time, Android asks you to allow installs from your browser or file manager.</li>
         <li>For updates, add <b>github.com/VarunVF/earshot</b> to <a href="https://github.com/ImranR98/Obtainium">Obtainium</a>.</li>
       </ol>
-      <p class="actions"><a class="button" href="https://github.com/VarunVF/earshot/releases/latest">Download for Android</a></p>
-      <p class="small">Earshot is new. Its features pass automated tests, but many of the newer ones haven’t been tried on a phone yet. If something goes wrong, please <a href="https://github.com/VarunVF/earshot/issues">report it</a>.</p>
+      <p>Earshot is new. Each version is tried on simulated phones first, but some features haven’t had much use on real ones. If something goes wrong, please <a href="https://github.com/VarunVF/earshot/issues">report it</a>.</p>
     </div>
   </div>
 </section>
 
-</main>
-
-<footer class="ink">
+<footer>
   <div class="wrap">
-    <span>Earshot is free software under the <a href="https://github.com/VarunVF/earshot/blob/main/LICENSE">GPL-3.0</a>, built with <a href="https://claude.com/claude-code">Claude Code</a>.</span>
-    <span><a href="https://github.com/VarunVF/earshot#licence">Credits</a></span>
+    <span>Free software under the <a href="https://github.com/VarunVF/earshot/blob/main/LICENSE">GPL-3.0</a>, built with <a href="https://claude.com/claude-code">Claude Code</a>.</span>
+    <a href="https://github.com/VarunVF/earshot#licence">Credits</a>
     <span>The songs and artists in the pictures are made up.</span>
   </div>
 </footer>
-<script>
-// The bar gets slimmer once the page has moved. "#top" needs no id: browsers take it to mean the top of the page.
-const bar = document.querySelector('.bar');
-const slim = () => bar.classList.toggle('top', !bar.classList.toggle('slim', scrollY > 24));
-addEventListener('scroll', slim, { passive: true });
-slim();
-
-// The record only turns while it can be seen.
-const record = document.querySelector('.record');
-new IntersectionObserver(([seen]) => record.classList.toggle('paused', !seen.isIntersecting)).observe(record);
-</script>
+<script src="page.js"></script>
 </body>
 </html>
