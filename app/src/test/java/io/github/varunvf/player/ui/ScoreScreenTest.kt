@@ -475,8 +475,14 @@ class ScoreScreenTest {
         val saved = runBlocking { app.database.scoreDao().getAll().single() }
         scores.remove()
         until { scores.sheet == null && runBlocking { app.database.scoreDao().getAll().isEmpty() } }
-        runBlocking { app.database.scoreDao().save(saved) }
-        app.scores.unpack(ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(File(app.cacheDir, "Harbour Steps.gp").readBytes()) } }.toByteArray())
+        val packed = ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(File(app.cacheDir, "Harbour Steps.gp").readBytes()) } }.toByteArray()
+        // Together, as when a backup is restored, or the removal may still be clearing out files that no song uses.
+        runBlocking {
+            app.scores.change {
+                app.database.scoreDao().save(saved)
+                app.scores.unpack(packed)
+            }
+        }
         opened++
         until { scores.sheet != null }
     }
