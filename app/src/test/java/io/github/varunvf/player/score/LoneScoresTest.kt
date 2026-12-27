@@ -26,13 +26,17 @@ import java.io.InterruptedIOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -59,7 +63,8 @@ class LoneScoresTest {
     private val sounds = ScoreSounds(shelf, db.trackDao(), scope)
     private var onsets: Onsets? = null
     private var pitches: Pitches? = null
-    private val lone = LoneScores(context, db, shelf, { onsets }, { pitches })
+    private var listening: suspend () -> Unit = {}
+    private val lone = LoneScores(context, db, shelf, { listening(); onsets }, { pitches })
 
     @After
     fun close() {
@@ -106,6 +111,14 @@ class LoneScoresTest {
         assertThrows(PagesAloneException::class.java) { runBlocking { lone.add(Uri.fromFile(pdf)) } }
         assertThrows(Exception::class.java) { runBlocking { lone.add("only words", "") } }
         assertEquals(0, runBlocking { db.trackDao().getAll().size })
+    }
+
+    @Test
+    fun `an angle bracket doesn't make a text tab MusicXML`() = runBlocking {
+        val track = lone.add("<Verse>\n$CHORD_TAB", "Verse").track
+        assertEquals(ScoreKind.Text, shelf.kindOf(db.scoreDao().get(track.id)!!.file))
+        fun kind(text: String) = ScoreKind.of(text.toByteArray().inputStream())
+        for (xml in listOf("\uFEFF<?xml version=\"1.0\"?>", "\n<!DOCTYPE score-partwise>", "<score-timewise>")) assertEquals(xml, ScoreKind.MusicXml, kind(xml))
     }
 
     @Test
@@ -170,6 +183,7 @@ class LoneScoresTest {
         db.lyricsDao().saveAll(listOf(SavedLyrics(id, "[00:10.000]One", typed = true)))
         db.chordsDao().save(SavedChords(id, "[]"))
         db.playlistDao().create(Playlist(name = "Set", createdAt = 1), listOf(id))
+        db.playlistDao().run { setStageOptions(getAllEntries().single().id, startMs = 4_000, trimDb = -3, playsOn = false) }
         db.playlistDao().create(Playlist(name = "Both", createdAt = 1), listOf(id, 100))
     }
 
@@ -211,6 +225,9 @@ class LoneScoresTest {
         assertEquals(timing.songMs(10_000.0), db.lyricsDao().get(100)!!.read()!!.lines.single().timeMs!!.toDouble(), 2.0)
         assertEquals(2, db.tuningDao().get(100)?.capo)
         assertTrue(db.chordsDao().get(100) != null && db.trackDao().get(100)!!.favourite)
+        val stage = db.playlistDao().getAllEntries().first { it.trackId == 100L }
+        assertEquals(timing.songMs(4_000.0), stage.startMs.toDouble(), 2.0)
+        assertEquals(-3 to false, stage.trimDb to stage.playsOn)
         for (playlist in db.playlistDao().getAll()) assertEquals(listOf(100L), db.playlistDao().trackIds(playlist.id))
     }
 
@@ -226,6 +243,57 @@ class LoneScoresTest {
         assertEquals(before.loopStartMs to before.loopEndMs, after.loopStartMs to after.loopEndMs)
         val other = lone.add(file("Paper Boats.musicxml")).track
         assertThrows(HasScoreException::class.java) { runBlocking { lone.addRecording(other, song) } }
-        assertEquals(score.id, db.trackDao().get(score.id)?.id)
+        assertTrue("it's out of the library", db.trackDao().get(score.id)!!.isRemoved)
+        assertFalse(db.trackDao().get(other.id)!!.isRemoved)
+    }
+
+    @Test
+    fun `stopping while it listens changes nothing`() = runBlocking {
+        val score = lone.add(file("Harbour Steps.gp")).track
+        val song = track(100, durationMs = 200_000).also { db.trackDao().insert(it) }
+        val heard = CompletableDeferred<Unit>()
+        listening = { heard.complete(Unit); awaitCancellation() }
+        val adding = launch(Dispatchers.Default) { lone.addRecording(score, song) }
+        heard.await()
+        adding.cancelAndJoin()
+        assertNull(db.scoreDao().get(100))
+        assertFalse(db.trackDao().get(score.id)!!.isRemoved)
+    }
+
+    @Test
+    fun `says when the score's own file is missing`() = runBlocking {
+        val score = lone.add(CHORD_TAB, "C chord").track
+        val song = track(100).also { db.trackDao().insert(it) }
+        assertTrue(File(context.filesDir, "lone-scores/${db.scoreDao().get(score.id)!!.file}").delete())
+        assertThrows(LostScoreException::class.java) { runBlocking { lone.addRecording(score, song) } }
+        assertNull(db.scoreDao().get(100))
+    }
+
+    /** Gives a score that was practised as [mine] to a song that was practised as [songs], and returns how the song is then. */
+    private suspend fun practiceAfter(mine: Practice, songs: Practice?): Practice {
+        val score = lone.add(file("Harbour Steps.gp")).track
+        db.trackDao().insert(track(100, durationMs = 200_000))
+        db.practiceDao().save(mine.copy(trackId = score.id))
+        songs?.let { db.practiceDao().save(it.copy(trackId = 100)) }
+        lone.addRecording(score, db.trackDao().get(100)!!)
+        return db.practiceDao().get(100)!!
+    }
+
+    @Test
+    fun `a song that was practised still gets the score's loop and speed`() = runBlocking {
+        val after = practiceAfter(Practice(0, speed = 60, loopStartMs = 2_000, loopEndMs = 4_000), Practice(0, bpm = 90, bpmChosen = true, countInBeats = 4))
+        assertEquals(Practice(100, speed = 60, loopStartMs = 2_000, loopEndMs = 4_000, bpm = 90, bpmChosen = true, countInBeats = 4), after)
+    }
+
+    @Test
+    fun `a song keeps the loop and speed that it has`() = runBlocking {
+        val own = Practice(100, speed = 80, loopStartMs = 5_000)
+        assertEquals(own, practiceAfter(Practice(0, speed = 60, loopStartMs = 2_000, loopEndMs = 4_000), own))
+    }
+
+    @Test
+    fun `a loop that goes on to the end moves too`() = runBlocking {
+        val after = practiceAfter(Practice(0, loopStartMs = 2_000), null)
+        assertEquals(2_000L to null, after.loopStartMs to after.loopEndMs)
     }
 }

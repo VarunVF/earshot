@@ -112,6 +112,13 @@ private fun MainFlow(vm: MainViewModel) {
         vm.openingRecordings?.let { open(Route(Screen.AddRecording, it.toString())) }
         vm.openingRecordings = null
     }
+    LaunchedEffect(vm.openingMovedScore) {
+        vm.openingMovedScore?.let {
+            home() // The score's own screen goes too, as the song has it now.
+            open(Route(Screen.Score, it.toString()))
+        }
+        vm.openingMovedScore = null
+    }
     LaunchedEffect(vm.openingChords) {
         vm.openingChords?.let { open(Route(Screen.Chords, it.toString())) }
         vm.openingChords = null
@@ -183,13 +190,7 @@ private fun MainFlow(vm: MainViewModel) {
                 )
                 Screen.Queue -> QueueScreen(vm, onBack = back)
                 Screen.Score -> ScoreScreen(vm, route.arg.toLong(), onBack = back, onOpenTuner = openTuner, onAddRecording = { vm.openingRecordings = it.id })
-                Screen.AddRecording -> AddRecordingScreen(
-                    vm,
-                    route.arg.toLong(),
-                    onBack = back,
-                    // The score's own screen goes too, as the song has it now.
-                    onDone = home,
-                )
+                Screen.AddRecording -> AddRecordingScreen(vm, route.arg.toLong(), onBack = back)
                 Screen.EditLyrics -> EditLyricsScreen(vm, route.arg.toLong(), tapAlong = false, onBack = back)
                 Screen.SyncLyrics -> EditLyricsScreen(vm, route.arg.toLong(), tapAlong = true, onBack = back)
                 Screen.TypeLyrics -> TypeLyricsScreen(vm, route.arg.toLong(), onBack = back)

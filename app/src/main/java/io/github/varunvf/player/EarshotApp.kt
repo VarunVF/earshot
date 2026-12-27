@@ -26,6 +26,7 @@ import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.playback.ReferenceTone
 import io.github.varunvf.player.playback.SaveProblems
 import io.github.varunvf.player.playback.SleepTimer
+import io.github.varunvf.player.playback.Unplayable
 import io.github.varunvf.player.score.LoneScores
 import io.github.varunvf.player.score.OpenSheet
 import io.github.varunvf.player.score.ScoreShelf
@@ -85,8 +86,8 @@ class EarshotApp : Application() {
     /** Headset buttons pressed in stage mode that have been given another job. */
     val stageActions = MutableSharedFlow<PedalAction>(extraBufferCapacity = 4)
 
-    /** Titles of songs that the player couldn't play. It goes straight on to the next, so it says so here. */
-    val unplayable = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** Songs that the player couldn't play. It goes straight on to the next, so it says so here. */
+    val unplayable = MutableSharedFlow<Unplayable>(extraBufferCapacity = 4)
 
     /** What a voice assistant asked for, until it's playing. Empty means anything. */
     val playRequest = MutableStateFlow<String?>(null)

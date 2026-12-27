@@ -392,6 +392,7 @@ class ScoreShelf(
         /** How the names of PDFs and pictures end, which is how Earshot tells them from other scores. */
         private const val PDF = ".pdf"
         private const val PICTURES = ".pictures"
+        private val sheetName = Regex("[0-9a-f]{64}")
         private val pagedName = Regex("[0-9a-f]{64}\\.(pdf|pictures)")
 
         /** Whether it's a PDF or pictures, whose pages turn, and not a score that Earshot reads. */
@@ -400,6 +401,9 @@ class ScoreShelf(
 
         /** Backups can come from anywhere, so this makes sure that a name is only a name. */
         fun isPagedName(name: String): Boolean = pagedName.matches(name)
+
+        /** The same, for one that Earshot reads. */
+        fun isSheetName(name: String): Boolean = sheetName.matches(name)
 
         fun arePictures(name: String): Boolean = isPagedName(name) && name.endsWith(PICTURES)
 

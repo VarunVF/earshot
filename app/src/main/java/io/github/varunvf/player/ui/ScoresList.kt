@@ -1,6 +1,8 @@
 package io.github.varunvf.player.ui
 
 import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -165,12 +168,12 @@ private fun AddScoreDialog(onFile: () -> Unit, onPaste: () -> Unit, onDismiss: (
 /** Picks the song that a score without one is for. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddRecordingScreen(vm: MainViewModel, scoreId: Long, onBack: () -> Unit, onDone: () -> Unit) {
+fun AddRecordingScreen(vm: MainViewModel, scoreId: Long, onBack: () -> Unit) {
     val tracks by vm.tracks.collectAsStateWithLifecycle()
     val sorted by vm.songs.collectAsStateWithLifecycle()
     val score = tracks.firstOrNull { it.id == scoreId }
     var query by rememberSaveable { mutableStateOf("") }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let { vm.addRecording(scoreId, it, onDone) } }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let { vm.addRecording(scoreId, it) } }
     val songs = remember(sorted) { sorted.items.filterNot { it.isScoreOnly } }
     val shown = remember(songs, query, score?.title) {
         val found = songs.filter { it.matches(query) && !it.isMissing }
@@ -178,11 +181,21 @@ fun AddRecordingScreen(vm: MainViewModel, scoreId: Long, onBack: () -> Unit, onD
         found.sortedByDescending { it.title.equals(score?.title, ignoreCase = true) }
     }
     val busy = vm.addingRecording
+    val leave = {
+        vm.stopAddingRecording()
+        onBack()
+    }
+    BackHandler { leave() }
+    val activity = LocalActivity.current
+    DisposableEffect(Unit) {
+        // Another screen can cover this one too. Turning the phone only starts it again.
+        onDispose { if (activity?.isChangingConfigurations != true) vm.stopAddingRecording() }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Add its recording", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = { BackButton(onBack) },
+                navigationIcon = { BackButton(leave) },
             )
         },
         snackbarHost = { MessageHost(vm) },
@@ -196,7 +209,7 @@ fun AddRecordingScreen(vm: MainViewModel, scoreId: Long, onBack: () -> Unit, onD
                 return@Column
             }
             Text(
-                "Choose the song that “${score?.title.orEmpty()}” is for. The song gets the score, with its notes, loops and speed.",
+                "Choose the song that “${score?.title.orEmpty()}” is for. The song gets the score, with its notes, loops and speed. A loop or speed that you've set for the song itself stays.",
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -211,7 +224,7 @@ fun AddRecordingScreen(vm: MainViewModel, scoreId: Long, onBack: () -> Unit, onD
             LongList(Modifier.fillMaxSize(), state = rememberTopListState(query)) {
                 items(shown, key = { it.id }) { song ->
                     ListItem(
-                        onClick = { vm.addRecording(scoreId, song, onDone) },
+                        onClick = { vm.addRecording(scoreId, song) },
                         supportingContent = {
                             Text(listOfNotNull(song.artist, formatDuration(song.durationMs)).joinToString(" · "), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         },

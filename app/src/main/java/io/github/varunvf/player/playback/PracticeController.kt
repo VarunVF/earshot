@@ -93,6 +93,9 @@ class PracticeController(
     private var starting: Job? = null
     private var listening: Job? = null
     private var findingBeats: Job? = null
+
+    /** How long the song was when its beats were worked out. */
+    private var beatsForMs = 0L
     private var saving: Job? = null
 
     /** While [hear] has both of a song's sounds in the queue. */
@@ -189,6 +192,7 @@ class PracticeController(
         val practice = state.practice
         val onsets = heard
         val duration = player?.duration?.takeIf { it != C.TIME_UNSET } ?: 0
+        beatsForMs = duration
         findingBeats = scope.launch {
             val beats = when {
                 state.tempoFrom == TempoFrom.Nowhere || state.tempoFrom == TempoFrom.StillListening -> emptyList()
@@ -294,6 +298,19 @@ class PracticeController(
         if (_state.value != null) watchLoopEnd()
     }
 
+    /**
+     * Shows the current song's new details while [hear] has another sound in the recording's place, which plays on.
+     * Returns false if it's the recording that plays, whose details can be changed the usual way.
+     */
+    fun showChanges(changed: MediaItem): Boolean {
+        val player = player ?: return false
+        val item = player.currentMediaItem?.takeIf { it.mediaId == changed.mediaId } ?: return false
+        val sound = item.localConfiguration?.uri ?: return false
+        if (sound == item.requestMetadata.mediaUri) return false
+        player.replaceMediaItem(player.currentMediaItemIndex, changed.buildUpon().setUri(sound).build())
+        return true
+    }
+
     /** Songs that were left while a part of them played would still have its sound when the queue comes back to them. */
     private fun bringRecordingsBack() {
         val player = player ?: return
@@ -379,7 +396,12 @@ class PracticeController(
         if (playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE) smooth?.letGo()
     }
 
-    override fun onTimelineChanged(timeline: Timeline, reason: Int) = prepareJumps() // The song's length may be known now.
+    /** The song's length may be known now. That of a score's sound isn't until it has been made. */
+    override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+        prepareJumps()
+        val duration = player?.duration ?: return
+        if (duration != C.TIME_UNSET && duration != beatsForMs) findBeats()
+    }
 
     /** Goes back to the start of the loop. */
     private fun repeat() {

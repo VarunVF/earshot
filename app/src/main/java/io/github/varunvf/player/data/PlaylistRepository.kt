@@ -63,10 +63,13 @@ class PlaylistRepository(private val context: Context, database: AppDatabase) {
         ImportedPlaylist(create(unique, found.map { it.id }), unique, found.size, notFound)
     }
 
-    suspend fun exportM3u(name: String, songs: List<Track>, uri: Uri) = withContext(Dispatchers.IO) {
+    /** Returns how many scores had to be left out, as they have no file that another player could play. */
+    suspend fun exportM3u(name: String, songs: List<Track>, uri: Uri): Int = withContext(Dispatchers.IO) {
         // "wt" empties the file first, in case the user chose to replace a longer one.
         val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Couldn't open the file")
-        out.use { it.write(M3u.write(name, songs.filterNot { it.isScoreOnly }).toByteArray()) }
+        val (scores, recordings) = songs.partition { it.isScoreOnly }
+        out.use { it.write(M3u.write(name, recordings).toByteArray()) }
+        scores.size
     }
 
     companion object {

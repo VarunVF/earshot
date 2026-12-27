@@ -110,6 +110,25 @@ class LoneScoreScreenTest {
         compose.onNodeWithText("Hear: all instruments").assertExists()
     }
 
+    /** The song that gets the score is one, once its recording has been added. */
+    @Test
+    fun `another song starts with its own sound`() {
+        open("Harbour Steps.gp")
+        scores.toggleHearing(0)
+        assertEquals(setOf(1, 2), scores.hearing)
+        val other = runBlocking { app.loneScores.add(file("Paper Boats.musicxml")).track }
+        compose.runOnIdle { scores.open(other) }
+        assertEquals(null to null, scores.hearing to scores.making)
+    }
+
+    @Test
+    fun `drops a loop that starts after a shorter tab's end`() {
+        open("Harbour Steps.txt")
+        app.practice.change { it.copy(loopStartMs = scores.sheet!!.lengthMs - 1_000) }
+        scores.add(CHORD_TAB)
+        until { !scores.adding && scores.sheet!!.bars.size == 1 && app.practice.state.value?.practice?.loopStartMs == null }
+    }
+
     @Test
     fun `says what it can do without a recording`() {
         open("Harbour Steps.txt")

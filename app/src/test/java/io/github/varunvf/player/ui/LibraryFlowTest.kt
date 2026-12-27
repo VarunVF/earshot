@@ -117,6 +117,38 @@ class LibraryFlowTest {
     }
 
     @Test
+    fun `leaving stops the adding of a recording`() {
+        val score = runBlocking { app.loneScores.add(CHORD_TAB, "C chord").track }
+        val song = runBlocking { checkNotNull(app.database.trackDao().get(2)) }
+        compose.runOnIdle { vm.openingRecordings = score.id }
+        waitFor("Add its recording")
+        compose.runOnIdle {
+            vm.addRecording(score.id, song)
+            assertEquals(true, vm.addingRecording)
+        }
+        compose.onNodeWithContentDescription("Back").performClick()
+        waitFor("3 songs")
+        assertEquals(false, vm.addingRecording)
+        // Another try waits for the one that was stopped, so nothing of that can still be on its way.
+        compose.runOnIdle { vm.addRecording(score.id, runBlocking { checkNotNull(app.database.trackDao().get(3)) }) }
+        waitFor(hasText("couldn't match this", substring = true))
+        assertEquals(listOf(false, true), runBlocking { listOf(2L, 3L).map { app.database.scoreDao().get(it) != null } })
+    }
+
+    @Test
+    fun `finds a song that comes back when its file is picked`() {
+        val score = runBlocking { app.loneScores.add(CHORD_TAB, "C chord").track }
+        val file = File(app.cacheDir, "Drift.mp3").apply { writeText("a song") }
+        runBlocking {
+            app.database.trackDao().insert(track(40, "Drift", path = "Music/Drift.mp3", sizeBytes = file.length()))
+            app.database.trackDao().setRemoved(listOf(40), 5)
+        }
+        compose.runOnIdle { vm.addRecording(score.id, Uri.fromFile(file)) }
+        waitFor(hasText("couldn't match this", substring = true))
+        assertEquals(true, runBlocking { app.database.scoreDao().get(40) } != null)
+    }
+
+    @Test
     fun `a score without a song stays out of the songs`() {
         runBlocking { app.loneScores.add(CHORD_TAB, "C chord") }
         waitFor("3 songs")

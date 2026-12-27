@@ -12,6 +12,7 @@ import io.github.varunvf.player.playback.EqualiserSettings
 import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.score.BarMark
+import io.github.varunvf.player.score.CHORD_TAB
 import io.github.varunvf.player.score.FakePdf
 import io.github.varunvf.player.score.FakePictures
 import io.github.varunvf.player.score.LoneScores
@@ -150,6 +151,34 @@ class BackupTest {
         assertTrue(newScores.open(restored) is OpenSheet)
         backup.restore(uri)
         assertEquals(1, newPhone.trackDao().getAll().size)
+    }
+
+    /** Android's own backup leaves the files out, and the next one of Earshot's own is made without them. */
+    @Test
+    fun `a score without a recording is still a score when its file is missing`() = runBlocking {
+        val score = LoneScores(context, oldPhone, oldScores, { null }, { null }).add(CHORD_TAB, "C chord").track
+        val name = oldPhone.scoreDao().get(score.id)!!.file
+        assertTrue(File(context.filesDir, "old-scores/$name").delete())
+        BackupRepository(context, oldPhone, settings, oldCovers, oldScores).backUp(uri)
+        BackupRepository(context, newPhone, settings, newCovers, newScores).restore(uri)
+        val restored = newPhone.trackDao().getLibrary().single()
+        assertEquals(name, newPhone.scoreDao().get(restored.id)?.file)
+        // Adding it again brings it back.
+        assertEquals(restored.id, LoneScores(context, newPhone, newScores, { null }, { null }).add(CHORD_TAB, "").track.id)
+        assertTrue(newScores.open(restored) is OpenSheet)
+    }
+
+    @Test
+    fun `a score that was added on both phones is only there once`() = runBlocking {
+        val old = LoneScores(context, oldPhone, oldScores, { null }, { null }).add(CHORD_TAB, "C chord").track
+        oldPhone.noteDao().save(Note(trackId = old.id, positionMs = null, text = "Slowly", createdAt = 1))
+        BackupRepository(context, oldPhone, settings, oldCovers, oldScores).backUp(uri)
+        val adding = LoneScores(context, newPhone, newScores, { null }, { null })
+        adding.add(CHORD_TAB.replace('3', '5'), "Another")
+        val here = adding.add(CHORD_TAB, "Mine").track
+        BackupRepository(context, newPhone, settings, newCovers, newScores).restore(uri)
+        assertEquals(listOf("Another", "Mine"), newPhone.trackDao().getAll().map { it.title }.sorted())
+        assertEquals(here.id, newPhone.noteDao().getAll().single().trackId)
     }
 
     @Test

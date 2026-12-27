@@ -14,6 +14,7 @@ import io.github.varunvf.player.data.BackupRepository
 import io.github.varunvf.player.data.SavedScore
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.fileName
+import io.github.varunvf.player.playback.PracticeController
 import io.github.varunvf.player.score.BarMark
 import io.github.varunvf.player.score.BrokenTabException
 import io.github.varunvf.player.score.LineUp
@@ -134,6 +135,10 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
         // It was picked for this song, so it mustn't wait for another one if the user leaves before this has opened.
         val add = onceOpened
         onceOpened = null
+        // What was heard of the last song says nothing about this one.
+        sounding?.cancel()
+        hearing = null
+        making = null
         show(null)
         viewModelScope.launch {
             val score = shelf.open(track)
@@ -253,7 +258,10 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
         earshot.loneScores.changed(track.id, score)
         val length = score.sheet.lengthMs
         // The bars that were looped may have gone.
-        earshot.practice.change { if (it.trackId == track.id && (it.loopEndMs ?: 0) > length) it.withParts(emptyList()) else it }
+        earshot.practice.change {
+            val end = it.loopEndMs ?: it.loopStartMs?.plus(PracticeController.SHORTEST_LOOP_MS) ?: 0
+            if (it.trackId == track.id && end > length) it.withParts(emptyList()) else it
+        }
         hearWhole(track)
     }
 

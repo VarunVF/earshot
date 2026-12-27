@@ -217,7 +217,9 @@ class PlayerConnection(
         val c = controller ?: return
         for (i in 0 until c.mediaItemCount) {
             val item = c.getMediaItemAt(i)
-            if (item.mediaId == track.id.toString()) c.replaceMediaItem(i, track.toMediaItem(StageOptions.of(item)))
+            if (item.mediaId != track.id.toString()) continue
+            val changed = track.toMediaItem(StageOptions.of(item))
+            if (i != c.currentMediaItemIndex || !practice.showChanges(changed)) c.replaceMediaItem(i, changed)
         }
     }
 

@@ -54,6 +54,7 @@ import io.github.varunvf.player.playback.StageOptions
 import io.github.varunvf.player.playback.trySave
 import io.github.varunvf.player.score.HasScoreException
 import io.github.varunvf.player.score.LoneScores
+import io.github.varunvf.player.score.LostScoreException
 import io.github.varunvf.player.tuner.TunerSettings
 import java.io.File
 import java.time.Instant
@@ -62,6 +63,7 @@ import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -262,45 +264,63 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
     var addingRecording by mutableStateOf(false)
         private set
 
+    private var recordingJob: Job? = null
+
+    /** The song that a score without a recording has just gone to, whose score is about to open. */
+    var openingMovedScore by mutableStateOf<Long?>(null)
+
     /** Uses a file from the phone, which joins the library if it isn't there. */
-    fun addRecording(scoreId: Long, uri: Uri, onDone: () -> Unit) = addRecording(scoreId, onDone) {
-        library.songAt(uri)?.takeIf { !it.isOutside } ?: run {
+    fun addRecording(scoreId: Long, uri: Uri) = addRecording(scoreId) {
+        suspend fun inLibrary() = library.songAt(uri)?.takeIf { !it.isOutside }
+        inLibrary() ?: run {
             library.addPickedFiles(listOf(uri))
-            earshot.database.trackDao().getByUri(uri.toString())
+            // A song that was removed comes back under the address that it had, which can be another one.
+            earshot.database.trackDao().getByUri(uri.toString()) ?: inLibrary()
         }
     }
 
-    fun addRecording(scoreId: Long, song: Track, onDone: () -> Unit) = addRecording(scoreId, onDone) { song }
+    fun addRecording(scoreId: Long, song: Track) = addRecording(scoreId) { song }
+
+    /** For when the user leaves while Earshot listens. The song only gets the score after that, and then this does nothing. */
+    fun stopAddingRecording() {
+        recordingJob?.cancel()
+        addingRecording = false
+    }
 
     /** Gives a score without a recording to a song, then opens it there. */
-    private fun addRecording(scoreId: Long, onDone: () -> Unit, find: suspend () -> Track?) {
+    private fun addRecording(scoreId: Long, find: suspend () -> Track?) {
         if (addingRecording) return
-        viewModelScope.launch {
-            addingRecording = true
+        addingRecording = true
+        val before = recordingJob
+        recordingJob = viewModelScope.launch {
             try {
-                val score = earshot.database.trackDao().get(scoreId) ?: return@launch
+                // One that was stopped can take a while to end, and two at once could take too much memory.
+                before?.join()
+                val score = earshot.database.trackDao().get(scoreId)?.takeIf { !it.isRemoved } ?: return@launch
                 val song = find()
                 if (song == null) {
                     message = "Earshot can't play that file"
                     return@launch
                 }
                 val linedUp = earshot.loneScores.addRecording(score, song)
-                onDone()
+                // Nothing from here on can be cancelled, as the song has the score.
                 player.removeSongs(setOf(scoreId))
-                library.removeTracks(listOf(scoreId))
-                openScore(song)
+                player.prepareSong(song)
+                openingMovedScore = song.id
                 message = if (linedUp) "Lined up with the song. Check that the line is on the beat"
                 else "Earshot couldn't match this to the song. To line it up by hand, open the menu"
             } catch (e: CancellationException) {
                 throw e
             } catch (_: HasScoreException) {
                 message = "That song already has a score. Remove it first, or choose another song"
+            } catch (_: LostScoreException) {
+                message = "This score's file isn't on this phone. Open the score to choose it again"
             } catch (_: TooManyFilesException) {
                 message = "Android won't let Earshot keep any more files that are picked one by one. Add the song's folder instead"
             } catch (_: Exception) {
                 message = "Earshot couldn't add the recording"
             } finally {
-                addingRecording = false
+                if (recordingJob == currentCoroutineContext()[Job]) addingRecording = false
             }
         }
     }
@@ -356,8 +376,12 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
         }
         viewModelScope.launch {
             earshot.unplayable.collect {
-                val why = if (player.state.value.outside == null) "Its file may have been moved or deleted" else "Earshot may not know this kind of file"
-                message = "Couldn't play $it. $why"
+                val why = when {
+                    it.isScore -> "Its score may be missing, or your phone may be full"
+                    player.state.value.outside == null -> "Its file may have been moved or deleted"
+                    else -> "Earshot may not know this kind of file"
+                }
+                message = "Couldn't play ${it.title}. $why"
             }
         }
     }
@@ -602,7 +626,16 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
         viewModelScope.launch {
             val name = playlists.filterNotNull().first().firstOrNull { it.id == id }?.name ?: return@launch
             message = runCatching { playlistStore.exportM3u(name, playlistTracks(id).first().map { it.track }, uri) }
-                .fold({ "Saved $name" }, { "Couldn't save the playlist there" })
+                .fold(
+                    { scores ->
+                        "Saved $name" + when (scores) {
+                            0 -> ""
+                            1 -> ". 1 score was left out, as it has no recording"
+                            else -> ". $scores scores were left out, as they have no recordings"
+                        }
+                    },
+                    { "Couldn't save the playlist there" },
+                )
         }
     }
 

@@ -16,13 +16,18 @@ import io.github.varunvf.player.data.SavedScore
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.TypedLyrics
 import io.github.varunvf.player.data.fileName
+import java.io.IOException
 import java.util.UUID
 import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /** The song already has a score, which this one would take the place of. */
 class HasScoreException : Exception("The song already has a score")
+
+/** The score's file isn't on this phone. */
+class LostScoreException : IOException("The score's file is missing")
 
 /** Scores in the library that have no recording, only what's written down. [ScoreSounds] plays them. */
 class LoneScores(
@@ -87,22 +92,25 @@ class LoneScores(
     /**
      * Gives a score without a recording to [song], with everything the user made for it, and takes it out of the library.
      * Returns whether Earshot could line it up with the song. If not, it goes by the score's own tempo until the user does.
+     * Cancelling this while it listens changes nothing. After that it's too late, and it finishes as usual.
      */
-    suspend fun addRecording(alone: Track, song: Track): Boolean = withContext(Dispatchers.Default) {
+    suspend fun addRecording(alone: Track, song: Track): Boolean {
         if (database.scoreDao().get(song.id) != null) throw HasScoreException()
-        val sheet = (shelf.open(alone) as? OpenSheet)?.sheet
-        val marks = sheet?.let { find(it, song) }.orEmpty()
-        val before = ScoreTiming(sheet?.bars.orEmpty(), emptyList())
-        val now = ScoreTiming(sheet?.bars.orEmpty(), marks)
-        shelf.change {
-            database.withTransaction {
-                val saved = database.scoreDao().get(alone.id) ?: throw HasScoreException()
-                if (database.scoreDao().get(song.id) != null) throw HasScoreException()
-                database.scoreDao().save(saved.copy(trackId = song.id, marks = BarMark.write(marks)))
-                Move(alone, song, before, now).run()
+        val sheet = (shelf.open(alone) as? OpenSheet)?.sheet ?: throw LostScoreException()
+        val marks = withContext(Dispatchers.Default) { find(sheet, song) }.orEmpty()
+        withContext(NonCancellable) {
+            shelf.change {
+                database.withTransaction {
+                    val saved = database.scoreDao().get(alone.id) ?: throw LostScoreException()
+                    if (database.scoreDao().get(song.id) != null) throw HasScoreException()
+                    database.scoreDao().save(saved.copy(trackId = song.id, marks = BarMark.write(marks)))
+                    Move(alone, song, ScoreTiming(sheet.bars, emptyList()), ScoreTiming(sheet.bars, marks)).run()
+                    database.trackDao().setRemoved(listOf(alone.id), System.currentTimeMillis())
+                    database.queueDao().takeOut(setOf(alone.id))
+                }
             }
         }
-        marks.isNotEmpty()
+        return marks.isNotEmpty()
     }
 
     /** Where the score's bars are in the song. Null if Earshot can't tell. */
@@ -128,7 +136,12 @@ class LoneScores(
                 for (note in getAll()) if (note.trackId == from.id) save(note.copy(id = 0, trackId = to.id, positionMs = note.positionMs?.let(::at)))
             }
             words()
-            database.playlistDao().giveEntries(from.id, to.id)
+            database.playlistDao().run {
+                for (entry in getAllEntries()) {
+                    if (entry.trackId == from.id && entry.startMs > 0) setStageOptions(entry.id, at(entry.startMs), entry.trimDb, entry.playsOn)
+                }
+                giveEntries(from.id, to.id)
+            }
         }
 
         private suspend fun practice() {
@@ -138,13 +151,34 @@ class LoneScores(
                 val range = at(section.startMs..section.endMs)
                 if (range.last > range.first) dao.saveSection(section.copy(id = 0, trackId = to.id, startMs = range.first, endMs = range.last))
             }
-            if (dao.get(to.id) != null) return
             val old = dao.get(from.id) ?: return
+            val songs = dao.get(to.id)
+            // The recording has a beat of its own.
+            var new = songs ?: old.copy(trackId = to.id, bpm = Practice.USUAL_BPM, bpmChosen = false, beatAtMs = null)
+            // At its usual speed, nobody has chosen one for the song yet.
+            if (new.speed == 100 && !new.trainer) {
+                new = new.copy(
+                    speed = old.speed,
+                    trainer = old.trainer,
+                    trainerTarget = old.trainerTarget,
+                    trainerStep = old.trainerStep,
+                    trainerRepeats = old.trainerRepeats,
+                    repeatsDone = old.repeatsDone,
+                )
+            }
+            if (songs?.loopStartMs == null && songs?.loopEndMs == null) new = new.withLoopOf(old)
+            dao.save(new)
+        }
+
+        private fun Practice.withLoopOf(old: Practice): Practice {
             val start = old.loopStartMs
             val end = old.loopEndMs
-            val parts = old.partList.ifEmpty { if (start != null && end != null) listOf(start..end) else emptyList() }.map(::at).filter { it.last > it.first }
-            // The recording has a beat of its own.
-            dao.save(old.copy(trackId = to.id, bpm = Practice.USUAL_BPM, bpmChosen = false, beatAtMs = null).withParts(parts))
+            if (start != null && end != null) return withParts(old.partList.ifEmpty { listOf(start..end) }.map(::at).filter { it.last > it.first })
+            // One that goes on to the end of the song, or begins with it.
+            return withParts(emptyList()).copy(
+                loopStartMs = start?.let(::at)?.takeIf { to.durationMs <= 0 || it < to.durationMs },
+                loopEndMs = end?.let(::at)?.takeIf { it > 0 },
+            )
         }
 
         /** Lyrics and chords. */

@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Makes the sound of scores that have no recording when something wants to play them, which can take a while for a long one.
@@ -103,14 +104,18 @@ class ScoreSounds(
         }
     }
 
+    /** The sound at a score's address, made first if need be. Null if [uri] is something else's. Throws as [of] does. */
+    suspend fun find(uri: Uri): File? {
+        if ("${uri.scheme}:" != SCORE_PREFIX) return null
+        return withContext(Dispatchers.IO) {
+            of(tracks.getByUri(SCORE_PREFIX + uri.schemeSpecificPart) ?: throw FileNotFoundException("The score has gone"))
+        }
+    }
+
     /** Called on the thread that loads what's played, which can wait. */
     override fun resolveDataSpec(dataSpec: DataSpec): DataSpec {
-        if ("${dataSpec.uri.scheme}:" != SCORE_PREFIX) return dataSpec
         val file = try {
-            runBlocking {
-                val track = tracks.getByUri(SCORE_PREFIX + dataSpec.uri.schemeSpecificPart) ?: throw FileNotFoundException("The score has gone")
-                of(track)
-            }
+            runBlocking { find(dataSpec.uri) } ?: return dataSpec
         } catch (_: InterruptedException) {
             throw InterruptedIOException()
         } catch (e: IOException) {

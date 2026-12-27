@@ -25,7 +25,7 @@ enum class ScoreKind(val label: String) {
                 // Up to version 5 and in version 6. Later ones are zip files, as compressed MusicXML is.
                 "FICHIER GUITAR PRO" in letters.take(40) || letters.startsWith("BCF") -> GuitarPro
                 letters.startsWith("PK") -> if (ZipInputStream(file).holds("score.gpif")) GuitarPro else MusicXml
-                decodeText(start.copyOf(size)).trimStart().startsWith("<") -> MusicXml
+                XML.matchesAt(decodeText(start.copyOf(size)), 0) -> MusicXml
                 else -> Text
             }
         }
@@ -33,5 +33,8 @@ enum class ScoreKind(val label: String) {
         private fun ZipInputStream.holds(name: String) = generateSequence { nextEntry }.any { it.name.substringAfterLast('/') == name }
 
         private const val START = 1024
+
+        /** Not just any angle bracket, as a text tab can start with something like "<Verse>". */
+        private val XML = Regex("\\s*<([?!]|score-)")
     }
 }

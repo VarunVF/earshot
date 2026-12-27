@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -326,7 +327,9 @@ class RepositoryTest {
         phone = listOf(found(1, "A"), found(2, "B"))
         import("Music")
         val file = File(context.cacheDir, "mix.m3u8")
-        playlists.exportM3u("Mix", songs(), Uri.fromFile(file))
+        val score = track(9, "Etude", path = null, uri = SCORE_PREFIX + "a", source = SOURCE_SCORE)
+        assertEquals("scores have no file", 1, playlists.exportM3u("Mix", songs() + score, Uri.fromFile(file)))
+        assertFalse("Etude" in file.readText())
         file.appendText("#EXTINF:100,Nobody - Nothing\nnothing.mp3\n")
 
         playlists.create("Mix")

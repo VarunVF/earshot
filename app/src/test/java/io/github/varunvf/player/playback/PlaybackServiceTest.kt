@@ -97,7 +97,10 @@ class PlaybackServiceTest {
         val score = runBlocking { added.await() }
         connection.playTracks(listOf(score), 0, "Scores")
         // Making the sound takes a while on a busy computer.
-        waitUntil("ready to play", seconds = 30) { app.livePlayer?.run { playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED } == true }
+        waitUntil("ready to play", seconds = 30) {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(20)) // The player looks again after a moment, if the sound wasn't there yet.
+            app.livePlayer?.run { playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED } == true
+        }
         val duration = checkNotNull(app.livePlayer).duration
         assertTrue("$duration ms", duration >= score.durationMs)
     }
@@ -183,6 +186,25 @@ class PlaybackServiceTest {
         assertEquals(emptyList<Int>(), moves)
         assertEquals(songs[2].uri, app.livePlayer?.currentMediaItem?.localConfiguration?.uri.toString())
         assertEquals(true, app.livePlayer?.playWhenReady)
+    }
+
+    /** Going back to the recording would start it from the beginning. */
+    @Test
+    fun `new details leave what's heard in the recording's place`() {
+        val song = songs[2].copy(uri = Uri.fromFile(silence(5_000)).toString())
+        val part = Uri.fromFile(silence(5_000))
+        connection.playTracks(listOf(song), 0, "Lune")
+        waitUntil("playing Lune") { connection.state.value.title == "Lune" }
+        app.practice.hear(part, song.id)
+        waitUntil("hearing the part") { app.livePlayer?.currentMediaItem?.localConfiguration?.uri == part && app.livePlayer?.mediaItemCount == 1 }
+        connection.pause()
+        waitUntil("pausing") { app.livePlayer?.playWhenReady == false }
+        app.livePlayer!!.seekTo(700)
+        connection.showChanges(song.copy(title = "Moon"))
+        waitUntil("showing Moon") { connection.state.value.title == "Moon" }
+        assertEquals(part to 700L, app.livePlayer!!.run { currentMediaItem?.localConfiguration?.uri to currentPosition })
+        app.practice.hear(null)
+        assertEquals(song.uri to "Moon", app.livePlayer!!.currentMediaItem!!.run { localConfiguration?.uri.toString() to mediaMetadata.title })
     }
 
     @Test
@@ -367,12 +389,12 @@ class PlaybackServiceTest {
 
     @Test
     fun `says which song it had to skip`() {
-        val skipped = ArrayList<String>()
+        val skipped = ArrayList<Unplayable>()
         val listening = app.scope.launch(Dispatchers.Main) { app.unplayable.collect(skipped::add) }
         connection.playTracks(songs, 0, "All songs")
         waitUntil("skipping the first song") {
             ShadowSystemClock.advanceBy(Duration.ofSeconds(1)) // The player tries a few times first.
-            songs.first().title in skipped
+            Unplayable(songs.first().title, isScore = false) in skipped
         }
         listening.cancel()
     }
