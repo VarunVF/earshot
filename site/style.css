@@ -113,9 +113,9 @@ label :focus-visible+span{outline:3px solid var(--ink);outline-offset:3px}
 .deck fieldset{background:#17171b}
 .deck label :checked+span{background:#4a4658}
 .deck label :focus-visible+span{outline-color:var(--lilac)}
-.deck p{flex-basis:100%;max-width:none}
-.deck p:has(+.all:not([hidden])){flex:0 1 auto}
-.all{padding:8px 16px;border:1.5px solid #5a5862;border-radius:99px;background:none;color:#f4f2f0;font:600 16px/24px Inter,system-ui,sans-serif;cursor:pointer}
+.note{flex-basis:100%;display:flex;align-items:center;gap:8px 18px;min-height:43px}
+.note p{max-width:none;line-height:1.35}
+.all{flex:none;padding:8px 16px;border:1.5px solid #5a5862;border-radius:99px;background:none;color:#f4f2f0;font:600 16px/24px Inter,system-ui,sans-serif;cursor:pointer}
 .all:hover{border-color:#f4f2f0}
 .score .credit{grid-column:1/-1;max-width:none;margin:16px 0 36px;font-size:15px}
 .score ul{grid-column:1/-1;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px clamp(28px,4vw,56px)}
@@ -160,7 +160,11 @@ footer span:last-child{margin-left:auto}
   label span{padding-inline:14px}
   .score h2+.lead{margin-top:22px}
   .player{margin-inline:-14px;border-radius:20px}
-  .deck label span{padding-inline:12px}
+  .deck{gap:10px 6px;padding:12px}
+  .deck .play{width:52px;height:52px}
+  .deck fieldset{padding:3px}
+  .deck label span{padding:7px 7px;font-size:14px}
+  .note p{font-size:15px}
   .loop img,.chords img{order:2}
   .pair{gap:var(--gap)}
   .pair figcaption{order:-1;margin:0 0 32px}

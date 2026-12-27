@@ -155,6 +155,7 @@
 
   // Opening the sound can take a browser seconds the first time, Firefox above all, so the button answers first.
   async function start() {
+    document.dispatchEvent(new CustomEvent('sound', { detail: play }));
     const mine = starting = {};
     play.classList.add('on', 'wait');
     play.setAttribute('aria-label', 'Stop');
@@ -201,6 +202,7 @@
     });
   });
   document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+  document.addEventListener('sound', (e) => { if (e.detail !== play) stop(); }); // The score player has started.
   document.querySelectorAll('[name=speed]').forEach((r) => {
     if (r.checked) speed = +r.value; // Browsers may keep the choice when the page is reloaded.
     r.addEventListener('change', () => { speed = +r.value; });

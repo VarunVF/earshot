@@ -1,7 +1,8 @@
 // The score player. page.js loads this, and alphaTab with it, once someone asks for the player.
 {
   const here = 'player/';
-  const PIECE = window.PIECE;
+  // When each half bar starts in the recording, in milliseconds. The player isn't a machine, so they aren't quite even.
+  const HALVES = [30, 1400, 2758, 4056, 5396, 6781, 8151, 9443, 10789, 12133, 13445, 14774, 16115, 17424, 18757, 20060, 21430, 22751, 24135, 25447, 26802, 28132, 29435, 30758, 32094, 33391, 34703, 36032, 37379, 38714, 40012, 41329];
   const picture = document.querySelector('#sheet picture');
   const $ = (id) => document.getElementById(id);
   const box = $('player'), sheet = document.createElement('div'), play = $('p-play'), say = $('p-say'), all = $('p-all'), seek = $('p-seek'), clock = $('p-clock');
@@ -12,14 +13,15 @@
     core: { scriptFile: new URL(`${here}alphaTab.min.js`, location.href).href, smuflFontSources: new Map([[alphaTab.FontFileFormat.Woff2, new URL(`${here}Bravura.woff2`, location.href).href]]), enableLazyLoading: false },
     display: {
       staveProfile: 'Tab',
-      scale: innerWidth < 760 ? 0.85 : 1.15,
+      scale: innerWidth < 760 ? 0.8 : 1.15,
+      barsPerRow: innerWidth < 760 ? 2 : 4,
       resources: {
         mainGlyphColor: '#f4f2f0', secondaryGlyphColor: '#f4f2f066', staffLineColor: '#5a5862', barSeparatorColor: '#5a5862',
         barNumberColor: '#8d8a96', scoreInfoColor: '#f4f2f0', tablatureFont: '600 13px Inter, sans-serif', barNumberFont: '400 11px Inter, sans-serif', markerFont: '600 14px Inter, sans-serif', effectFont: '400 12px Inter, sans-serif',
       },
     },
-    notation: { rhythmMode: 'ShowWithBars', elements: new Map(['ScoreTitle', 'ScoreSubTitle', 'ScoreArtist', 'ScoreAlbum', 'ScoreWords', 'ScoreMusic', 'ScoreCopyright', 'GuitarTuning', 'TrackNames'].map((k) => [alphaTab.NotationElement[k], false])) },
-    player: { playerMode: PIECE.recording ? 'EnabledBackingTrack' : 'EnabledSynthesizer', enableUserInteraction: false, enableElementHighlighting: false, scrollMode: 'Off' },
+    notation: { rhythmMode: 'ShowWithBars', elements: new Map(['ScoreTitle', 'ScoreSubTitle', 'ScoreArtist', 'ScoreAlbum', 'ScoreWords', 'ScoreMusic', 'ScoreCopyright', 'GuitarTuning', 'TrackNames', 'EffectDynamics'].map((k) => [alphaTab.NotationElement[k], false])) },
+    player: { playerMode: 'EnabledBackingTrack', enableUserInteraction: false, enableElementHighlighting: false, scrollMode: 'Off' },
   });
   let score = null, ready = false, wanted = true, playing = false, loop = null, dragging = false;
 
@@ -127,20 +129,28 @@
     wanted = false;
     show();
   });
-  api.playerStateChanged.on((e) => { playing = e.state === 1; show(); });
+  api.playerStateChanged.on((e) => {
+    playing = e.state === 1;
+    if (playing) document.dispatchEvent(new CustomEvent('sound', { detail: play }));
+    show();
+  });
+  document.addEventListener('sound', (e) => { if (e.detail !== play) api.pause(); }); // The loop at the top has started.
   api.postRenderFinished.on(() => { picture.remove(); mark(); });
   api.error.on((e) => { console.error(e); say.textContent = 'Your browser can’t play this.'; });
   document.addEventListener('visibilitychange', () => { if (document.hidden) api.pause(); });
 
   (async () => {
     show();
-    const [data, sound] = await Promise.all([PIECE.score, PIECE.recording].map(async (f) => f && new Uint8Array(await (await fetch(here + f)).arrayBuffer())));
-    score = PIECE.score.endsWith('.gp') ? alphaTab.importer.ScoreLoader.loadScoreFromBytes(data, api.settings) : alphaTab.importer.ScoreLoader.loadAlphaTex(new TextDecoder().decode(data), api.settings);
-    if (sound) {
-      score.backingTrack = new alphaTab.model.BackingTrack();
-      score.backingTrack.rawAudioFile = sound;
-      if (PIECE.sync) score.applyFlatSyncPoints(PIECE.sync);
-    }
+    const get = async (file) => {
+      const answer = await fetch(here + file);
+      if (!answer.ok) throw Error(`${file}: ${answer.status}`);
+      return new Uint8Array(await answer.arrayBuffer());
+    };
+    const [tab, recording] = await Promise.all(['canon.alphatex', 'canon.mp3'].map(get));
+    score = alphaTab.importer.ScoreLoader.loadAlphaTex(new TextDecoder().decode(tab), api.settings);
+    score.backingTrack = new alphaTab.model.BackingTrack();
+    score.backingTrack.rawAudioFile = recording;
+    score.applyFlatSyncPoints(HALVES.map((ms, i) => ({ barIndex: i >> 1, barPosition: i % 2 / 2, barOccurence: 0, millisecondOffset: ms })));
     api.renderScore(score, [0]);
     needSounds();
   })().catch((e) => { console.error(e); say.textContent = 'That didn’t load. Check your connection and reload the page.'; });
