@@ -36,11 +36,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +61,6 @@ import io.github.varunvf.player.playback.Pedal
 import io.github.varunvf.player.playback.PedalAction
 import java.time.LocalDate
 import java.util.Locale
-import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -355,22 +354,15 @@ private fun AutoBackupSettings(vm: MainViewModel) {
 @Composable
 private fun ShareBackup(vm: MainViewModel) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var making by remember { mutableStateOf(false) }
-    SettingRow(EarshotIcons.Share, "Share a backup", "Send a copy off this phone, such as by email or to your cloud storage", {
-        if (!making) {
-            making = true
-            scope.launch {
-                vm.backupToShare()?.let { file ->
-                    val send = Intent(Intent.ACTION_SEND).setType(BackupRepository.MIME_TYPE).putExtra(Intent.EXTRA_STREAM, file)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    send.clipData = ClipData.newRawUri(null, file)
-                    context.startActivity(Intent.createChooser(send, null))
-                }
-                making = false
-            }
-        }
-    })
+    LaunchedEffect(vm.backupToShare) {
+        val file = vm.backupToShare ?: return@LaunchedEffect
+        vm.backupToShare = null
+        val send = Intent(Intent.ACTION_SEND).setType(BackupRepository.MIME_TYPE).putExtra(Intent.EXTRA_STREAM, file)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newRawUri(null, file)
+        context.startActivity(Intent.createChooser(send, null))
+    }
+    SettingRow(EarshotIcons.Share, "Share a backup", "Send a copy off this phone, such as by email or to your cloud storage", vm::makeBackupToShare)
 }
 
 /** Starts another group of settings, with a faint line above it. */
@@ -471,7 +463,7 @@ private fun <T> SettingChoice(
             onDismissRequest = { open = false },
             title = { Text(title) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     for (option in options) {
                         ListItem(
                             selected = option == current,

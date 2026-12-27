@@ -10,6 +10,7 @@ import androidx.core.content.FileProvider
 import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.PlayerWidget
 import io.github.varunvf.player.data.AudioFormat
+import io.github.varunvf.player.data.AutoBackupState
 import io.github.varunvf.player.data.FilledSmartPlaylist
 import io.github.varunvf.player.data.FolderSummary
 import io.github.varunvf.player.data.GroupKind
@@ -18,17 +19,16 @@ import io.github.varunvf.player.data.HeardTrack
 import io.github.varunvf.player.data.ImportedPlaylist
 import io.github.varunvf.player.data.LibraryViews
 import io.github.varunvf.player.data.Lyrics
-import io.github.varunvf.player.data.AutoBackupState
 import io.github.varunvf.player.data.NotABackupException
 import io.github.varunvf.player.data.Note
 import io.github.varunvf.player.data.PlaylistRepository
 import io.github.varunvf.player.data.PlaylistSummary
 import io.github.varunvf.player.data.PlaylistTrack
+import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.QueueSummary
 import io.github.varunvf.player.data.RemovedFile
 import io.github.varunvf.player.data.SavedLyrics
 import io.github.varunvf.player.data.ScanReview
-import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.Section
 import io.github.varunvf.player.data.SettingsStore
 import io.github.varunvf.player.data.SmartRules
@@ -38,6 +38,7 @@ import io.github.varunvf.player.data.SongSort
 import io.github.varunvf.player.data.SongTuning
 import io.github.varunvf.player.data.SortOrder
 import io.github.varunvf.player.data.TempoAndKey
+import io.github.varunvf.player.data.TooManyFilesException
 import io.github.varunvf.player.data.Track
 import io.github.varunvf.player.data.TrackGroup
 import io.github.varunvf.player.data.YearReview
@@ -164,7 +165,12 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
      * The files or folders that the user ticked (true) or unticked. Turning the phone looks for files again, so only the
      * changes are kept, and what's suggested may be different then. It's here as there can be too many for Android to save.
      */
-    var changedTicks by mutableStateOf(emptyMap<String, Boolean>())
+    class Ticks {
+        var changes by mutableStateOf(emptyMap<String, Boolean>())
+    }
+
+    val fileTicks = Ticks()
+    val folderTicks = Ticks()
 
     /** New files to mention at the top of the library. */
     var newFileCount by mutableIntStateOf(0)
@@ -388,7 +394,12 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
 
     fun addFiles(uris: List<Uri>) {
         viewModelScope.launch {
-            val added = library.addPickedFiles(uris)
+            val added = try {
+                library.addPickedFiles(uris)
+            } catch (e: TooManyFilesException) {
+                message = "Android only lets Earshot keep ${e.most} files that are picked one by one. Add their folder instead"
+                return@launch
+            }
             val skipped = uris.size - added
             message = buildString {
                 append(if (added == 1) "Added 1 file" else "Added $added files")
@@ -672,6 +683,7 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
     val autoBackup: StateFlow<AutoBackupState?> = earshot.autoBackup.state.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     var savingAutoBackup by mutableStateOf(false)
         private set
+    private var autoBackupJob: Job? = null
 
     /** Saves to [folder] from now on. Null turns automatic backups off. */
     fun setAutoBackupFolder(folder: Uri?) = autoBackupWork {
@@ -684,34 +696,45 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
         }
     }
 
-    fun backUpNow() = autoBackupWork {
-        message = if (earshot.autoBackup.run(always = true) == null) "Backup saved" else "Couldn't save the backup"
+    fun backUpNow() {
+        if (savingAutoBackup) return
+        autoBackupWork { message = if (earshot.autoBackup.run(always = true) == null) "Backup saved" else "Couldn't save the backup" }
     }
 
-    /** Carries on if the user leaves the app, as a backup shouldn't be cut short. */
+    /** Carries on if the user leaves the app, as a backup shouldn't be cut short. What's asked for meanwhile comes after it. */
     private fun autoBackupWork(work: suspend () -> Unit) {
-        if (savingAutoBackup) return
+        val before = autoBackupJob
         savingAutoBackup = true
-        earshot.scope.launch {
+        autoBackupJob = earshot.scope.launch {
+            before?.join()
             try {
                 work()
             } finally {
-                savingAutoBackup = false
+                if (autoBackupJob == coroutineContext[Job]) savingAutoBackup = false
             }
         }
     }
 
-    /** A new backup for sending to another app, or null if it couldn't be made. */
-    suspend fun backupToShare(): Uri? = runCatching {
-        val folder = File(earshot.cacheDir, "shared")
-        val file = File(folder, "earshot-${LocalDate.now()}.backup")
-        withContext(Dispatchers.IO) {
-            folder.mkdirs()
-            folder.listFiles().orEmpty().forEach { it.delete() }
+    /** A new backup for sending to another app, until a screen has offered to. */
+    var backupToShare by mutableStateOf<Uri?>(null)
+    private var sharing: Job? = null
+
+    /** Carries on if the phone is turned meanwhile, as it can take a while. */
+    fun makeBackupToShare() {
+        if (sharing?.isActive == true) return
+        sharing = viewModelScope.launch {
+            backupToShare = runCatching {
+                val folder = File(earshot.cacheDir, "shared")
+                val file = File(folder, "earshot-${LocalDate.now()}.backup")
+                withContext(Dispatchers.IO) {
+                    folder.mkdirs()
+                    folder.listFiles().orEmpty().forEach { it.delete() }
+                }
+                earshot.backup.backUp(Uri.fromFile(file))
+                FileProvider.getUriForFile(earshot, "${earshot.packageName}.shared", file)
+            }.onFailure { message = "Couldn't make a backup to share" }.getOrNull()
         }
-        earshot.backup.backUp(Uri.fromFile(file))
-        FileProvider.getUriForFile(earshot, "${earshot.packageName}.shared", file)
-    }.onFailure { message = "Couldn't make a backup to share" }.getOrNull()
+    }
 
     fun restore(uri: Uri) {
         viewModelScope.launch {

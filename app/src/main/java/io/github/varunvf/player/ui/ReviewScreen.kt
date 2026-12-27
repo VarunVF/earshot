@@ -47,13 +47,13 @@ import io.github.varunvf.player.data.formatDuration
 fun ReviewScreen(vm: MainViewModel, onBack: () -> Unit, onDone: () -> Unit, onChooseFolders: () -> Unit) {
     val permission = rememberAudioPermission(onGranted = vm::checkForNewMusic)
     val review = vm.review
-    ForgetTicksFromLastTime(vm)
+    ForgetTicksFromLastTime(vm.fileTicks)
     val suggested = remember(review) { review?.suggested().orEmpty() }
-    val ticked = remember(review, vm.changedTicks) {
+    val ticked = remember(review, vm.fileTicks.changes) {
         val offered = (review?.newFiles.orEmpty() + review?.leftOut.orEmpty()).mapTo(HashSet()) { it.uri }
-        ticks(suggested, vm.changedTicks, offered)
+        ticks(suggested, vm.fileTicks.changes, offered)
     }
-    val tick = { now: Set<String> -> vm.changeTicks(ticked, now) }
+    val tick = { now: Set<String> -> vm.fileTicks.change(ticked, now) }
     var showLeftOut by rememberSaveable { mutableStateOf(false) }
     var removing by rememberSaveable { mutableStateOf(false) }
 
@@ -169,7 +169,7 @@ private fun LazyListScope.fileGroups(
     ticked: Set<String>,
     onTick: (Set<String>) -> Unit,
 ) {
-    for ((folder, inFolder) in files.groupBy { it.folder }.toSortedMap(String.CASE_INSENSITIVE_ORDER)) {
+    for ((folder, inFolder) in files.groupBy { it.folder }.toList().sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.first })) {
         val uris = inFolder.map { it.uri }
         val on = uris.count { it in ticked }
         item(key = "$id-folder-$folder") {

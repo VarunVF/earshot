@@ -197,6 +197,7 @@ private fun NoteAdder(
     button: @Composable (now: Long?, add: () -> Unit) -> Unit,
 ) {
     val now by produceState(position?.invoke(), track.id, position) {
+        if (position == null) value = null // Its song isn't the one playing any more.
         while (position != null) {
             lifecycle.awaitShown()
             value = position()

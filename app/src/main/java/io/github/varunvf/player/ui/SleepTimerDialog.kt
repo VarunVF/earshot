@@ -2,6 +2,8 @@ package io.github.varunvf.player.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,7 +35,7 @@ fun SleepTimerDialog(timer: SleepTimer, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("Sleep timer") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 when (state) {
                     SleepState.Off -> Text("Pause the music after")
                     SleepState.EndOfSong -> Text("The music stops at the end of this song")

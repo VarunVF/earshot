@@ -105,16 +105,16 @@ internal fun ticks(suggested: Set<String>, changes: Map<String, Boolean>, offere
     offered.filterTo(HashSet()) { changes[it] ?: (it in suggested) }
 
 /** Remembers what the user has just ticked or unticked. */
-internal fun MainViewModel.changeTicks(before: Set<String>, now: Set<String>) {
-    changedTicks = changedTicks + (now - before).associateWith { true } + (before - now).associateWith { false }
+internal fun MainViewModel.Ticks.change(before: Set<String>, now: Set<String>) {
+    changes = changes + (now - before).associateWith { true } + (before - now).associateWith { false }
 }
 
 /** Starts from the suggestion each time a screen with ticks is opened, but not when the phone is turned. */
 @Composable
-internal fun ForgetTicksFromLastTime(vm: MainViewModel) {
+internal fun ForgetTicksFromLastTime(ticks: MainViewModel.Ticks) {
     var opened by rememberSaveable { mutableStateOf(false) }
     if (!opened) {
-        remember { true.also { vm.changedTicks = emptyMap() } }
+        remember { true.also { ticks.changes = emptyMap() } }
         SideEffect { opened = true }
     }
 }
@@ -128,10 +128,10 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
     var removedCount by remember { mutableIntStateOf(0) }
     val folders = vm.folders
     val skipShort by vm.skipShortClips.collectAsStateWithLifecycle()
-    ForgetTicksFromLastTime(vm)
+    ForgetTicksFromLastTime(vm.folderTicks)
     val included = remember(folders) { folders.orEmpty().filter { it.included }.mapTo(HashSet()) { it.path } }
-    val chosen = remember(folders, vm.changedTicks) {
-        ticks(included, vm.changedTicks, folders.orEmpty().mapTo(HashSet()) { it.path })
+    val chosen = remember(folders, vm.folderTicks.changes) {
+        ticks(included, vm.folderTicks.changes, folders.orEmpty().mapTo(HashSet()) { it.path })
     }
     val songCount = folders.orEmpty()
         .filter { it.path in chosen }
@@ -163,7 +163,7 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
                                 if (removedCount == 0) vm.importFolders(chosen, onDone)
                             }
                         },
-                        enabled = songCount > 0 && !vm.importing,
+                        enabled = (songCount > 0 || hasChosenFolders) && !vm.importing,
                         icon = EarshotIcons.Scan,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -208,7 +208,7 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
                         val ticked = folder.path in chosen
                         ListItem(
                             checked = ticked,
-                            onCheckedChange = { on -> vm.changeTicks(chosen, if (on) chosen + folder.path else chosen - folder.path) },
+                            onCheckedChange = { on -> vm.folderTicks.change(chosen, if (on) chosen + folder.path else chosen - folder.path) },
                             supportingContent = {
                                 val note = if (folder.likelyNotMusic) " · looks like recordings or sounds" else ""
                                 Text((if (folder.count == 1) "1 file" else "%,d files".format(folder.count)) + note)

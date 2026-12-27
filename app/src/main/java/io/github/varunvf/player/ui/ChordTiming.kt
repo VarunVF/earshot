@@ -198,7 +198,9 @@ private fun ChordTimes(timer: LineTimer<ChordSheet>, sheet: ChordSheet, index: I
         return
     }
     // Chords stay in order.
-    val room = (changes.getOrNull(chosen - 1)?.timeMs ?: start)..(changes.getOrNull(chosen + 1)?.takeIf { line.chords[chosen + 1].afterMs != null }?.timeMs ?: end)
+    val earliest = changes.getOrNull(chosen - 1)?.timeMs ?: start
+    val latest = changes.getOrNull(chosen + 1)?.takeIf { line.chords[chosen + 1].afterMs != null }?.timeMs ?: end
+    val room = earliest..maxOf(earliest, latest)
     fun set(at: Long?) = timer.change(sheet.withAfter(index, chosen, at?.let { it.coerceIn(room) - start }), index)
     val label = "When ${Chord.pretty(change.name)} comes"
     var typing by rememberSaveable(index, chosen) { mutableStateOf(false) }

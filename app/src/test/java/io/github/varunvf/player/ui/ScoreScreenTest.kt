@@ -57,8 +57,11 @@ import io.github.varunvf.player.playback.PlayerUiState
 import io.github.varunvf.player.playback.toMediaItem
 import io.github.varunvf.player.score.BarMark
 import io.github.varunvf.player.ui.theme.EarshotTheme
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.GZIPOutputStream
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -84,6 +87,7 @@ class ScoreScreenTest {
     private lateinit var scores: ScoreViewModel
     private lateinit var connection: PlayerConnection
     private var left = false
+    private var timesLeft = 0
     private var tuning: Long? = null
     private var opened by mutableIntStateOf(0)
     private var textSize by mutableFloatStateOf(1f)
@@ -116,7 +120,7 @@ class ScoreScreenTest {
         @Suppress("UNCHECKED_CAST")
         (state.get(vm.player) as MutableStateFlow<PlayerUiState>).value = PlayerUiState(mediaId = "1", title = song.title, durationMs = song.durationMs)
         scores = ScoreViewModel(app)
-        compose.setContent { EarshotTheme { WithTextSize(textSize) { key(opened) { if (opened > 0) ScoreScreen(vm, song.id, { left = true }, scores) { tuning = it.id } } } } }
+        compose.setContent { EarshotTheme { WithTextSize(textSize) { key(opened) { if (opened > 0) ScoreScreen(vm, song.id, { left = true; timesLeft++ }, scores) { tuning = it.id } } } } }
         until { app.practice.state.value != null }
         opened++
         until { scores.layout != null }
@@ -464,5 +468,75 @@ class ScoreScreenTest {
         assertEquals("times asked while hidden", 0, asked - before)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         until { asked - before > 20 }
+    }
+
+    @Test
+    fun `shows a score that came with a backup since`() {
+        val saved = runBlocking { app.database.scoreDao().getAll().single() }
+        scores.remove()
+        until { scores.sheet == null && runBlocking { app.database.scoreDao().getAll().isEmpty() } }
+        runBlocking { app.database.scoreDao().save(saved) }
+        app.scores.unpack(ByteArrayOutputStream().also { out -> GZIPOutputStream(out).use { it.write(File(app.cacheDir, "Harbour Steps.gp").readBytes()) } }.toByteArray())
+        opened++
+        until { scores.sheet != null }
+    }
+
+    @Test
+    fun `adds what was picked before the score was open again`() {
+        val again = ScoreViewModel(app)
+        again.add("e|--0--1--3--|\nB|-----------|\nG|-----------|\nD|-----------|\nA|-----------|\nE|-----------|")
+        again.open(song)
+        until { again.text != null }
+    }
+
+    @Test
+    fun `what was picked for one song never goes to another`() {
+        val other = track(2, "Other")
+        runBlocking { app.database.trackDao().insertAll(listOf(other)) }
+        val again = ScoreViewModel(app)
+        again.add("e|--0--1--3--|\nB|-----------|\nG|-----------|\nD|-----------|\nA|-----------|\nE|-----------|")
+        compose.runOnUiThread {
+            again.open(song)
+            again.open(other)
+        }
+        until { again.opened }
+        repeat(20) { until { !again.adding } }
+        assertEquals(null, again.text)
+        assertEquals(null, runBlocking { app.scores.open(other) })
+    }
+
+    @Test
+    fun `going back while practice mode is starting only goes back once`() {
+        compose.runOnUiThread { app.practice.close() }
+        until { left }
+        timesLeft = 0
+        compose.mainClock.autoAdvance = false
+        opened++
+        val starting = app.practice.javaClass.getDeclaredField("starting").apply { isAccessible = true }
+        compose.runOnUiThread {
+            // All in one go, so that it can't have finished starting.
+            var frames = 0
+            while ((starting.get(app.practice) as? Job)?.isActive != true && frames++ < 20) compose.mainClock.advanceTimeByFrame()
+            assertTrue((starting.get(app.practice) as Job).isActive)
+            compose.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        assertEquals(1, timesLeft)
+        compose.mainClock.autoAdvance = true
+        repeat(20) {
+            Thread.sleep(20)
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(100)
+        }
+        assertEquals(1, timesLeft)
+    }
+
+    @Test
+    fun `the same file again keeps its bars where they are`() {
+        val marks = listOf(BarMark(0, 4000.0))
+        runBlocking {
+            app.scores.saveMarks(song.id, marks)
+            app.scores.add(song, listOf(Uri.fromFile(File(app.cacheDir, "Harbour Steps.gp"))))
+            assertEquals(marks, app.scores.open(song)?.saved?.marks?.let(BarMark::read))
+        }
     }
 }

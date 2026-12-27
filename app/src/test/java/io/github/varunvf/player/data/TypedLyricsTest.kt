@@ -98,4 +98,34 @@ class TypedLyricsTest {
         assertEquals(lyrics(null to "Typed"), notes.savedLyrics(1).first())
         db.close()
     }
+
+    @Test
+    fun `songs with the same file name get the lyrics from their own album's folder`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storage = FolderProvider(File(context.filesDir, "Albums")).apply { register(context) }
+        for (album in listOf("One", "Two")) File(storage.folder, album).apply { mkdirs() }.resolve("01.lrc").writeText("[00:01]From $album")
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        db.trackDao().insertAll(listOf("One", "Two", "Three").mapIndexed { i, album -> track(i + 1L, "Song", path = "/x/$album/01.mp3") })
+        val notes = NotesRepository(context, db)
+        assertEquals(2, notes.addLyricsFolder(FolderProvider.TREE))
+        assertEquals(lyrics(1000L to "From One"), notes.savedLyrics(1).first())
+        assertEquals(lyrics(1000L to "From Two"), notes.savedLyrics(2).first())
+        assertNull(notes.savedLyrics(3).first())
+        db.close()
+    }
+
+    @Test
+    fun `lyrics go to the right album with a picked folder, or with folders for each disc`() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val storage = FolderProvider(File(context.filesDir, "Discs")).apply { register(context) }
+        val albums = listOf("One", "Two", "Three/CD1", "Four/CD1")
+        for (album in albums) File(storage.folder, album).apply { mkdirs() }.resolve("01.lrc").writeText("[00:01]From $album")
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        // A song from a picked folder only has its file's name as its path.
+        db.trackDao().insertAll(albums.mapIndexed { i, album -> track(i + 1L, "Song", folder = "Music/$album", path = if (i < 2) "01.mp3" else "/x/$album/01.mp3") })
+        val notes = NotesRepository(context, db)
+        assertEquals(4, notes.addLyricsFolder(FolderProvider.TREE))
+        albums.forEachIndexed { i, album -> assertEquals(lyrics(1000L to "From $album"), notes.savedLyrics(i + 1L).first()) }
+        db.close()
+    }
 }

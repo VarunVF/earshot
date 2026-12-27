@@ -151,7 +151,7 @@ fun Waveform(
                         style,
                         overflow = TextOverflow.Ellipsis,
                         maxLines = 1,
-                        constraints = Constraints(maxWidth = (room - pad).roundToInt()),
+                        constraints = Constraints(maxWidth = (room - pad).coerceAtMost(size.width).roundToInt()),
                     )
                     drawText(text, colour ?: quiet, Offset(left + pad, 0f))
                 }

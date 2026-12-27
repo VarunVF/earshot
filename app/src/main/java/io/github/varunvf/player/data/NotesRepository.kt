@@ -47,24 +47,38 @@ class NotesRepository(private val context: Context, database: AppDatabase) {
 
     /**
      * Finds the .lrc files in a folder and those inside it, and adds each to the song with the
-     * same file name. Lyrics that the user typed or timed stay. Returns how many songs got lyrics.
+     * same file name. Where several have it, such as the first songs of two albums, the folders they're in decide.
+     * Lyrics that the user typed or timed stay. Returns how many songs got lyrics.
      */
     suspend fun addLyricsFolder(tree: Uri): Int = withContext(Dispatchers.IO) {
         val typed = lyrics.getAll().filter { it.typed }.mapTo(HashSet()) { it.trackId }
         val songs = tracks.getLibrary().filter { it.path != null && it.id !in typed }.groupBy { baseName(it.path!!) }
-        val found = ArrayList<SavedLyrics>()
-        for (file in DocumentTree.files(context, tree)) {
-            if (!file.name.endsWith(".lrc", ignoreCase = true)) continue
-            val matches = songs[baseName(file.name)] ?: continue
-            val text = runCatching { readLyrics(file.uri) }.getOrNull()
-            if (text != null) matches.mapTo(found) { SavedLyrics(it.id, text) }
+        val found = ArrayList<Pair<Int, SavedLyrics>>()
+        val files = DocumentTree.files(context, tree).filter { it.name.endsWith(".lrc", ignoreCase = true) }.groupBy { baseName(it.name) }
+        for ((name, alike) in files) {
+            val matches = songs[name] ?: continue
+            for (file in alike) {
+                // Albums can have folders with the same names inside, such as CD1, so the ones that those are in count too.
+                val shared = matches.groupBy { foldersShared(it, file.folder) }
+                val most = shared.keys.max()
+                if (most == 0 && alike.size > 1 && matches.size > 1) continue
+                val text = runCatching { readLyrics(file.uri) }.getOrNull()
+                if (text != null) shared.getValue(most).mapTo(found) { most to SavedLyrics(it.id, text) }
+            }
         }
-        val unique = found.distinctBy { it.trackId }
+        val unique = found.sortedByDescending { it.first }.map { it.second }.distinctBy { it.trackId }
         lyrics.saveAll(unique)
         unique.size
     }
 
     private fun baseName(path: String) = path.substringAfterLast('/').substringBeforeLast('.').lowercase()
+
+    /** How many folders the song and [folder] have in common, counting up from the one that the file is in. */
+    private fun foldersShared(song: Track, folder: String): Int {
+        // The path of a song from a picked folder is only its file's name.
+        val its = song.path!!.substringBeforeLast('/', song.folder).lowercase().split('/')
+        return its.asReversed().zip(folder.lowercase().split('/').asReversed()).takeWhile { (a, b) -> a == b }.size
+    }
 
     /** The file's text, or null if it isn't lyrics. */
     private fun readLyrics(uri: Uri): String? {
