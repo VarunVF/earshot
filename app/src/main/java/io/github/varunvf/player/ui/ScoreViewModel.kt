@@ -3,7 +3,6 @@ package io.github.varunvf.player.ui
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.util.LruCache
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -14,6 +13,7 @@ import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.data.BackupRepository
 import io.github.varunvf.player.data.SavedScore
 import io.github.varunvf.player.data.Track
+import io.github.varunvf.player.data.fileName
 import io.github.varunvf.player.score.BarMark
 import io.github.varunvf.player.score.BrokenTabException
 import io.github.varunvf.player.score.LineUp
@@ -24,6 +24,7 @@ import io.github.varunvf.player.score.OpenPages
 import io.github.varunvf.player.score.OpenScore
 import io.github.varunvf.player.score.OpenSheet
 import io.github.varunvf.player.score.PageTurns
+import io.github.varunvf.player.score.PagesAloneException
 import io.github.varunvf.player.score.ScorePages
 import io.github.varunvf.player.score.ScoreShelf
 import io.github.varunvf.player.score.ScoreTiming
@@ -56,6 +57,9 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     private val pageDesk = Dispatchers.IO.limitedParallelism(1)
 
     private var track: Track? = null
+
+    /** The song is only this score. There's no recording, so the player has the score's own sound, with all its instruments. */
+    val isAlone: Boolean get() = track?.isScoreOnly == true
 
     /** The song's PDF or pictures. A song has these or a [sheet]. */
     var pages by mutableStateOf<ScorePages?>(null)
@@ -97,12 +101,16 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     var notation by mutableStateOf(Notation.Tab)
         private set
 
-    /** The instruments to hear in the recording's place, by their numbers. Null for the recording itself. */
+    /** The instruments to hear in the recording's place, by their numbers. Null for the recording itself, or for all of them if there's none. */
     var hearing by mutableStateOf<Set<Int>?>(null)
         private set
 
     /** How much of a part's sound has been made, or null when that isn't going on. */
     var making by mutableStateOf<Float?>(null)
+        private set
+
+    /** Like [making], for the whole of a score that has no recording. */
+    var makingWhole by mutableStateOf<Float?>(null)
         private set
     var listening by mutableStateOf(false)
         private set
@@ -135,11 +143,15 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
                 add?.invoke()
             }
         }
+        followingSound?.cancel()
+        makingWhole = null
+        if (track.isScoreOnly) followingSound = viewModelScope.launch { earshot.scoreSounds.progress(track.id).collect { makingWhole = it } }
         followingTuning?.cancel()
         followingTuning = viewModelScope.launch { earshot.database.tuningDao().observe(track.id).distinctUntilChanged().drop(1).collect { retune() } }
     }
 
     private var followingTuning: Job? = null
+    private var followingSound: Job? = null
 
     /** What the user picked, if Android closed Earshot meanwhile and the song isn't open yet. */
     private var onceOpened: (() -> Unit)? = null
@@ -165,8 +177,11 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
         tuning = score.tuning
         timing = ScoreTiming(score.sheet.bars, timing?.marks.orEmpty())
         layOut()
-        hearing?.let(::hear)
+        if (hearing == null) hearWhole(track) else hear(hearing)
     }
+
+    /** Goes back to the recording. Without one, that's the score as it is now, as the player may have it from before a change. */
+    private suspend fun hearWhole(track: Track) = earshot.practice.hear(if (track.isScoreOnly) earshot.scoreSounds.address(track) else null, track.id)
 
     /** Whether the same song is open as when its score began to load. If not, the score isn't needed. */
     private fun isStillFor(track: Track, score: OpenScore?): Boolean {
@@ -176,15 +191,13 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     }
 
     /** Uses a picked file, or several pictures. [inOrder] is false if they come in any order, and then they go by their names. */
-    fun add(uris: List<Uri>, inOrder: Boolean) = add("Earshot can't read that. Try a PDF, picture, Guitar Pro, MusicXML or a text tab", fromFile = true) { track ->
+    fun add(uris: List<Uri>, inOrder: Boolean) = add(if (isAlone) NOT_A_SCORE else "Earshot can't read that. Try a PDF, picture, Guitar Pro, MusicXML or a text tab", fromFile = true) { track ->
         shelf.add(track, if (inOrder || uris.size < 2) uris else withContext(Dispatchers.IO) { byName(uris) })
     }
 
     /** Screenshots have the time in their names, so this is the order that they were taken in. */
     private fun byName(uris: List<Uri>): List<Uri> = uris.sortedBy { uri ->
-        val name = runCatching {
-            getApplication<Application>().contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
-        }.getOrNull() ?: uri.lastPathSegment.orEmpty()
+        val name = fileName(getApplication(), uri) ?: uri.lastPathSegment.orEmpty()
         // So that 10 comes after 9.
         name.lowercase().replace(Regex("[0-9]+")) { it.value.padStart(20, '0') }
     }
@@ -193,7 +206,7 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     fun changePictures(order: List<Int>, extra: List<Uri> = emptyList()) = add("Earshot couldn't change the pictures") { shelf.changePictures(it, order, extra) }
 
     /** Uses a tab that was pasted or typed. */
-    fun add(text: String) = add("There's no tab in that. It needs a line of dashes for each string") { shelf.add(it, text) }
+    fun add(text: String) = add(NO_TAB) { shelf.add(it, text) }
 
     private fun add(problem: String, fromFile: Boolean = false, added: suspend (Track) -> OpenScore?) {
         val track = track ?: run {
@@ -207,12 +220,12 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
                 savingTurns?.join()
                 val score = added(track)
                 if (!isStillFor(track, score)) return@launch
-                hear(null)
+                if (track.isScoreOnly) sounding?.cancel() else hear(null)
                 show(score)
                 when (score) {
                     is OpenSheet -> {
                         if (fromFile) skipped = score.text?.let(TextTab::skipped).orEmpty()
-                        if (score.saved.marks.isEmpty()) listen()
+                        if (track.isScoreOnly) hearChanged(track, score) else if (score.saved.marks.isEmpty()) listen()
                     }
                     is OpenPages -> if ((shelf.fileBytes(score.saved.file) ?: 0) > BackupRepository.MAX_PAGED_BYTES) {
                         message = "This is too big for backups, so keep a copy. Its page turns do go in"
@@ -223,20 +236,25 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: LockedPdfException) {
-                message = "That PDF has a password. Save a copy without one, then choose that"
-            } catch (e: BrokenTabException) {
-                message = "This tab can't be read. ${e.skipped}"
-            } catch (_: NotAllPicturesException) {
-                message = "Choose one file, or several pictures"
-            } catch (_: Exception) {
-                message = problem
-            } catch (_: OutOfMemoryError) {
-                message = "That's too big for this phone to open"
+            } catch (e: Exception) {
+                message = scoreProblem(e, problem)
+            } catch (e: OutOfMemoryError) {
+                message = scoreProblem(e, problem)
             } finally {
                 adding = false
             }
         }
+    }
+
+    /** Plays a score that has no recording as it is now. */
+    private suspend fun hearChanged(track: Track, score: OpenSheet) {
+        hearing = null
+        making = null
+        earshot.loneScores.changed(track.id, score)
+        val length = score.sheet.lengthMs
+        // The bars that were looped may have gone.
+        earshot.practice.change { if (it.trackId == track.id && (it.loopEndMs ?: 0) > length) it.withParts(emptyList()) else it }
+        hearWhole(track)
     }
 
     fun remove() {
@@ -410,12 +428,15 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     /** Plays these instruments in the recording's place, or brings the recording back. */
     fun hear(parts: Set<Int>?) {
         val track = track ?: return
+        val everything = track.isScoreOnly && parts?.size == sheet?.parts?.size
+        val chosen = parts?.ifEmpty { null }.takeUnless { everything }
+        // There's nothing to go back from, and changing over would be heard.
+        if (track.isScoreOnly && chosen == null && hearing == null) return
         sounding?.cancel()
         making = null
-        hearing = parts?.ifEmpty { null }
-        val chosen = hearing
+        hearing = chosen
         if (chosen == null) {
-            earshot.practice.hear(null)
+            if (track.isScoreOnly) viewModelScope.launch { hearWhole(track) } else earshot.practice.hear(null)
             return
         }
         val sheet = sheet ?: return
@@ -444,12 +465,12 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
     }
 
     fun toggleHearing(part: Int) {
-        val now = hearing.orEmpty()
+        val now = hearing ?: if (isAlone) sheet?.parts.orEmpty().map { it.index }.toSet() else emptySet()
         hear(if (part in now) now - part else now + part)
     }
 
     override fun onCleared() {
-        earshot.practice.hear(null)
+        if (!isAlone || hearing != null) earshot.practice.hear(null)
         pages?.close()
     }
 
@@ -457,4 +478,17 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
         const val SETTLE_MS = 400L
         const val DRAWN_BYTES = 96 * 1024 * 1024
     }
+}
+
+const val NOT_A_SCORE = "Earshot can't read that. Try a Guitar Pro or MusicXML file, or a text tab"
+const val NO_TAB = "There's no tab in that. It needs a line of dashes for each string"
+
+/** What to tell the user when a score couldn't be added. [otherwise] is for when it's only that Earshot can't read it. */
+fun scoreProblem(problem: Throwable, otherwise: String): String = when (problem) {
+    is LockedPdfException -> "That PDF has a password. Save a copy without one, then choose that"
+    is BrokenTabException -> "This tab can't be read. ${problem.skipped}"
+    is NotAllPicturesException -> "Choose one file, or several pictures"
+    is PagesAloneException -> "Pictures and PDFs need a song. Open the song's menu, choose Score and add them there"
+    is OutOfMemoryError -> "That's too big for this phone to open"
+    else -> otherwise
 }

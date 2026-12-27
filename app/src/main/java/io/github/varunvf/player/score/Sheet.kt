@@ -27,6 +27,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.roundToLong
 import alphaTab.collections.List as TabList
 import alphaTab.core.ecmaScript.Set as TabSet
 
@@ -80,6 +81,9 @@ class Sheet private constructor(private val score: Score) {
 
     /** Every note, in order, going by the score's own tempo. */
     val notes: List<SheetNote>
+
+    /** How long it takes to play at its own tempo. */
+    val lengthMs: Long get() = bars.last().endMs.roundToLong()
 
     private val ticks: Ticks
     private val beats = generate(MidiFile()).tickLookup

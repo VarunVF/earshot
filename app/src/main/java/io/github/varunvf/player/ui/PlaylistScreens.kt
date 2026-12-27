@@ -162,7 +162,7 @@ fun PlaylistsScreen(
     }
 
     if (naming) {
-        PlaylistNameDialog(
+        NameDialog(
             title = "New playlist",
             confirm = "Create",
             taken = all.map { it.name },
@@ -349,7 +349,7 @@ fun PlaylistScreen(
         StageOptionsDialog(entry, onSave = { vm.setStageOptions(entry.entryId, it) }, onDismiss = { notingEntry = null })
     }
     if (renaming) {
-        PlaylistNameDialog(
+        NameDialog(
             title = "Rename playlist",
             confirm = "Rename",
             initial = name,
@@ -376,7 +376,7 @@ fun PlaylistScreen(
 @Composable
 fun AddSongsScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit) {
     val sorted by vm.songs.collectAsStateWithLifecycle()
-    val songs = sorted.items
+    val songs = remember(sorted) { sorted.items.filterNot { it.isScoreOnly } }
     val playlists by vm.playlists.collectAsStateWithLifecycle()
     val current by remember(playlistId) { vm.playlistTracks(playlistId) }.collectAsStateWithLifecycle(emptyList())
     val name = playlists?.firstOrNull { it.id == playlistId }?.name.orEmpty()
@@ -454,7 +454,7 @@ fun AddToPlaylistDialog(vm: MainViewModel) {
     val all = playlists ?: return
 
     if (naming || all.isEmpty()) {
-        PlaylistNameDialog(
+        NameDialog(
             title = "New playlist",
             confirm = "Create and add",
             taken = all.map { it.name },
@@ -533,7 +533,7 @@ fun ImportedPlaylistDialog(vm: MainViewModel) {
 }
 
 @Composable
-private fun PlaylistNameDialog(
+fun NameDialog(
     title: String,
     confirm: String,
     taken: List<String>,

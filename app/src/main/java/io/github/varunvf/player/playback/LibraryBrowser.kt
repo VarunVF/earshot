@@ -74,7 +74,7 @@ class LibraryBrowser(private val database: AppDatabase) {
     private suspend fun list(id: String): Pair<String, List<Track>>? = when {
         id == RECENT -> "Recently played" to
             library().filter { it.lastPlayedAt != null }.sortedByDescending { it.lastPlayedAt }.take(100)
-        id == FAVOURITES -> "Favourites" to byTitle(library().filter { it.favourite })
+        id == FAVOURITES -> "Favourites" to byTitle(everything().filter { it.favourite })
         id == SONGS -> "All songs" to byTitle(library())
         id.startsWith(PLAYLIST) -> id.removePrefix(PLAYLIST).toLongOrNull()?.let { playlist ->
             database.playlistDao().getAll().firstOrNull { it.id == playlist }
@@ -87,7 +87,10 @@ class LibraryBrowser(private val database: AppDatabase) {
         else -> null
     }
 
-    private suspend fun library() = database.trackDao().getLibrary().filter { !it.isMissing }
+    private suspend fun everything() = database.trackDao().getLibrary().filter { !it.isMissing }
+
+    /** Without scores that have no recording. They only turn up where the user put them. */
+    private suspend fun library() = everything().filter { !it.isScoreOnly }
 
     private suspend fun albums(): List<TrackGroup> =
         LibraryViews.sortGroups(LibraryViews.albums(library()), SortOrder(GroupSort.Name))

@@ -18,6 +18,7 @@ import io.github.varunvf.player.EarshotApp
 import io.github.varunvf.player.data.Practice
 import io.github.varunvf.player.data.outsideSong
 import io.github.varunvf.player.data.track
+import io.github.varunvf.player.score.CHORD_TAB
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -68,8 +69,8 @@ class PlaybackServiceTest {
         service.destroy()
     }
 
-    private fun waitUntil(what: String, condition: () -> Boolean) {
-        repeat(200) {
+    private fun waitUntil(what: String, seconds: Int = 4, condition: () -> Boolean) {
+        repeat(seconds * 50) {
             ShadowLooper.idleMainLooper()
             if (condition()) return
             Thread.sleep(20)
@@ -87,6 +88,18 @@ class PlaybackServiceTest {
 
         connection.toggleShuffle()
         waitUntil("shuffling") { app.livePlayer?.shuffleModeEnabled == true }
+    }
+
+    @Test
+    fun `plays a score that has no recording`() {
+        val added = app.scope.async { app.loneScores.add(CHORD_TAB, "C chord").track }
+        waitUntil("added") { added.isCompleted }
+        val score = runBlocking { added.await() }
+        connection.playTracks(listOf(score), 0, "Scores")
+        // Making the sound takes a while on a busy computer.
+        waitUntil("ready to play", seconds = 30) { app.livePlayer?.run { playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED } == true }
+        val duration = checkNotNull(app.livePlayer).duration
+        assertTrue("$duration ms", duration >= score.durationMs)
     }
 
     @Test

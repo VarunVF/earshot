@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.util.LruCache
 import androidx.core.net.toUri
 import java.io.File
+import java.io.FileNotFoundException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
@@ -79,7 +80,11 @@ sealed interface SongShape {
  * Draws a song's shape and finds where its sounds start, by decoding all of it once. The results are
  * small, so they're kept in the cache.
  */
-open class WaveformLoader(private val context: Context) {
+open class WaveformLoader(
+    private val context: Context,
+    /** Where to find the sound of a score that has no recording. */
+    private val soundOf: suspend (Track) -> File = { throw FileNotFoundException() },
+) {
     private val recentShapes = LruCache<String, ByteArray>(8)
     private val recentOnsets = LruCache<String, ByteArray>(2)
     private val recentPitches = LruCache<String, ByteArray>(1)
@@ -127,7 +132,10 @@ open class WaveformLoader(private val context: Context) {
             lock.withLock {
                 // It may have been read while waiting.
                 saved(track, folder, recent) ?: try {
-                    runCatching { decode(track, folder == PITCHES, { reading.value = nameOf(track) to it }) { ensureActive() } }
+                    runCatching {
+                        val source = if (track.isScoreOnly) track.copy(uri = soundOf(track).toUri().toString()) else track
+                        decode(source, folder == PITCHES, { reading.value = nameOf(track) to it }) { ensureActive() }
+                    }
                         .onFailure { ensureActive() }
                         .getOrNull()
                         ?.also { made -> made.forEach { (kind, bytes) -> runCatching { file(track, kind).writeBytes(bytes) } } }

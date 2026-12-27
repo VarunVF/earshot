@@ -278,15 +278,20 @@ class BackupRepository(
     /** Pairs each song in the backup with one in the library. Returns backup id to library id. */
     private suspend fun importSongs(json: JSONObject): Pair<Map<Long, Long>, Int> {
         val dao = database.trackDao()
-        val finder = SongFinder(database.asInFiles(dao.getAll()))
+        val library = dao.getAll()
+        val finder = SongFinder(database.asInFiles(library.filterNot { it.isScoreOnly }))
+        val scoresAlone = library.filter { it.isScoreOnly }.associateBy { it.uri }
         val ids = HashMap<Long, Long>()
         val editor = SongEditor(database)
         val edited = database.fileDetailsDao().getAll().mapTo(HashSet()) { it.trackId }
         var missing = 0
         val inBackup = json.objects("songs")
-        val found = finder.find(inBackup.map(::songFromJson))
+        val fromBackup = inBackup.map(::songFromJson)
+        // Scores without a recording have no file to be known by, but their addresses never change.
+        val songsHere = finder.find(fromBackup.filterNot { it.isScoreOnly }).iterator()
+        val found = fromBackup.map { if (it.isScoreOnly) scoresAlone[it.uri] else songsHere.next() }
         for ((i, song) in inBackup.withIndex()) {
-            val saved = songFromJson(song)
+            val saved = fromBackup[i]
             val backupId = song.getLong("id")
             val existing = found[i]
             if (existing != null) {
@@ -300,6 +305,8 @@ class BackupRepository(
                 if (existing.isRemoved && !saved.isRemoved) dao.setRemoved(listOf(existing.id), null)
                 ids[backupId] = existing.id
                 if (existing.isMissing) missing++
+            } else if (saved.isScoreOnly) {
+                ids[backupId] = dao.insert(saved)
             } else {
                 // Kept without a file. The next scan recognises the file and fills in its address.
                 ids[backupId] = dao.insert(
@@ -532,10 +539,11 @@ class BackupRepository(
         .putOpt("genre", t.genre)
         .putOpt("removedAt", t.removedAt)
         .put("comesBack", t.comesBack)
+        .putOpt("source", t.source.takeIf { t.isScoreOnly })
 
     private fun songFromJson(o: JSONObject) = Track(
         uri = o.getString("uri"),
-        source = SOURCE_MEDIASTORE,
+        source = if (o.optString("source") == SOURCE_SCORE && o.getString("uri").startsWith(SCORE_PREFIX)) SOURCE_SCORE else SOURCE_MEDIASTORE,
         mediaStoreId = null,
         title = o.getString("title"),
         artist = o.textOrNull("artist"),

@@ -7,6 +7,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.varunvf.player.data.AppDatabase
 import io.github.varunvf.player.data.MISSING_PREFIX
 import io.github.varunvf.player.data.Playlist
+import io.github.varunvf.player.data.SCORE_PREFIX
+import io.github.varunvf.player.data.SOURCE_SCORE
 import io.github.varunvf.player.data.SmartField
 import io.github.varunvf.player.data.SmartOp
 import io.github.varunvf.player.data.SmartPlaylistRepository
@@ -16,6 +18,7 @@ import io.github.varunvf.player.data.track
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -63,6 +66,16 @@ class LibraryBrowserTest {
         assertEquals(listOf("Tide"), titles("Favourites"))
         assertEquals(listOf("Harbour"), titles("Recently played"))
         assertNull(browser.children("nonsense"))
+    }
+
+    @Test
+    fun scoresWithoutARecordingAreOnlyWhereTheUserPutThem() = runBlocking {
+        db.trackDao().insert(track(9, "Etude", "Kavi", favourite = true, lastPlayedAt = 9, path = null, uri = SCORE_PREFIX + 9, source = SOURCE_SCORE))
+        db.playlistDao().create(Playlist(name = "Studies", createdAt = 2), listOf(9))
+        assertFalse("Etude" in titles("Songs") + titles("Artists", "Kavi") + titles("Recently played") + titles("Playlists", "Loved"))
+        assertEquals(listOf("Etude", "Tide"), titles("Favourites"))
+        assertEquals(listOf("Etude"), titles("Playlists", "Studies"))
+        assertTrue(browser.search("etude").isEmpty())
     }
 
     @Test

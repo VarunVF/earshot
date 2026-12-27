@@ -1,0 +1,231 @@
+package io.github.varunvf.player.score
+
+import android.content.Context
+import android.net.Uri
+import androidx.media3.datasource.DataSpec
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.varunvf.player.data.AppDatabase
+import io.github.varunvf.player.data.Note
+import io.github.varunvf.player.data.OnsetBuilder
+import io.github.varunvf.player.data.Onsets
+import io.github.varunvf.player.data.PitchBuilder
+import io.github.varunvf.player.data.Pitches
+import io.github.varunvf.player.data.Playlist
+import io.github.varunvf.player.data.Practice
+import io.github.varunvf.player.data.SavedChords
+import io.github.varunvf.player.data.SavedLyrics
+import io.github.varunvf.player.data.Section
+import io.github.varunvf.player.data.SongTuning
+import io.github.varunvf.player.data.track
+import io.github.varunvf.player.tuner.Tuning
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.InterruptedIOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.GraphicsMode
+
+/** A bar of C major. */
+val CHORD_TAB = listOf("e" to 0, "B" to 1, "G" to 0, "D" to 2, "A" to 3, "E" to null).joinToString("\n") { (string, fret) -> "$string|-${fret ?: "-"}--------------|" }
+
+/** Scores that have no recording: adding them, playing them, and giving them one later. */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class LoneScoresTest {
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+    private val shelf = ScoreShelf(context, db.scoreDao(), db.tuningDao(), File(context.filesDir, "lone-scores"))
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val sounds = ScoreSounds(shelf, db.trackDao(), scope)
+    private var onsets: Onsets? = null
+    private var pitches: Pitches? = null
+    private val lone = LoneScores(context, db, shelf, { onsets }, { pitches })
+
+    @After
+    fun close() {
+        scope.cancel()
+        db.close()
+    }
+
+    private fun file(name: String): Uri = File(context.cacheDir, name).let {
+        it.writeBytes(checkNotNull(javaClass.getResourceAsStream("/scores/$name")).use { from -> from.readBytes() })
+        Uri.fromFile(it)
+    }
+
+    private fun seconds(wav: File) = (wav.length() - 44) / 2 / 44_100.0
+
+    private fun play(address: String) = sounds.resolveDataSpec(DataSpec(Uri.parse(address))).uri
+
+    @Test
+    fun `adds each kind of score without a song`() = runBlocking {
+        val guitarPro = lone.add(file("Harbour Steps.gp")).track
+        val musicXml = lone.add(file("Paper Boats.musicxml")).track
+        val text = lone.add(file("Harbour Steps.txt")).track
+        val pasted = lone.add(CHORD_TAB, " ").track
+        assertEquals(listOf("Harbour Steps", "Paper Boats", "Harbour Steps", "Untitled tab"), listOf(guitarPro, musicXml, text, pasted).map { it.title })
+        assertTrue(listOf(guitarPro, musicXml, text, pasted).all { it.isScoreOnly && !it.isMissing && it.durationMs > 0 })
+        val files = db.scoreDao().getAll().associate { it.trackId to it.file }
+        assertEquals(
+            listOf(ScoreKind.GuitarPro, ScoreKind.MusicXml, ScoreKind.Text, ScoreKind.Text),
+            listOf(guitarPro, musicXml, text, pasted).map { shelf.kindOf(files.getValue(it.id)) },
+        )
+        assertEquals(listOf(3, 2, 1), listOf(guitarPro, musicXml, text).map { shelf.countParts(files.getValue(it.id)) })
+
+        // The same file again is the same score, and comes back if it was removed.
+        db.trackDao().setRemoved(listOf(guitarPro.id), 5)
+        assertEquals(guitarPro, lone.add(file("Harbour Steps.gp")).track)
+        assertEquals(4, db.trackDao().getLibrary().size)
+        // Clearing up leaves their files be.
+        shelf.deleteUnused()
+        assertTrue(shelf.open(guitarPro) is OpenSheet)
+    }
+
+    @Test
+    fun `turns down what it can't play`() {
+        val pdf = File(context.cacheDir, "a.pdf").apply { writeText("%PDF-1.4") }
+        assertThrows(PagesAloneException::class.java) { runBlocking { lone.add(Uri.fromFile(pdf)) } }
+        assertThrows(Exception::class.java) { runBlocking { lone.add("only words", "") } }
+        assertEquals(0, runBlocking { db.trackDao().getAll().size })
+    }
+
+    @Test
+    fun `plays a score from its address, made once`() = runBlocking {
+        val track = lone.add(file("Harbour Steps.gp")).track
+        // Several can ask at once, such as the player and the drawing of its shape.
+        val files = List(3) { async(Dispatchers.IO) { sounds.of(track) } }.awaitAll()
+        assertEquals(1, files.distinct().size)
+        assertTrue("${seconds(files[0])} s", seconds(files[0]) in track.durationMs / 1000.0..track.durationMs / 1000.0 + 8)
+        val made = files[0].lastModified()
+        assertEquals(Uri.fromFile(files[0]), play(track.uri))
+        assertEquals(Uri.fromFile(files[0]), play("${sounds.address(track)}"))
+        assertTrue(files[0].lastModified() >= made)
+        assertNull(sounds.progress(track.id).first())
+        // Hearing one instrument keeps it.
+        val sheet = (shelf.open(track) as OpenSheet).sheet
+        shelf.sound(track.id, sheet, setOf(0), ScoreTiming(sheet.bars, emptyList())) {}
+        assertTrue(files[0].exists())
+
+        assertEquals("content://media/1", play("content://media/1").toString())
+        assertThrows(FileNotFoundException::class.java) { play("score:gone") }
+        Unit
+    }
+
+    @Test
+    fun `a new tuning makes a new sound of a text tab`() = runBlocking {
+        val track = lone.add(file("Harbour Steps.txt")).track
+        val before = sounds.address(track)
+        val first = sounds.of(track)
+        db.tuningDao().save(SongTuning(track.id, Tuning.read("38 45 50 55 59 64").toString()))
+        shelf.savePrefersSongTuning(track.id, true)
+        assertNotEquals(before, sounds.address(track))
+        val second = sounds.of(track)
+        assertNotEquals(first, second)
+        assertFalse("the old one is cleared away", first.exists())
+    }
+
+    @Test
+    fun `lets the player stop waiting`() {
+        val track = runBlocking { lone.add(file("Harbour Steps.gp")).track }
+        var thrown: Throwable? = null
+        val loader = thread { thrown = runCatching { play(track.uri) }.exceptionOrNull() }
+        Thread.sleep(50)
+        loader.interrupt()
+        loader.join(5_000)
+        assertFalse(loader.isAlive)
+        assertTrue("$thrown", thrown is InterruptedIOException)
+        // It asks again after a seek.
+        assertEquals("file", play(track.uri).scheme)
+    }
+
+    /** What the user made for a score, with a loop of bars 5 to 8. */
+    private suspend fun makeThingsFor(id: Long, sheet: Sheet) {
+        val timing = ScoreTiming(sheet.bars, emptyList())
+        val loop = timing.songRange(4..7)
+        db.trackDao().setFavourite(id, true)
+        db.practiceDao().save(Practice(id, speed = 60, bpm = 90, bpmChosen = true).withParts(listOf(loop)))
+        db.practiceDao().saveSection(Section(trackId = id, name = "Verse", startMs = loop.first, endMs = loop.last))
+        db.noteDao().save(Note(trackId = id, positionMs = loop.first, text = "Slide", createdAt = 1))
+        db.noteDao().save(Note(trackId = id, positionMs = null, text = "Capo", createdAt = 1))
+        db.tuningDao().save(SongTuning(id, capo = 2))
+        db.lyricsDao().saveAll(listOf(SavedLyrics(id, "[00:10.000]One", typed = true)))
+        db.chordsDao().save(SavedChords(id, "[]"))
+        db.playlistDao().create(Playlist(name = "Set", createdAt = 1), listOf(id))
+        db.playlistDao().create(Playlist(name = "Both", createdAt = 1), listOf(id, 100))
+    }
+
+    @Test
+    fun `gives a score its recording, lined up, with everything made for it`() = runBlocking {
+        val score = lone.add(file("Harbour Steps.gp")).track
+        val sheet = (shelf.open(score) as OpenSheet).sheet
+        val song = track(100, "Harbour Steps (live)", durationMs = score.durationMs + 6_000).also { db.trackDao().insert(it) }
+        makeThingsFor(score.id, sheet)
+
+        // The recording starts three seconds in.
+        val played = ScoreTiming(sheet.bars, listOf(BarMark(0, 3000.0)))
+        val wav = File(context.cacheDir, "take.wav")
+        sheet.play(context, sheet.parts.indices.toSet(), played, wav)
+        val sound = ByteBuffer.wrap(wav.readBytes()).order(ByteOrder.LITTLE_ENDIAN)
+        val frames = (sound.capacity() - 44) / 2
+        fun us(frame: Int) = frame * 1_000_000L / Sheet.SAMPLE_RATE
+        val strikes = OnsetBuilder(us(frames))
+        val notes = PitchBuilder(us(frames))
+        for (i in 0 until frames) {
+            val level = sound.getShort(44 + i * 2) / 32768f
+            strikes.add(us(i), level, Sheet.SAMPLE_RATE)
+            notes.add(us(i), level, Sheet.SAMPLE_RATE)
+        }
+        onsets = strikes.build()
+        pitches = notes.build()
+
+        assertTrue(lone.addRecording(checkNotNull(db.trackDao().get(score.id)), song))
+        val timing = ScoreTiming(sheet.bars, BarMark.read(checkNotNull(db.scoreDao().get(100)).marks))
+        assertEquals(3000.0, timing.songMs(0.0), 80.0)
+        val practice = checkNotNull(db.practiceDao().get(100))
+        assertEquals(timing.songRange(4..7), practice.loopStartMs!!..practice.loopEndMs!!)
+        assertEquals(Triple(60, Practice.USUAL_BPM, false), Triple(practice.speed, practice.bpm, practice.bpmChosen))
+        val section = db.practiceDao().observeSections(100).first().single()
+        assertEquals("Verse" to practice.loopStartMs, section.name to section.startMs)
+        val written = db.noteDao().observe(100).first()
+        assertEquals(listOf("Capo", "Slide"), written.map { it.text })
+        assertEquals(practice.loopStartMs!!.toDouble(), written[1].positionMs!!.toDouble(), 2.0)
+        assertEquals(timing.songMs(10_000.0), db.lyricsDao().get(100)!!.read()!!.lines.single().timeMs!!.toDouble(), 2.0)
+        assertEquals(2, db.tuningDao().get(100)?.capo)
+        assertTrue(db.chordsDao().get(100) != null && db.trackDao().get(100)!!.favourite)
+        for (playlist in db.playlistDao().getAll()) assertEquals(listOf(100L), db.playlistDao().trackIds(playlist.id))
+    }
+
+    @Test
+    fun `keeps the score's own time if it can't be lined up, and never replaces a song's score`() = runBlocking {
+        val score = lone.add(file("Harbour Steps.gp")).track
+        val sheet = (shelf.open(score) as OpenSheet).sheet
+        val song = track(100, durationMs = 200_000).also { db.trackDao().insert(it) }
+        makeThingsFor(score.id, sheet)
+        assertFalse(lone.addRecording(score, song))
+        val before = checkNotNull(db.practiceDao().get(score.id))
+        val after = checkNotNull(db.practiceDao().get(100))
+        assertEquals(before.loopStartMs to before.loopEndMs, after.loopStartMs to after.loopEndMs)
+        val other = lone.add(file("Paper Boats.musicxml")).track
+        assertThrows(HasScoreException::class.java) { runBlocking { lone.addRecording(other, song) } }
+        assertEquals(score.id, db.trackDao().get(score.id)?.id)
+    }
+}

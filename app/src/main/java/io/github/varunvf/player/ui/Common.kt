@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -68,6 +69,12 @@ fun CoverArt(
         return
     }
     val shape = modifier.size(size).clip(RoundedCornerShape(corner))
+    if (track?.isScoreOnly == true) {
+        Box(shape.background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+            Icon(EarshotIcons.Score, contentDescription = null, Modifier.size(size * 0.45f), tint = MaterialTheme.colorScheme.secondary)
+        }
+        return
+    }
     if (track != null && cover == null) {
         Box(shape.background(MaterialTheme.colorScheme.surfaceContainer)) // Still being read.
     } else if (track != null) {

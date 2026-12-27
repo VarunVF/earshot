@@ -33,7 +33,7 @@ data class AudioFormat(
 class SongFile(private val context: Context) {
 
     suspend fun format(track: Track): AudioFormat? {
-        if (track.isMissing) return null
+        if (track.isMissing || track.isScoreOnly) return null
         return runInterruptible(Dispatchers.IO) {
             val uri = track.uri.toUri()
             val tags = runCatching { readTags(uri) }.getOrNull()
@@ -77,7 +77,7 @@ class SongFile(private val context: Context) {
 
     /** Lyrics from an .lrc file next to the song if Android allows it, or else from inside the song. */
     suspend fun lyrics(track: Track): Lyrics? {
-        if (track.isMissing) return null
+        if (track.isMissing || track.isScoreOnly) return null
         val beside = withContext(Dispatchers.IO) {
             // Newer Android versions only let apps see audio files here, so this often finds nothing.
             runCatching {
@@ -106,7 +106,7 @@ class SongFile(private val context: Context) {
 
     /** The tempo and key in the song's tags, which mostly DJ and practice software writes. */
     suspend fun tempoAndKey(track: Track): TempoAndKey =
-        if (track.isMissing) TempoAndKey() else TempoAndKey.from(readMetadata(track.uri))
+        if (track.isMissing || track.isScoreOnly) TempoAndKey() else TempoAndKey.from(readMetadata(track.uri))
 
     private suspend fun readMetadata(uri: String): List<Metadata.Entry> = runCatching {
         MetadataRetriever.Builder(context, MediaItem.fromUri(uri)).build().use { retriever ->

@@ -2,7 +2,6 @@ package io.github.varunvf.player.data
 
 import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -54,8 +53,8 @@ class PlaylistRepository(private val context: Context, database: AppDatabase) {
             ?: throw IOException("Couldn't open the file")
 
         val parsed = M3u.parse(bytes)
-        val name = parsed.name ?: fileName(uri)?.substringBeforeLast('.')?.ifBlank { null } ?: "Imported playlist"
-        val matches = M3u.match(parsed.entries, tracks.getLibrary())
+        val name = parsed.name ?: fileName(context, uri)?.substringBeforeLast('.')?.ifBlank { null } ?: "Imported playlist"
+        val matches = M3u.match(parsed.entries, tracks.getLibrary().filterNot { it.isScoreOnly })
         val found = matches.filterNotNull()
         val notFound = parsed.entries.zip(matches).filter { it.second == null }
             .map { (entry, _) -> entry.label ?: entry.location.substringAfterLast('/').substringAfterLast('\\') }
@@ -67,14 +66,8 @@ class PlaylistRepository(private val context: Context, database: AppDatabase) {
     suspend fun exportM3u(name: String, songs: List<Track>, uri: Uri) = withContext(Dispatchers.IO) {
         // "wt" empties the file first, in case the user chose to replace a longer one.
         val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("Couldn't open the file")
-        out.use { it.write(M3u.write(name, songs).toByteArray()) }
+        out.use { it.write(M3u.write(name, songs.filterNot { it.isScoreOnly }).toByteArray()) }
     }
-
-    /** Null if the app that the file is in doesn't say. The playlist can do without. */
-    private fun fileName(uri: Uri): String? = runCatching {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { if (it.moveToFirst()) it.getString(0) else null }
-    }.getOrNull()
 
     companion object {
         private const val MAX_M3U_BYTES = 5 * 1024 * 1024

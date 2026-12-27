@@ -11,12 +11,14 @@ import io.github.varunvf.player.data.isPicture
 import io.github.varunvf.player.data.readUpTo
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.SequenceInputStream
 import java.security.DigestOutputStream
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +32,9 @@ class NotAllPicturesException : IOException("Only pictures can go together")
 
 /** It's a text tab, but none of it can be read. */
 class BrokenTabException(val skipped: TextTab.Skipped) : IOException("$skipped")
+
+/** It's a PDF or pictures, which have no notes to play, so they need a song. */
+class PagesAloneException : IOException("PDFs and pictures need a song")
 
 /** A song's tab or score, opened. */
 sealed interface OpenScore {
@@ -59,7 +64,7 @@ class ScoreShelf(
     suspend fun open(track: Track): OpenScore? = withContext(Dispatchers.Default) {
         val saved = scores.get(track.id) ?: return@withContext null
         if (saved.isPaged) return@withContext OpenPages(saved, pagesOf(saved))
-        runCatching { read(File(folder, saved.file).readBytes(), saved, track) }.getOrNull()
+        runCatching { read(File(folder, saved.file).readBytes(), saved, track.title) }.getOrNull()
     }
 
     private fun pagesOf(saved: SavedScore): ScorePages? =
@@ -68,6 +73,7 @@ class ScoreShelf(
     /** Copies in a picked file, or several pictures. Throws if it isn't a tab or score. */
     suspend fun add(track: Track, uris: List<Uri>): OpenScore = change {
         val pictures = uris.count { isPicture(context, it) }
+        if (pictures > 0 && track.isScoreOnly) throw PagesAloneException()
         if (uris.size > 1 && pictures < uris.size) throw NotAllPicturesException()
         if (pictures > 0) addPictures(track, uris.asSequence().map { PicturePages.read(context, it) }, ::turnsFor) else addFile(track, uris.single())
     }
@@ -95,24 +101,52 @@ class ScoreShelf(
         (context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't open the file")).use { file ->
             val start = file.readStart(ScorePages.START_BYTES)
             val whole = SequenceInputStream(start.inputStream(), file)
-            if (ScorePages.isPdf(start)) addPdf(track, whole) else addSheet(track, whole.readUpTo(BIGGEST))
+            if (ScorePages.isPdf(start)) {
+                if (track.isScoreOnly) throw PagesAloneException()
+                addPdf(track, whole)
+            } else addSheet(track, whole.readUpTo(BIGGEST))
         }
 
     /** Keeps a tab that was typed or pasted. Throws if there isn't one in it. */
     suspend fun add(track: Track, text: String): OpenScore = change { addSheet(track, text.toByteArray()) }
 
+    /**
+     * Keeps a score that has no song. [name] is for one that doesn't say what it's called. [place] is given what was read, and
+     * says which of the library's scores without a song it's for: a new one, or the one that has this file already.
+     */
+    suspend fun addAlone(uri: Uri, name: String, place: suspend (OpenSheet, sizeBytes: Long) -> Long): OpenSheet = change {
+        val file = (context.contentResolver.openInputStream(uri) ?: throw IOException("Couldn't open the file")).use { input ->
+            val start = input.readStart(ScorePages.START_BYTES)
+            if (ScorePages.isPdf(start) || isPicture(context, uri)) throw PagesAloneException()
+            SequenceInputStream(start.inputStream(), input).readUpTo(BIGGEST)
+        }
+        addAlone(file, name, place)
+    }
+
+    /** Like the other, for a tab that was typed or pasted. */
+    suspend fun addAlone(text: String, name: String, place: suspend (OpenSheet, sizeBytes: Long) -> Long): OpenSheet =
+        change { addAlone(text.toByteArray(), name, place) }
+
+    private suspend fun addAlone(file: ByteArray, name: String, place: suspend (OpenSheet, Long) -> Long): OpenSheet {
+        val fresh = read(file, SavedScore(0, nameOf(file)), name)
+        save(file)
+        val id = place(fresh, file.size.toLong())
+        val saved = scores.get(id) ?: fresh.saved.copy(trackId = id).also { scores.save(it) }
+        return OpenSheet(fresh.sheet, saved, fresh.text, fresh.tuning)
+    }
+
     private suspend fun addSheet(track: Track, file: ByteArray): OpenSheet {
         val known = scores.get(track.id)
         if (known?.file == nameOf(file)) {
             // The same one again, so its bars stay where they are. Android's own backup leaves files out, and this brings it back.
-            val opened = read(file, known, track)
+            val opened = read(file, known, track.title)
             save(file)
             return opened
         }
         val before = known?.takeIf { !it.isPaged }?.let { open(track) } as? OpenSheet
-        var fresh = read(file, SavedScore(track.id, nameOf(file)), track)
+        var fresh = read(file, SavedScore(track.id, nameOf(file)), track.title)
         // The choice of tuning stands for as long as the letters do.
-        if (before?.saved?.prefersSongTuning == true && before.tuning?.written == fresh.tuning?.written) fresh = read(file, fresh.saved.copy(prefersSongTuning = true), track)
+        if (before?.saved?.prefersSongTuning == true && before.tuning?.written == fresh.tuning?.written) fresh = read(file, fresh.saved.copy(prefersSongTuning = true), track.title)
         // Correcting a text tab doesn't move its bars.
         val same = before?.text != null && fresh.text != null && before.sheet.bars.size == fresh.sheet.bars.size
         val saved = if (same) fresh.saved.copy(marks = before.saved.marks, notation = before.saved.notation) else fresh.saved
@@ -253,14 +287,14 @@ class ScoreShelf(
         return name
     }
 
-    private suspend fun read(bytes: ByteArray, saved: SavedScore, track: Track): OpenSheet {
+    private suspend fun read(bytes: ByteArray, saved: SavedScore, title: String): OpenSheet {
         var text: String? = null
         var tuning: TabTuning? = null
-        val song = tunings.get(track.id)
+        val song = tunings.get(saved.trackId)
         val sheet = Sheet.read(bytes) {
             text = decodeText(bytes)
             tuning = TextTab.tuning(text, song, saved.prefersSongTuning)
-            TextTab.toAlphaTex(text, track.title, TEXT_TAB_BPM, tuning) ?: TextTab.skipped(text).firstOrNull()?.let { throw BrokenTabException(it) }
+            TextTab.toAlphaTex(text, title, TEXT_TAB_BPM, tuning) ?: TextTab.skipped(text).firstOrNull()?.let { throw BrokenTabException(it) }
         }
         return OpenSheet(sheet, saved, text, tuning)
     }
@@ -274,7 +308,7 @@ class ScoreShelf(
             val file = File(cache, name)
             if (!file.exists()) {
                 // Earlier ones were for other parts, or lined up differently, and they're big.
-                sounds(trackId).forEach { it.delete() }
+                sounds(trackId).filterNot { it.isWhole }.forEach { it.delete() }
                 val making = File(cache, "making-$name")
                 try {
                     sheet.play(context, parts, timing, making, onProgress) { ensureActive() }
@@ -286,11 +320,70 @@ class ScoreShelf(
             file
         }
 
+    /**
+     * What the sound of a whole score is called, for one that has no song. Changing the score or its tuning changes this.
+     * Null if there's no score that Earshot can play.
+     */
+    suspend fun wholeName(trackId: Long): String? {
+        val saved = scores.get(trackId)?.takeIf { !it.isPaged } ?: return null
+        // Only text tabs follow the song's tuning.
+        val tuning = if (kindOf(saved.file) == ScoreKind.Text) tunings.get(trackId) else null
+        return "$trackId$WHOLE${Integer.toHexString(Triple(saved.file, saved.prefersSongTuning, tuning).hashCode())}.wav"
+    }
+
+    /** The sound called [name], if it's been made. */
+    fun whole(name: String): File? = File(cache, name).takeIf { it.exists() }?.also { it.setLastModified(System.currentTimeMillis()) }
+
+    /** Makes the sound of a score that has no song, called [name], with all its parts at the score's own tempo. */
+    suspend fun makeWhole(track: Track, name: String, onProgress: (Float) -> Unit): File = withContext(Dispatchers.Default) {
+        val score = open(track) as? OpenSheet ?: throw FileNotFoundException("The score has gone")
+        val making = File(cache, "making-$name")
+        try {
+            val parts = score.sheet.parts.map { it.index }.toSet()
+            score.sheet.play(context, parts, ScoreTiming(score.sheet.bars, emptyList()), making, onProgress) { ensureActive() }
+            // They're big, so only the latest few are kept.
+            sounds(track.id).filter { it.isWhole }.forEach { it.delete() }
+            cache.listFiles().orEmpty().filter { it.isWhole }.sortedByDescending { it.lastModified() }.drop(MOST_WHOLE - 1).forEach { it.delete() }
+            val file = File(cache, name)
+            if (!making.renameTo(file)) throw IOException("Couldn't save the sound")
+            file
+        } finally {
+            making.delete()
+        }
+    }
+
+    private val File.isWhole get() = WHOLE in name && !name.startsWith("making-")
+
+    /** What kind of score a file is, from how it begins. Null if it isn't there. */
+    fun kindOf(file: String): ScoreKind? = when {
+        arePictures(file) -> ScoreKind.Pictures
+        isPagedName(file) -> ScoreKind.Pdf
+        else -> kinds[file] ?: runCatching { File(folder, file).inputStream().buffered().use(ScoreKind::of) }.getOrNull()?.also { kinds[file] = it }
+    }
+
+    /** By file, as files never change. */
+    private val kinds = ConcurrentHashMap<String, ScoreKind>()
+
+    /** How many instruments are in a score. Null if it can't be read. It takes a moment, so the answer is kept in the cache. */
+    suspend fun countParts(file: String): Int? = withContext(counting) {
+        if (isPagedName(file)) return@withContext null
+        val known = File(File(context.cacheDir, "part-counts").apply { mkdirs() }, file)
+        runCatching { known.readText().toInt() }.getOrNull() ?: runCatching {
+            val bytes = File(folder, file).readBytes()
+            if (kindOf(file) == ScoreKind.Text) 1 else Sheet.read(bytes).parts.size
+        }.getOrNull()?.also { count -> runCatching { known.writeText("$count") } }
+    }
+
+    private val counting = Dispatchers.IO.limitedParallelism(1)
+
     private val cache get() = File(context.cacheDir, "parts").apply { mkdirs() }
 
     private fun sounds(trackId: Long) = cache.listFiles { file -> file.name.startsWith("$trackId-") }.orEmpty().toList()
 
     companion object {
+        /** In the name of a sound that has all of a score's parts, for one that has no song. */
+        private const val WHOLE = "-all-"
+        private const val MOST_WHOLE = 8
         private const val BIGGEST = 20_000_000
 
         /** Enough for a scanned songbook. */

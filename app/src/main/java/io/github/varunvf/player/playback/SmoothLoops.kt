@@ -14,6 +14,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import io.github.varunvf.player.EarshotApp
 import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -165,7 +166,9 @@ class HeadRecorder(private val context: Context) {
                 super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
                     ?.let { RecordingSink(it, (startMs + LENGTH_MS) * 1000, result::complete) }
         }
-        val player = ExoPlayer.Builder(context, renderers).build()
+        val player = ExoPlayer.Builder(context, renderers).apply {
+            (context.applicationContext as? EarshotApp)?.let { setMediaSourceFactory(it.scoreSounds.sources(context)) }
+        }.build()
         try {
             player.addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {

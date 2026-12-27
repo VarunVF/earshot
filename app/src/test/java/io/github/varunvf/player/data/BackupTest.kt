@@ -14,6 +14,7 @@ import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.score.BarMark
 import io.github.varunvf.player.score.FakePdf
 import io.github.varunvf.player.score.FakePictures
+import io.github.varunvf.player.score.LoneScores
 import io.github.varunvf.player.score.Notation
 import io.github.varunvf.player.score.OpenPages
 import io.github.varunvf.player.score.OpenSheet
@@ -132,6 +133,23 @@ class BackupTest {
         assertEquals(listOf(SavedChords(tide.id, "[]", "G 3-2-0-0-3-3", hidesShapes = true)), newPhone.chordsDao().getAll())
         assertEquals(SavedLyrics(tide.id, "[00:01.250]One\nTwo", typed = true), newPhone.lyricsDao().get(tide.id))
         assertEquals(listOf(false, true), newPhone.lyricsDao().getAll().map { it.typed }.sorted())
+    }
+
+    @Test
+    fun `scores without a recording come back whole, and only once`() = runBlocking {
+        val file = File(context.cacheDir, "Harbour Steps.gp").also { file -> file.writeBytes(checkNotNull(javaClass.getResourceAsStream("/scores/Harbour Steps.gp")).use { it.readBytes() }) }
+        val score = LoneScores(context, oldPhone, oldScores, { null }, { null }).add(Uri.fromFile(file)).track
+        SongEditor(oldPhone).save(score.id, score.details.copy(title = "Steps"))
+        oldPhone.noteDao().save(Note(trackId = score.id, positionMs = 1000, text = "Slowly", createdAt = 1))
+        BackupRepository(context, oldPhone, settings, oldCovers, oldScores).backUp(uri)
+
+        val backup = BackupRepository(context, newPhone, settings, newCovers, newScores)
+        assertEquals(RestoreResult(songs = 1, missing = 0, playlists = 0, notes = 1), backup.restore(uri))
+        val restored = newPhone.trackDao().getLibrary().single()
+        assertEquals(Triple("Steps", score.uri, true), Triple(restored.title, restored.uri, restored.isScoreOnly))
+        assertTrue(newScores.open(restored) is OpenSheet)
+        backup.restore(uri)
+        assertEquals(1, newPhone.trackDao().getAll().size)
     }
 
     @Test

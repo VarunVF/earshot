@@ -165,6 +165,45 @@ class PracticeSessionTest {
     }
 
     @Test
+    fun practisesAScoreWithoutItsSong() = with(phone) {
+        openWithSongs()
+        tap("Scores")
+        see("No scores yet")
+        tap("Add a score")
+        see(containing("No song needed"))
+        copy(TAB)
+        tap("Paste a tab")
+        type("Morning riff") // The name comes first, above the tab that's been copied.
+        tap("Add")
+        see("Loop this bar", LONG_MS)
+        tap("Play")
+        see("Pause", LONG_MS)
+        seeNo("Getting its sound ready", LONG_MS)
+        pause(3_000)
+        picture("alone")
+        check("state=PLAYING" in shell("dumpsys media_session") || "state=3" in shell("dumpsys media_session")) { "Earshot isn't playing the score" }
+        tap("Loop this bar")
+        see("Stop looping")
+        tap("More options")
+        see("Add its recording")
+        see("Remove this score")
+        back()
+        back()
+        see("Morning riff")
+        see("No song · Text tab")
+        picture("scores")
+
+        // It becomes an ordinary song's score.
+        menu("Options for Morning riff", "Add its recording")
+        tap("Paper Boats")
+        see("Loop this bar", LONG_MS)
+        back()
+        see(containing("· Text tab"))
+        seeNo("Morning riff")
+        checkRunning()
+    }
+
+    @Test
     fun followsAScoreFile() = with(phone) {
         put("paper-boats.musicxml", DOWNLOADS)
         openWithSongs()

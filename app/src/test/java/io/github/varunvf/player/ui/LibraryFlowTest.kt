@@ -35,6 +35,7 @@ import io.github.varunvf.player.data.SortOrder
 import io.github.varunvf.player.data.FolderProvider
 import io.github.varunvf.player.data.track
 import io.github.varunvf.player.playback.PlaybackService
+import io.github.varunvf.player.score.CHORD_TAB
 import io.github.varunvf.player.ui.theme.EarshotTheme
 import java.io.File
 import kotlinx.coroutines.flow.first
@@ -90,6 +91,36 @@ class LibraryFlowTest {
     private fun scrollTo(text: String) {
         waitFor(hasScrollToNodeAction())
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(text))
+    }
+
+    @Test
+    fun `lists scores with and without a song, apart from the music`() {
+        tap("Scores")
+        waitFor("No scores yet")
+        val tab = CHORD_TAB
+        runBlocking {
+            app.scores.add(checkNotNull(app.database.trackDao().get(3)), tab)
+            app.loneScores.add(tab, "C chord")
+        }
+        waitFor("2 scores")
+        compose.onNodeWithText("No song · Text tab").assertIsDisplayed()
+        compose.onNodeWithText("Mira · Text tab").assertIsDisplayed()
+        // The one that was just added comes first.
+        assertEquals(listOf("C chord", "Lune"), order("Lune", "C chord"))
+        compose.onNodeWithContentDescription("Options for C chord").performClick()
+        compose.onNodeWithText("Add its recording").performClick()
+        waitFor(hasText("Choose the song that “C chord” is for", substring = true))
+        tap("Harbour")
+        waitFor(hasText("couldn't match this", substring = true))
+        assertEquals(true, runBlocking { app.database.scoreDao().get(2) } != null)
+        assertEquals(false, runBlocking { app.database.trackDao().getLibrary() }.any { it.isScoreOnly })
+    }
+
+    @Test
+    fun `a score without a song stays out of the songs`() {
+        runBlocking { app.loneScores.add(CHORD_TAB, "C chord") }
+        waitFor("3 songs")
+        compose.onNodeWithText("C chord").assertDoesNotExist()
     }
 
     /** Titles from top to bottom. */

@@ -107,6 +107,7 @@ import io.github.varunvf.player.data.SavedScore
 import io.github.varunvf.player.data.Section
 import io.github.varunvf.player.data.SongTuning
 import io.github.varunvf.player.data.Track
+import io.github.varunvf.player.data.details
 import io.github.varunvf.player.playback.SongClock
 import io.github.varunvf.player.score.CursorAt
 import io.github.varunvf.player.score.Notation
@@ -125,7 +126,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** A tab or score that follows a song. Practice mode is on meanwhile, set up as the song was last left. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: ScoreViewModel = viewModel(), onOpenTuner: (Track) -> Unit = {}) {
+fun ScoreScreen(
+    vm: MainViewModel,
+    trackId: Long,
+    onBack: () -> Unit,
+    scores: ScoreViewModel = viewModel(),
+    onAddRecording: (Track) -> Unit = {},
+    onOpenTuner: (Track) -> Unit = {},
+) {
     val practised = rememberPractisedSong(vm, trackId, onBack, onLeave = { scores.hear(null) })
     val back = practised.leave
     val song = practised.song
@@ -140,11 +148,22 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
     if (typing) {
         TabDialog(
             before = scores.text,
-            onDone = {
+            onDone = { text, _ ->
                 typing = false
-                scores.add(it)
+                scores.add(text)
             },
             onDismiss = { typing = false },
+        )
+    }
+    var naming by rememberSaveable { mutableStateOf(false) }
+    if (naming) {
+        NameDialog(
+            "Change its name",
+            confirm = "Save",
+            taken = emptyList(),
+            onConfirm = { vm.saveDetails(song.id, song.details.copy(title = it)) },
+            onDismiss = { naming = false },
+            initial = song.title,
         )
     }
     var liningUp by rememberSaveable { mutableStateOf(false) }
@@ -170,7 +189,20 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
                 actions = {
                     if (pages != null && wide) PageButtons(pages, settingTurns = liningUp) { liningUp = true }
                     TunerButton(vm, song, onOpenTuner)
-                    if (sheet != null || pages != null) {
+                    if (song.isScoreOnly) {
+                        OverflowMenu(
+                            listOfNotNull(
+                                if (sheet != null) "Add its recording" to { onAddRecording(song) } else null,
+                                "Change its name" to { naming = true },
+                                "Add to playlist" to { vm.addingToPlaylist = listOf(song) },
+                                if (scores.text != null) "Edit this tab" to { typing = true } else null,
+                                scores.tuning?.takeIf { it.differs && it.prefersSong }?.written?.let { "Use the tab's ${it.name}" to { scores.preferSongTuning(false) } },
+                                "Use another file" to choose,
+                                // Practice mode ends with it, which closes this screen.
+                                "Remove this score" to { vm.removeFromLibrary(listOf(song)) },
+                            ),
+                        )
+                    } else if (sheet != null || pages != null) {
                         OverflowMenu(
                             listOfNotNull(
                                 if (sheet != null) "Line up with the song" to { liningUp = true } else null,
@@ -209,17 +241,44 @@ fun ScoreScreen(vm: MainViewModel, trackId: Long, onBack: () -> Unit, scores: Sc
                     if (!wide) PageButtons(pages, settingTurns = liningUp, Modifier.fillMaxWidth()) { liningUp = true }
                     PageView(vm, scores, pages, settingTurns = liningUp)
                 }
+                sheet == null && song.isScoreOnly -> LostScore(choose)
                 sheet == null -> NoScore(scores.missing, choose, { picker.pick() }) { typing = true }
                 else -> {
                     if (scores.skipped.isNotEmpty()) SkippedRow(scores.skipped, onFix = { typing = true }) { scores.skipped = emptyList() }
                     scores.tuning?.let { TuningRow(vm, scores, song, it) }
                     Choices(scores)
-                    val made = scores.making
+                    val made = scores.making ?: scores.makingWhole
+                    if (scores.makingWhole != null) {
+                        Text(
+                            "Getting its sound ready",
+                            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     if (made != null) LinearProgressIndicator({ made }, Modifier.fillMaxWidth()) else if (scores.listening) LinearProgressIndicator(Modifier.fillMaxWidth())
                     Page(vm, scores, song)
                 }
             }
         }
+    }
+}
+
+/** Android's own backup brings a score back without its file. */
+@Composable
+private fun LostScore(onChoose: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text("This score's file isn't on this phone", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+        Text(
+            "Choose it again, or restore a backup that you saved with Earshot. Your notes and loops are still here.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        MainButton("Choose a file", onChoose)
     }
 }
 
@@ -293,11 +352,15 @@ private fun SkippedLines(skipped: List<TextTab.Skipped>, modifier: Modifier = Mo
     Text(shown.joinToString("\n"), modifier, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
 }
 
-/** For a tab from a website or a message. It starts with what's been copied, if that's a tab. */
+/**
+ * For a tab from a website or a message. It starts with what's been copied, if that's a tab. With [named], it has no song, so
+ * this asks what to call it.
+ */
 @Composable
-private fun TabDialog(before: String?, onDone: (String) -> Unit, onDismiss: () -> Unit) {
+fun TabDialog(before: String?, onDone: (text: String, name: String) -> Unit, onDismiss: () -> Unit, named: Boolean = false) {
     val clipboard = LocalClipboard.current
     var text by rememberSaveable { mutableStateOf(before.orEmpty()) }
+    var name by rememberSaveable { mutableStateOf("") }
     var tooLong by rememberSaveable { mutableStateOf(false) }
     // Cutting its end off would lose it without a word. A file can have a longer one, which can still be corrected.
     val change = { new: String ->
@@ -317,7 +380,25 @@ private fun TabDialog(before: String?, onDone: (String) -> Unit, onDismiss: () -
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(if (before == null) "Paste a tab" else "Edit this tab", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     TextButton(onClick = onDismiss) { Text("Cancel") }
-                    TextButton(onClick = { onDone(text) }, enabled = isTab) { Text(if (before == null) "Add" else "Save") }
+                    TextButton(onClick = { onDone(text, name) }, enabled = isTab) { Text(if (before == null) "Add" else "Save") }
+                }
+                if (named) {
+                    BasicTextField(
+                        name,
+                        { name = it },
+                        Modifier
+                            .fillMaxWidth()
+                            .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(14.dp))
+                            .padding(12.dp)
+                            .semantics { contentDescription = "Name" },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        decorationBox = { field ->
+                            if (name.isEmpty()) Text("Name, such as the song it's from", color = MaterialTheme.colorScheme.outline)
+                            field()
+                        },
+                    )
                 }
                 Text(
                     "It needs bar lines, and four beats in each bar unless it says something like 3/4. Notes last as long as the space after them.",
@@ -374,7 +455,8 @@ private fun Choices(scores: ScoreViewModel) {
         if (part.hasTab) {
             Choice(label(scores.notation), Notation.entries.map { label(it) to { scores.pickNotation(it) } }, "Notation")
         }
-        Hear(scores, sheet.parts)
+        // With one instrument and no recording, there's nothing else to hear.
+        if (!scores.isAlone || sheet.parts.size > 1) Hear(scores, sheet.parts)
     }
 }
 
@@ -382,24 +464,27 @@ private fun Choices(scores: ScoreViewModel) {
 @Composable
 private fun Hear(scores: ScoreViewModel, parts: List<Part>) {
     var open by remember { mutableStateOf(false) }
-    val heard = scores.hearing
+    val alone = scores.isAlone
+    val all = parts.map { it.index }.toSet()
+    val heard = scores.hearing ?: if (alone) all else null
     val shown = "Hear: ${hearingLabel(heard, parts)}"
     Box {
         FilterChip(
-            selected = heard != null,
+            selected = scores.hearing != null,
             onClick = { open = true },
             label = { Text(shown, maxLines = 1) },
             trailingIcon = { Icon(EarshotIcons.Down, contentDescription = null) },
         )
         DropdownMenu(open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(
-                text = { Text("The recording") },
-                leadingIcon = { RadioButton(heard == null, onClick = null) },
-                onClick = { scores.hear(null); open = false },
-            )
-            HorizontalDivider()
+            if (!alone) {
+                DropdownMenuItem(
+                    text = { Text("The recording") },
+                    leadingIcon = { RadioButton(heard == null, onClick = null) },
+                    onClick = { scores.hear(null); open = false },
+                )
+                HorizontalDivider()
+            }
             if (parts.size > 1) {
-                val all = parts.map { it.index }.toSet()
                 DropdownMenuItem(
                     text = { Text("All instruments") },
                     leadingIcon = { Checkbox(heard == all, onCheckedChange = null) },

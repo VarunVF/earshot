@@ -152,7 +152,7 @@ abstract class AppDatabase : RoomDatabase() {
                     toFind.createNewFile()
                     db.execSQL(
                         "UPDATE tracks SET uri = '$MISSING_PREFIX' || id, source = '$SOURCE_MEDIASTORE', mediaStoreId = NULL " +
-                            "WHERE uri NOT LIKE '$MISSING_PREFIX%'",
+                            "WHERE uri NOT LIKE '$MISSING_PREFIX%' AND source != '$SOURCE_SCORE'", // These have no file to find.
                     )
                     here.writeText("$number")
                 }

@@ -208,13 +208,21 @@ class Phone : TestRule {
         return thing.visibleBounds == before
     }
 
-    /** Scrolls down, and then up, until something has these [words]. */
+    /** Scrolls down, up, and then along a row such as the Library's, until something has these [words]. */
     fun scrollTo(words: String) {
         for (direction in listOf(Direction.DOWN, Direction.UP)) {
             repeat(MOST_SCROLLS) {
                 if (isShown(words)) return
                 val list = device.findObjects(By.pkg(app).scrollable(true)).maxByOrNull { it.visibleBounds.height() } ?: return
                 try { list.scroll(direction, 0.6f) } catch (_: StaleObjectException) { }
+                pause(SETTLE_MS)
+            }
+        }
+        for (direction in listOf(Direction.RIGHT, Direction.LEFT)) {
+            repeat(MOST_SLIDES) {
+                if (isShown(words)) return
+                val row = device.findObjects(By.pkg(app).scrollable(true)).minByOrNull { it.visibleBounds.height() } ?: return
+                try { row.scroll(direction, 0.6f) } catch (_: StaleObjectException) { }
                 pause(SETTLE_MS)
             }
         }
@@ -281,6 +289,7 @@ class Phone : TestRule {
         private const val SETTLE_MS = 700L
         private const val STILL_MS = 300L
         private const val MOST_SCROLLS = 12
+        private const val MOST_SLIDES = 3
 
         /** Words above which a chord can go have a space after them, which nobody sees. */
         fun exactly(words: String): Pattern = Pattern.compile(Pattern.quote(words) + "\\s?")

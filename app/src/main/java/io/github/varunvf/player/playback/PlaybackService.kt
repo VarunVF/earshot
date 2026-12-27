@@ -69,6 +69,7 @@ class PlaybackService : MediaLibraryService() {
         super.onCreate()
         val renderers = PreciseRenderers(this) { app.practice.state.value != null }
         player = ExoPlayer.Builder(this, renderers)
+            .setMediaSourceFactory(app.scoreSounds.sources(this))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)

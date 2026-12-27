@@ -52,11 +52,14 @@ import io.github.varunvf.player.playback.PedalAction
 import io.github.varunvf.player.playback.PlayerConnection
 import io.github.varunvf.player.playback.StageOptions
 import io.github.varunvf.player.playback.trySave
+import io.github.varunvf.player.score.HasScoreException
+import io.github.varunvf.player.score.LoneScores
 import io.github.varunvf.player.tuner.TunerSettings
 import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -93,8 +96,23 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
         combine(library.allTracks, settings.songSort) { tracks, order ->
             Sorted(order, LibraryViews.sortSongs(tracks, order))
         }.inBackground(SongSort.Title)
+
+    /** Every score, with or without a song. Null until they've been read. */
+    val scores: StateFlow<Sorted<SongSort, ScoreEntry>?> =
+        combine(library.allTracks, earshot.database.scoreDao().observeAll(), settings.scoreSort) { tracks, scores, order ->
+            val files = scores.associate { it.trackId to it.file }
+            Sorted(order, sortScores(tracks.mapNotNull { track -> files[track.id]?.let { ScoreEntry(track, it, earshot.scores.kindOf(it)) } }, order))
+        }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    fun setScoreSort(order: SortOrder<SongSort>) {
+        viewModelScope.launch { settings.setScoreSort(order) }
+    }
+
+    suspend fun countParts(file: String): Int? = earshot.scores.countParts(file)
+
     private val groups = GroupKind.entries.associateWith { kind ->
-        val grouped = library.allTracks.map {
+        val grouped = library.allTracks.map { all ->
+            val it = all.filterNot { track -> track.isScoreOnly }
             when (kind) {
                 GroupKind.Albums -> LibraryViews.albums(it)
                 GroupKind.Artists -> LibraryViews.artists(it)
@@ -202,6 +220,90 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
 
     /** The song whose score is about to open. */
     var openingScore by mutableStateOf<Long?>(null)
+
+    fun openScore(track: Track) {
+        player.prepareSong(track)
+        openingScore = track.id
+    }
+
+    /** A score without a recording that the user is about to choose one for. */
+    var openingRecordings by mutableStateOf<Long?>(null)
+
+    /** Reading a new score. */
+    var addingScore by mutableStateOf(false)
+        private set
+
+    fun addScore(uri: Uri) = addScore(NOT_A_SCORE) { earshot.loneScores.add(uri) }
+
+    fun addScore(text: String, name: String) = addScore(NO_TAB) { earshot.loneScores.add(text, name) }
+
+    /** Adds a score that has no song, and opens it. */
+    private fun addScore(problem: String, add: suspend () -> LoneScores.Added) {
+        if (addingScore) return
+        viewModelScope.launch {
+            addingScore = true
+            try {
+                val added = add()
+                openScore(added.track)
+                if (added.skipped.isNotEmpty()) message = "Some lines were left out. To fix them, open the menu and choose Edit this tab"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                message = scoreProblem(e, problem)
+            } catch (e: OutOfMemoryError) {
+                message = scoreProblem(e, problem)
+            } finally {
+                addingScore = false
+            }
+        }
+    }
+
+    /** Listening to a song, to line a score up with it. */
+    var addingRecording by mutableStateOf(false)
+        private set
+
+    /** Uses a file from the phone, which joins the library if it isn't there. */
+    fun addRecording(scoreId: Long, uri: Uri, onDone: () -> Unit) = addRecording(scoreId, onDone) {
+        library.songAt(uri)?.takeIf { !it.isOutside } ?: run {
+            library.addPickedFiles(listOf(uri))
+            earshot.database.trackDao().getByUri(uri.toString())
+        }
+    }
+
+    fun addRecording(scoreId: Long, song: Track, onDone: () -> Unit) = addRecording(scoreId, onDone) { song }
+
+    /** Gives a score without a recording to a song, then opens it there. */
+    private fun addRecording(scoreId: Long, onDone: () -> Unit, find: suspend () -> Track?) {
+        if (addingRecording) return
+        viewModelScope.launch {
+            addingRecording = true
+            try {
+                val score = earshot.database.trackDao().get(scoreId) ?: return@launch
+                val song = find()
+                if (song == null) {
+                    message = "Earshot can't play that file"
+                    return@launch
+                }
+                val linedUp = earshot.loneScores.addRecording(score, song)
+                onDone()
+                player.removeSongs(setOf(scoreId))
+                library.removeTracks(listOf(scoreId))
+                openScore(song)
+                message = if (linedUp) "Lined up with the song. Check that the line is on the beat"
+                else "Earshot couldn't match this to the song. To line it up by hand, open the menu"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: HasScoreException) {
+                message = "That song already has a score. Remove it first, or choose another song"
+            } catch (_: TooManyFilesException) {
+                message = "Android won't let Earshot keep any more files that are picked one by one. Add the song's folder instead"
+            } catch (_: Exception) {
+                message = "Earshot couldn't add the recording"
+            } finally {
+                addingRecording = false
+            }
+        }
+    }
 
     /** The song whose chord sheet is about to open. */
     var openingChords by mutableStateOf<Long?>(null)
@@ -371,8 +473,9 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
         player.removeSongs(ids.toSet())
         viewModelScope.launch {
             library.removeTracks(ids)
-            val text = tracks.singleOrNull()?.let { "Removed “${it.title}”. Its file is still on your phone" }
-                ?: "Removed ${songCount(tracks.size)}. The files are still on your phone"
+            val alone = tracks.all { it.isScoreOnly }
+            val text = tracks.singleOrNull()?.let { "Removed “${it.title}”" + if (alone) "" else ". Its file is still on your phone" }
+                ?: ("Removed ${songCount(tracks.size)}" + if (alone) "" else ". The files are still on your phone")
             undo = Undo(text) { bringBack(tracks) }
             message = text
         }
@@ -748,7 +851,7 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
         }
     }
 
-    suspend fun tempoAndKey(track: Track): TempoAndKey = earshot.songFiles.tempoAndKey(track)
+    suspend fun tempoAndKey(track: Track): TempoAndKey = earshot.tempoAndKey(track)
 
     fun songShape(track: Track): Flow<SongShape> = earshot.waveforms.shape(track)
 

@@ -33,7 +33,7 @@ class CoverLoader(private val context: Context, private val custom: CustomCovers
 
     suspend fun load(track: Track, size: CoverSize): Cover {
         cached(track, size)?.let { return it }
-        if (track.isMissing && track.cover == null) return Cover(null)
+        if ((track.isMissing || track.isScoreOnly) && track.cover == null) return Cover(null)
         return withContext(readers) {
             cached(track, size) ?: Cover(chosen(track, size) ?: read(track, size)).also { cache.put(key(track, size), it) }
         }
