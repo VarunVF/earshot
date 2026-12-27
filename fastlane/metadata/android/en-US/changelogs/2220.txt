@@ -1,0 +1,10 @@
+Playing, practice and stage mode work in more cases.
+
+- "End here" always starts the loop. Now and then the song played on
+- The screen stays on between a score or stage mode and the tuner
+- Unplugging headphones stops the wait before a loop, too
+- "The end of this song" also stops a loop
+- Practice starts a song again that was over
+- Songs that can't be played are named
+- Stage mode keeps each song's settings after Android closes Earshot
+- Removing missing songs keeps your place in the queue

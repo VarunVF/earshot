@@ -414,7 +414,7 @@ class ScoreViewModel(app: Application) : EarshotViewModel(app) {
                 // The user may be picking several.
                 delay(SETTLE_MS)
                 val file = withContext(desk) { shelf.sound(track.id, sheet, chosen, timing) { making = it } }
-                earshot.practice.hear(file.toUri())
+                earshot.practice.hear(file.toUri(), track.id)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

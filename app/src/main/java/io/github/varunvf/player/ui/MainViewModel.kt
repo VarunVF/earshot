@@ -247,7 +247,7 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
             earshot.queues.kept.collect { message = "Kept your queue “$it”. It's under Queue" }
         }
         viewModelScope.launch {
-            player.failures.collect {
+            earshot.unplayable.collect {
                 val why = if (player.state.value.outside == null) "Its file may have been moved or deleted" else "Earshot may not know this kind of file"
                 message = "Couldn't play $it. $why"
             }
@@ -272,6 +272,9 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
             } finally {
                 importing = false
             }
+            // Folders that were turned off take their songs out of the queue too.
+            val left = library.allTracks.first().mapTo(HashSet()) { it.id }
+            player.removeSongs(player.queue.value.filterTo(HashSet()) { it != PlayerConnection.OUTSIDE_ID && it !in left })
             // The import read every file's details, so there's nothing left to fill in.
             trySave { settings.setTrackDetailsFilled() }
             clearReview()
@@ -346,6 +349,7 @@ class MainViewModel(app: Application) : EarshotViewModel(app) {
     fun removeMissing() {
         val current = review ?: return
         viewModelScope.launch {
+            player.removeSongs(current.missing.mapTo(HashSet()) { it.id })
             library.removeMissing(current.missing.map { it.id })
             review = current.copy(missing = emptyList())
             message = "Removed ${songCount(current.missing.size)}"

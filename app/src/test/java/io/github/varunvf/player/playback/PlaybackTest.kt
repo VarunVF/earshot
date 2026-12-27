@@ -251,6 +251,56 @@ class PlaybackTest {
     }
 
     @Test
+    fun `loops when the music has just passed the end that's set`() {
+        load(songs[1])
+        startPractice()
+        val leftAt = ArrayList<Long>()
+        player.addListener(object : Player.Listener {
+            override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+                leftAt += old.positionMs
+            }
+        })
+        player.play()
+        until { player.currentPosition > 6_000 }
+        practice.change { it.copy(loopStartMs = 1_000) }
+        practice.change { it.copy(loopEndMs = player.currentPosition - 20) }
+        until { practice.state.value?.repeatsDone == 1 }
+        assertTrue("It played on to $leftAt", leftAt.first() < 90_000)
+        assertTrue(player.playWhenReady)
+
+        // Nothing plays on from behind the end after a pause, either.
+        player.pause()
+        val at = player.currentPosition
+        practice.change { it.copy(loopStartMs = 0, loopEndMs = at) }
+        assertEquals(0L, player.currentPosition)
+        assertEquals(false, player.playWhenReady)
+    }
+
+    @Test
+    fun `another part that ended a moment ago starts without counting a repeat`() {
+        load(songs[1])
+        startPractice()
+        player.play()
+        until { player.currentPosition > 6_000 }
+        practice.change { it.copy(loopStartMs = 1_000, loopEndMs = player.currentPosition - 20) }
+        assertEquals(1_000L, player.currentPosition)
+        assertEquals(0, practice.state.value?.repeatsDone)
+    }
+
+    @Test
+    fun `remembers the repeat it makes when the end is set behind the music`() {
+        load(songs[1])
+        startPractice()
+        practice.change { it.copy(trainer = true) }
+        player.play()
+        until { player.currentPosition > 6_000 }
+        practice.change { it.copy(loopStartMs = 1_000) }
+        practice.change { it.copy(loopEndMs = player.currentPosition - 20) }
+        assertEquals(1, practice.state.value?.repeatsDone)
+        assertEquals(1, read { practice.last(2) }?.repeatsDone)
+    }
+
+    @Test
     fun repeatsTheWholeSongWithoutALoopThenLetsTheNextOnePlayNormally() {
         load(songs[0], songs[1])
         startPractice()
@@ -747,5 +797,91 @@ class PlaybackTest {
         read { queues.start("Morning", asNew = true) }
         load(songs[2])
         waitFor(listOf("Morning" to listOf(3L))) { db.queueDao().getAll().map { it.name to db.queueDao().songIds(it.id) } }
+    }
+
+    @Test
+    fun `practice starts a song again that was over`() {
+        load(songs[0])
+        practice.attach(player)
+        player.seekTo(9_900)
+        player.play()
+        until { player.playbackState == Player.STATE_ENDED }
+        practice.start()
+        until { practice.state.value != null }
+        practice.play()
+        until { player.isPlaying }
+    }
+
+    @Test
+    fun `the end of a loop does for a timer that waits for the end of the song`() {
+        load(songs[0])
+        startPractice()
+        practice.change { it.copy(loopStartMs = 1_000, loopEndMs = 2_000) }
+        var asked = false
+        practice.isLastRepeat = { true.also { asked = true } }
+        practice.goToLoopStart()
+        practice.play()
+        until { asked && !player.playWhenReady }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(player.playWhenReady)
+    }
+
+    @Test
+    fun `a part that was made too late does not take another song's place`() {
+        load(songs[0], songs[1])
+        practice.attach(player)
+        player.seekToNextMediaItem()
+        practice.hear(Uri.parse(song(9, 10).uri), trackId = 1)
+        assertEquals(songs[1].uri, player.currentMediaItem?.localConfiguration?.uri.toString())
+    }
+
+    /** Each second counts as ten, so that nothing looks skipped past, and each time a song is heard has its own start. */
+    private fun countingKeeper(heard: MutableList<Hearing>): PlaybackKeeper {
+        var time = 0L
+        var starts = 0L
+        return PlaybackKeeper(player, queues, scope, onPlayed = {}, onHeard = { heard += it }, onTick = { ticks++ }, clock = { time += 10_000; time }, now = { ++starts })
+    }
+
+    private var ticks = 0
+
+    /** Until the keeper has noticed that music plays, however far the player has got by then. */
+    private fun hearSome() {
+        val before = ticks
+        until { ticks > before }
+    }
+
+    @Test
+    fun `hearing a part does not count the song again`() {
+        val heard = ArrayList<Hearing>()
+        val keeper = countingKeeper(heard)
+        player.addListener(keeper)
+        load(song(8, 600)) // Long enough not to end before the main thread hears that it plays.
+        practice.attach(player)
+        player.play()
+        hearSome()
+        val part = Uri.parse(song(9, 600).uri)
+        practice.hear(part)
+        until { player.currentMediaItem?.localConfiguration?.uri == part }
+        hearSome()
+        keeper.release()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, heard.map { it.startedAt }.distinct().size)
+    }
+
+    @Test
+    fun `a song that is in the queue twice counts twice`() {
+        val heard = ArrayList<Hearing>()
+        val keeper = countingKeeper(heard)
+        player.addListener(keeper)
+        val song = song(8, 600)
+        load(song, song)
+        player.play()
+        hearSome()
+        player.seekToNextMediaItem()
+        until { player.currentMediaItemIndex == 1 }
+        hearSome()
+        keeper.release()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, heard.map { it.startedAt }.distinct().size)
     }
 }

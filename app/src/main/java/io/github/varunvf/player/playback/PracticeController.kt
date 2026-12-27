@@ -76,6 +76,9 @@ class PracticeController(
     /** Whether the sleep timer has run out, asked when the music would go on by itself. Asking also turns the timer off. */
     var isTimeToSleep: () -> Boolean = { false }
 
+    /** Whether the music should stop instead of repeating, as the user wants it to at the end of the song. Asking also turns that off. */
+    var isLastRepeat: () -> Boolean = { false }
+
     /** Keeps the phone awake with the screen off. The player only does so while it plays, not in the wait before a loop. */
     var stayAwake: (Boolean) -> Unit = {}
 
@@ -96,9 +99,16 @@ class PracticeController(
     private var swapping = false
     private val startMusic = Runnable {
         setCountingIn(false)
-        if (!isTimeToSleep()) player?.play()
+        if (!isTimeToSleep()) startPlayer()
     }
     private val startCountIn = Runnable { countIn() }
+    private val repeatIfPassed = Runnable {
+        val end = _state.value?.practice?.loopEndMs ?: return@Runnable
+        if ((player?.currentPosition ?: 0) <= end) return@Runnable
+        endLoop()
+        // The player may be about to tell of the end after all, which would make a second repeat.
+        watchLoopEnd()
+    }
 
     /** With [smooth], loops go back to their start without a pause. */
     fun attach(player: ExoPlayer, smooth: SmoothLoops? = null) {
@@ -232,9 +242,17 @@ class PracticeController(
             tempoFrom = if (newTempo) TempoFrom.User else old.tempoFrom,
         )
         applySpeed()
+        save(new) // Going back below saves the repeat that it counts, which has to come after this.
+        // The player only tells of an end that's still to come. One that's set where the music is now can be behind it
+        // already, and the song would play on to its very end.
+        val end = new.loopEndMs?.takeIf { it != old.practice.loopEndMs }
+        val past = if (end == null) null else player?.let { it.currentPosition - end }
+        // It has just been played once, unless it's another part altogether.
+        val samePart = new.loopStartMs == old.practice.loopStartMs && new.parts == old.practice.parts
+        if (past != null && past in 0..JUST_PASSED_MS) if (samePart) endLoop() else goToLoopStart()
         watchLoopEnd()
+        if (past != null && past in -NEARLY_THERE_MS until 0) handler.postDelayed(repeatIfPassed, NEARLY_THERE_MS)
         if (newTempo || heard == null && new.loopStartMs != old.practice.loopStartMs) findBeats()
-        save(new)
     }
 
     /** Takes the speed trainer back to the speed it starts from. */
@@ -253,8 +271,12 @@ class PracticeController(
         player?.seekTo(practice.loopStartMs ?: 0)
     }
 
-    /** Plays [sound] in place of the song's recording, from the same moment. Null brings the recording back. */
-    fun hear(sound: Uri?) {
+    /**
+     * Plays [sound] in place of the song's recording, from the same moment. Null brings the recording back. It takes a
+     * while to make a sound, so another song than [trackId] may be on by now.
+     */
+    fun hear(sound: Uri?, trackId: Long? = null) {
+        if (trackId != null && trackId != currentTrackId()) return
         val player = player ?: return
         val item = player.currentMediaItem ?: return
         val uri = sound ?: item.requestMetadata.mediaUri ?: return
@@ -291,13 +313,20 @@ class PracticeController(
 
     private fun playOn() {
         val state = _state.value
-        val player = player ?: return
         if (state == null || state.practice.countInBeats == 0) {
-            player.play()
+            startPlayer()
             return
         }
         cancelCountIn()
         countIn()
+    }
+
+    /** By itself, the player does nothing once its last song is over, or after one that it couldn't play. */
+    private fun startPlayer() {
+        val player = player ?: return
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(_state.value?.practice?.loopStartMs ?: 0)
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        player.play()
     }
 
     /** Goes back for another try, without counting the repeat that went wrong. */
@@ -362,7 +391,7 @@ class PracticeController(
         applySpeed()
         if (practice.trainer) save(practice)
         val gapMs = state.practice.gapMs
-        val sleeps = isTimeToSleep()
+        val sleeps = isTimeToSleep() || isLastRepeat()
         if (sleeps || state.practice.countInBeats > 0 || gapMs > 0) player.pause()
         jumpTo(state.practice.loopStartMs ?: 0)
         prepareJumps()
@@ -376,6 +405,7 @@ class PracticeController(
     }
 
     private fun forgetPartEnds() {
+        handler.removeCallbacks(repeatIfPassed)
         partEnds.forEach { it.cancel() }
         partEnds.clear()
     }
@@ -393,8 +423,12 @@ class PracticeController(
         for ((part, next) in parts.zipWithNext()) tellMeAt(player, part.last) { jumpTo(next.first) }
         val end = parts.lastOrNull()?.last ?: practice.loopEndMs ?: return
         if (player.duration != C.TIME_UNSET && end >= player.duration) return
+        tellMeAt(player, end) { endLoop() }
+    }
+
+    private fun endLoop() {
         // Someone may have paused the music at the very moment that it got there.
-        tellMeAt(player, end) { if (player.playWhenReady) repeat() else goToLoopStart() }
+        if (player?.playWhenReady == true) repeat() else goToLoopStart()
     }
 
     private fun jumpTo(positionMs: Long) {
@@ -415,8 +449,8 @@ class PracticeController(
         val last = end(parts.last())
         val back = SmoothLoops.Jump(last, parts.first().first, end(parts.first()), parametersFor(practice, practice.speedAfter(state.repeatsDone + 1)))
         jumpBack = back
-        // The sleep timer may want to stop at the end of the song.
-        smooth.set(if (pauses || last == null && stopAfterSong) jumps else jumps + back)
+        // The sleep timer may want to stop here.
+        smooth.set(if (pauses || stopAfterSong) jumps else jumps + back)
     }
 
     private fun tellMeAt(player: ExoPlayer, positionMs: Long, action: () -> Unit) {
@@ -459,9 +493,15 @@ class PracticeController(
 
         private const val TOUCHING_MS = 50
 
-        /** Moves the start of the loop, but no further than just before its end. */
-        fun Practice.startingAt(ms: Long): Practice =
-            copy(loopStartMs = ms.coerceAtMost((loopEndMs ?: Long.MAX_VALUE) - SHORTEST_LOOP_MS).coerceAtLeast(0))
+        /** How far behind the music the end of the loop can be set for the music to go back at once. */
+        private const val JUST_PASSED_MS = 2_000L
+
+        /** When the end is set only just ahead of the music, how long the player gets to notice that it's there. */
+        private const val NEARLY_THERE_MS = 100L
+
+        /** Moves the start of the loop, but no further than just before its end. A song of 0 ms is one whose length isn't known. */
+        fun Practice.startingAt(ms: Long, durationMs: Long): Practice =
+            copy(loopStartMs = ms.coerceAtMost((loopEndMs ?: durationMs.takeIf { it > 0 } ?: Long.MAX_VALUE) - SHORTEST_LOOP_MS).coerceAtLeast(0))
 
         /** Moves the end of the loop, but no further back than just after its start. */
         fun Practice.endingAt(ms: Long, durationMs: Long): Practice =

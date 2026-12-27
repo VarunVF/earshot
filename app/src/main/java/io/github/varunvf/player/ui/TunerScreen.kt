@@ -41,7 +41,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,7 +56,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
@@ -78,8 +76,8 @@ import io.github.varunvf.player.tuner.Microphone
 import io.github.varunvf.player.tuner.Notes
 import io.github.varunvf.player.tuner.PitchSmoother
 import io.github.varunvf.player.tuner.Reading
-import io.github.varunvf.player.tuner.TunerSettings
 import io.github.varunvf.player.tuner.Transposition
+import io.github.varunvf.player.tuner.TunerSettings
 import io.github.varunvf.player.tuner.Tuning
 import java.util.Locale
 import kotlinx.coroutines.flow.Flow
@@ -108,11 +106,7 @@ fun TunerScreen(vm: MainViewModel, songId: Long?, onBack: () -> Unit, listen: ((
             allowed = ContextCompat.checkSelfPermission(context, MICROPHONE) == PackageManager.PERMISSION_GRANTED
         }
     }
-    val view = LocalView.current
-    DisposableEffect(view) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
+    KeepScreenOn()
     val saved by vm.tuner.collectAsStateWithLifecycle()
 
     val settings = saved

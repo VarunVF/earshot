@@ -2,14 +2,12 @@ package io.github.varunvf.player.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.varunvf.player.data.Track
 
@@ -44,10 +42,6 @@ fun rememberPractisedSong(vm: MainViewModel, trackId: Long, onBack: () -> Unit, 
     }
     BackHandler { leave() }
     LaunchedEffect(over) { if (over && shown.value) leave() else if (!over) shown.value = true }
-    val view = LocalView.current
-    DisposableEffect(view) {
-        view.keepScreenOn = true
-        onDispose { view.keepScreenOn = false }
-    }
+    KeepScreenOn()
     return PractisedSong(song, leave)
 }

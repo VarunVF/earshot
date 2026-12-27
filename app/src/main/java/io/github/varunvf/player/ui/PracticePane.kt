@@ -171,7 +171,7 @@ private fun LoopTools(vm: MainViewModel, track: Track, state: PracticeState, sec
                 sections = sections,
                 current = playingSection(sections, parts, position),
                 onSeek = vm.player::seekTo,
-                onMoveStart = { at -> change { it.startingAt(at) } },
+                onMoveStart = { at -> change { it.startingAt(at, track.durationMs) } },
                 onMoveEnd = { at -> change { it.endingAt(at, track.durationMs) } },
                 modifier = Modifier.padding(top = 6.dp, bottom = 4.dp),
             )
@@ -210,8 +210,8 @@ private fun LoopTools(vm: MainViewModel, track: Track, state: PracticeState, sec
                         // Starting after the old end means a new loop, so the end has to be set again.
                         change { it.copy(loopStartMs = at) }
                     },
-                    onStep = { by -> change { it.startingAt((it.loopStartMs ?: 0) + by * NUDGE_MS) } },
-                    onSet = { at -> change { it.startingAt(at) } },
+                    onStep = { by -> change { it.startingAt((it.loopStartMs ?: 0) + by * NUDGE_MS, track.durationMs) } },
+                    onSet = { at -> change { it.startingAt(at, track.durationMs) } },
                     modifier = modifier,
                 )
             },

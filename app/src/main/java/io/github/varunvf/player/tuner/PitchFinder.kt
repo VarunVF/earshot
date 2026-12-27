@@ -161,7 +161,7 @@ class NoteFollower(sampleRate: Int, strings: Tuning? = null, a: Int = 440) {
         samples += new.size
         if (samples < window.size) return null
         val found = finder.find(window)
-        room = min(room * ROOM_CREEP, finder.level)
+        room = min(room * ROOM_CREEP, finder.level).coerceAtLeast(QUIETEST_ROOM)
         if (found == null) {
             recent.clear()
             return null
@@ -185,6 +185,9 @@ class NoteFollower(sampleRate: Int, strings: Tuning? = null, a: Int = 440) {
 
         /** Doubles in about 12 seconds, at 20 readings a second. */
         const val ROOM_CREEP = 1.003
+
+        /** A microphone that's switched off gives no sound at all. From nothing, the room could never become louder. */
+        const val QUIETEST_ROOM = QUIET / 100
     }
 }
 

@@ -26,11 +26,16 @@ class PlaybackKeeper(
     private val onPlayed: suspend (trackId: Long) -> Unit,
     private val onHeard: suspend (Hearing) -> Unit = {},
     private val onTick: () -> Unit = {},
+    /** On stage, each song says where it starts. */
+    private val isOnStage: () -> Boolean = { false },
     private val clock: () -> Long = SystemClock::elapsedRealtime,
     private val now: () -> Long = System::currentTimeMillis,
 ) : Player.Listener {
     /** Songs at least this long carry on from where they stopped. Null turns that off. */
     var resumeFromMs: Long? = null
+
+    /** What was on before the player went to another place in the queue. */
+    private var last: MediaItem? = null
 
     private var ticker: Job? = null
     private var resuming: Job? = null
@@ -88,6 +93,12 @@ class PlaybackKeeper(
     override fun onRepeatModeChanged(repeatMode: Int) = save()
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        // One of the song's parts takes the place of its recording, or the other way round. The same sound again is the
+        // song's next turn, as it can be in the queue twice.
+        val isSameSong = reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && mediaItem != null &&
+            mediaItem.mediaId == last?.mediaId && mediaItem.localConfiguration?.uri != last?.localConfiguration?.uri
+        last = mediaItem
+        if (isSameSong) return save()
         saveHearing()
         hearing = null
         meter = HeardMeter(0)
@@ -117,7 +128,7 @@ class PlaybackKeeper(
     /** Takes a long song back to where it stopped, unless something chose a place in it already. */
     private fun resume(item: MediaItem?) {
         val id = trackId(item) ?: return
-        if (!isLong(item?.mediaMetadata?.durationMs)) return
+        if (!isLong(item?.mediaMetadata?.durationMs) || isOnStage()) return
         resuming = scope.launch {
             val point = queues.resumePoint(id) ?: return@launch
             if (trackId(player.currentMediaItem) == id && player.currentPosition < STILL_AT_START_MS) player.seekTo(point)

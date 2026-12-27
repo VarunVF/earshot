@@ -1,8 +1,12 @@
 package io.github.varunvf.player.ui
 
+import android.view.View
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.util.WeakHashMap
 import kotlinx.coroutines.flow.first
 
 /**
@@ -16,3 +20,21 @@ suspend fun Lifecycle.awaitShown() {
 /** What to call [awaitShown] on. */
 @Composable
 fun shownLifecycle(): Lifecycle = LocalLifecycleOwner.current.lifecycle
+
+/** How many screens want the phone kept awake. While one fades into the next, both are there. */
+private val awake = WeakHashMap<View, Int>()
+
+/** Keeps the phone's screen on for as long as this is shown. */
+@Composable
+fun KeepScreenOn() {
+    val view = LocalView.current
+    DisposableEffect(view) {
+        awake[view] = (awake[view] ?: 0) + 1
+        view.keepScreenOn = true
+        onDispose {
+            val left = (awake[view] ?: 1) - 1
+            awake[view] = left
+            view.keepScreenOn = left > 0
+        }
+    }
+}
