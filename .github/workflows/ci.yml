@@ -28,7 +28,8 @@ jobs:
       - name: See if only the web page changed
         id: changes
         env:
-          BEFORE: ${{ github.event.before }}
+          # Only for pushes to main. In a pull request it's the last push to it, which would miss the changes before that.
+          BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
         run: |
           phones=true
           # A pull request is checked out as a merge, so its first parent is main. A push says what main was before it.
