@@ -196,7 +196,7 @@ class PracticeSessionTest {
         // It becomes an ordinary song's score.
         menu("Options for Morning riff", "Add its recording")
         tap("Paper Boats")
-        see("Loop this bar", LONG_MS)
+        see("Stop looping", LONG_MS) // The loop comes along.
         back()
         see(containing("· Text tab"))
         seeNo("Morning riff")
