@@ -276,6 +276,18 @@ class PlaybackTest {
     }
 
     @Test
+    fun `remembers the repeat it makes when the end is set behind the music`() {
+        load(songs[1])
+        startPractice()
+        practice.change { it.copy(trainer = true) }
+        player.play()
+        until { player.currentPosition > 6_000 }
+        practice.change { it.copy(loopStartMs = 1_000, loopEndMs = player.currentPosition - 20) }
+        assertEquals(1, practice.state.value?.repeatsDone)
+        assertEquals(1, read { practice.last(2) }?.repeatsDone)
+    }
+
+    @Test
     fun repeatsTheWholeSongWithoutALoopThenLetsTheNextOnePlayNormally() {
         load(songs[0], songs[1])
         startPractice()

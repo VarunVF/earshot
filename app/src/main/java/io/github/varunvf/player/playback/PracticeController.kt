@@ -104,7 +104,10 @@ class PracticeController(
     private val startCountIn = Runnable { countIn() }
     private val repeatIfPassed = Runnable {
         val end = _state.value?.practice?.loopEndMs ?: return@Runnable
-        if ((player?.currentPosition ?: 0) > end) endLoop()
+        if ((player?.currentPosition ?: 0) <= end) return@Runnable
+        endLoop()
+        // The player may be about to tell of the end after all, which would make a second repeat.
+        watchLoopEnd()
     }
 
     /** With [smooth], loops go back to their start without a pause. */
@@ -239,6 +242,7 @@ class PracticeController(
             tempoFrom = if (newTempo) TempoFrom.User else old.tempoFrom,
         )
         applySpeed()
+        save(new) // Going back below saves the repeat that it counts, which has to come after this.
         // The player only tells of an end that's still to come. One that's set where the music is now can be behind it
         // already, and the song would play on to its very end.
         val end = new.loopEndMs?.takeIf { it != old.practice.loopEndMs }
@@ -247,7 +251,6 @@ class PracticeController(
         watchLoopEnd()
         if (past != null && past in -NEARLY_THERE_MS until 0) handler.postDelayed(repeatIfPassed, NEARLY_THERE_MS)
         if (newTempo || heard == null && new.loopStartMs != old.practice.loopStartMs) findBeats()
-        save(new)
     }
 
     /** Takes the speed trainer back to the speed it starts from. */
