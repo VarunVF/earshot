@@ -1,0 +1,8 @@
+Turning the phone no longer undoes what you've chosen.
+
+- New songs and folders stay ticked or unticked when the phone is turned
+- So do the names of a new playlist or section while you type them
+- A playlist is exported in full even if Android closed Earshot while you picked a place for it
+- With large text, Shuffle fits on its button, and the buttons that ask for access to your music can be reached
+
+Updating keeps your library.

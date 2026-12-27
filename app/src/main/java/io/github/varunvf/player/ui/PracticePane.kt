@@ -41,13 +41,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -429,7 +430,7 @@ private fun repeatLabel(state: PracticeState): String {
 /** Marks, names and picks parts of the song. */
 @Composable
 private fun SectionTools(vm: MainViewModel, track: Track, practice: Practice, sections: List<Section>, position: () -> Long) {
-    var naming by remember { mutableStateOf<Section?>(null) }
+    var naming by rememberSaveable(stateSaver = sectionSaver) { mutableStateOf<Section?>(null) }
     // The section picked last, so that moving the loop's edges can move it too.
     var picked by rememberSaveable { mutableStateOf<Long?>(null) }
     var marking by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -679,6 +680,12 @@ private fun ToggleRow(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
         EarshotSwitch(on)
     }
 }
+
+/** Keeps the section being named when the phone is turned. */
+private val sectionSaver = listSaver<Section?, Any>(
+    save = { if (it == null) emptyList() else listOf(it.id, it.trackId, it.name, it.startMs, it.endMs) },
+    restore = { Section(it[0] as Long, it[1] as Long, it[2] as String, it[3] as Long, it[4] as Long) },
+)
 
 @Composable
 private fun SectionNameDialog(section: Section, onSave: (Section) -> Unit, onDismiss: () -> Unit) {

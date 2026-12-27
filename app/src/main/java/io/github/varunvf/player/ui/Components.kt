@@ -14,6 +14,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -375,7 +376,8 @@ private fun DirectionIcon(descending: Boolean) {
 
 @Composable
 fun PlayButtons(vm: MainViewModel, tracks: List<Track>, name: String, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val perRow = if (LocalDensity.current.fontScale > 1.3f) 1 else 2 // Big text needs the whole width.
+    FlowRow(modifier, Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp), maxItemsInEachRow = perRow) {
         MainButton("Play", { vm.player.playTracks(tracks, 0, name) }, Modifier.weight(1f), EarshotIcons.Play, tracks.isNotEmpty())
         QuietButton("Shuffle", { vm.player.shuffleTracks(tracks, name) }, Modifier.weight(1f), EarshotIcons.Shuffle, tracks.isNotEmpty())
     }

@@ -34,11 +34,13 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -98,6 +100,25 @@ fun WelcomeScreen(vm: MainViewModel, onScan: () -> Unit, onSkip: () -> Unit) {
     }
 }
 
+/** What's ticked: the suggestion with the user's changes, but only what's [offered]. */
+internal fun ticks(suggested: Set<String>, changes: Map<String, Boolean>, offered: Set<String>): Set<String> =
+    offered.filterTo(HashSet()) { changes[it] ?: (it in suggested) }
+
+/** Remembers what the user has just ticked or unticked. */
+internal fun MainViewModel.changeTicks(before: Set<String>, now: Set<String>) {
+    changedTicks = changedTicks + (now - before).associateWith { true } + (before - now).associateWith { false }
+}
+
+/** Starts from the suggestion each time a screen with ticks is opened, but not when the phone is turned. */
+@Composable
+internal fun ForgetTicksFromLastTime(vm: MainViewModel) {
+    var opened by rememberSaveable { mutableStateOf(false) }
+    if (!opened) {
+        remember { true.also { vm.changedTicks = emptyMap() } }
+        SideEffect { opened = true }
+    }
+}
+
 /** Lists folders with audio in them. Imports only what the user turns on. [onSkip] is for the first run. */
 @Composable
 fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Unit, onSkip: (() -> Unit)? = null) {
@@ -107,8 +128,10 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
     var removedCount by remember { mutableIntStateOf(0) }
     val folders = vm.folders
     val skipShort by vm.skipShortClips.collectAsStateWithLifecycle()
-    var chosen by remember(folders) {
-        mutableStateOf(folders.orEmpty().filter { it.included }.map { it.path }.toSet())
+    ForgetTicksFromLastTime(vm)
+    val included = remember(folders) { folders.orEmpty().filter { it.included }.mapTo(HashSet()) { it.path } }
+    val chosen = remember(folders, vm.changedTicks) {
+        ticks(included, vm.changedTicks, folders.orEmpty().mapTo(HashSet()) { it.path })
     }
     val songCount = folders.orEmpty()
         .filter { it.path in chosen }
@@ -185,7 +208,7 @@ fun FolderPickerScreen(vm: MainViewModel, onCancel: () -> Unit, onDone: () -> Un
                         val ticked = folder.path in chosen
                         ListItem(
                             checked = ticked,
-                            onCheckedChange = { on -> chosen = if (on) chosen + folder.path else chosen - folder.path },
+                            onCheckedChange = { on -> vm.changeTicks(chosen, if (on) chosen + folder.path else chosen - folder.path) },
                             supportingContent = {
                                 val note = if (folder.likelyNotMusic) " · looks like recordings or sounds" else ""
                                 Text((if (folder.count == 1) "1 file" else "%,d files".format(folder.count)) + note)
@@ -248,7 +271,7 @@ fun rememberAudioPermission(onGranted: () -> Unit): AudioPermissionState {
 fun PermissionDenied(permission: AudioPermissionState) {
     val context = LocalContext.current
     Column(
-        Modifier.fillMaxSize().padding(24.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
     ) {
         Text("Earshot needs permission to see your music", style = MaterialTheme.typography.titleLarge)

@@ -222,7 +222,7 @@ fun PlaylistScreen(
         // A plain type, so the system picker keeps the .m3u8 ending instead of adding its own.
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
-        if (uri != null) vm.exportPlaylist(name, entries.orEmpty().map { it.track }, uri)
+        if (uri != null) vm.exportPlaylist(playlistId, uri)
     }
 
     val shown = entries
@@ -440,9 +440,11 @@ fun AddSongsScreen(vm: MainViewModel, playlistId: Long, onBack: () -> Unit) {
 /** Asks which playlist to add songs to, when something has set [MainViewModel.addingToPlaylist]. */
 @Composable
 fun AddToPlaylistDialog(vm: MainViewModel) {
-    val tracks = vm.addingToPlaylist ?: return
+    var naming by rememberSaveable { mutableStateOf(false) }
+    val tracks = vm.addingToPlaylist
+    LaunchedEffect(tracks == null) { if (tracks == null) naming = false }
+    if (tracks == null) return
     val playlists by vm.playlists.collectAsStateWithLifecycle()
-    var naming by remember { mutableStateOf(false) }
     val all = playlists ?: return
 
     if (naming || all.isEmpty()) {

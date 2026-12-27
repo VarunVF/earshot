@@ -108,36 +108,36 @@ class SettingsTest {
         assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
         runBlocking { app.backup.check(file) }
     }
+}
 
-    /** Stands in for Android's list of the audio files on the phone. */
-    private class TwoSongs : ContentProvider() {
-        override fun onCreate() = true
+/** Stands in for Android's list of the audio files on the phone. */
+internal class TwoSongs : ContentProvider() {
+    override fun onCreate() = true
 
-        override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, sort: String?): Cursor {
-            val asked = requireNotNull(columns)
-            return MatrixCursor(asked).apply {
-                for (id in 1..2) {
-                    addRow(
-                        asked.map {
-                            when (it) {
-                                "_id" -> id
-                                "title" -> "Song $id"
-                                "duration" -> 200_000
-                                "_size" -> 1_000 + id
-                                "_display_name" -> "song$id.mp3"
-                                "relative_path" -> "Music/"
-                                "_data" -> "/storage/emulated/0/Music/song$id.mp3"
-                                else -> null
-                            }
-                        },
-                    )
-                }
+    override fun query(uri: Uri, columns: Array<String>?, where: String?, args: Array<String>?, sort: String?): Cursor {
+        val asked = requireNotNull(columns)
+        return MatrixCursor(asked).apply {
+            for (id in 1..2) {
+                addRow(
+                    asked.map {
+                        when (it) {
+                            "_id" -> id
+                            "title" -> "Song $id"
+                            "duration" -> 200_000
+                            "_size" -> 1_000 + id
+                            "_display_name" -> "song$id.mp3"
+                            "relative_path" -> "Music/"
+                            "_data" -> "/storage/emulated/0/Music/song$id.mp3"
+                            else -> null
+                        }
+                    },
+                )
             }
         }
-
-        override fun getType(uri: Uri): String? = null
-        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
-        override fun delete(uri: Uri, where: String?, args: Array<String>?) = 0
-        override fun update(uri: Uri, values: ContentValues?, where: String?, args: Array<String>?) = 0
     }
+
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, where: String?, args: Array<String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, where: String?, args: Array<String>?) = 0
 }
