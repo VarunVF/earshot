@@ -243,12 +243,12 @@ object TextTab {
     /** A string's name if it has one, then mostly dashes. The *+ keeps a line of mostly spaces from being tried in every way. */
     private val STRING = Regex("""\s*+(?:([A-Ga-g][#b]?)\s*+)?[|:]?((?=[^-]*-[^-]*-)$NOTATION{6,})""")
 
-    private val PREFIX = Regex("""^\s*([A-Ga-g][#b]?\d?)?\s*[|:]?""")
+    private val PREFIX = Regex("""^\s*+([A-Ga-g][#b]?\d?)?\s*+[|:]?""")
 
     /** The beginnings of lines that are probably strings, with something in them that isn't: "G|--l--", "H|--3--" or "B--1..2--". */
-    private val NAMED = Regex("""^\s*[A-Ga-g][#b]?\d?\s*\|""")
-    private val BARRED = Regex("""^\s*[A-Za-z]?[#b]?\d?\s*\|""")
-    private val DASHED = Regex("""^\s*([A-Ga-g][#b]?\d?)?\s*:?-""")
+    private val NAMED = Regex("""^\s*+[A-Ga-g][#b]?\d?\s*+\|""")
+    private val BARRED = Regex("""^\s*+[A-Za-z]?[#b]?\d?\s*+\|""")
+    private val DASHED = Regex("""^\s*+([A-Ga-g][#b]?\d?)?\s*+:?-""")
     private val WORD = Regex("""\p{L}{3}""")
 
     /** Fewer lines than this are more likely to be a divider, or something else that's drawn with dashes. */

@@ -1,0 +1,5 @@
+Reads tabs faster.
+
+- Text with very long runs of spaces no longer slows Earshot down when it's added as a tab
+
+Updating keeps your library.
