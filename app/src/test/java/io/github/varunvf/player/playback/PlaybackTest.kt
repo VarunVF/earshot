@@ -251,6 +251,31 @@ class PlaybackTest {
     }
 
     @Test
+    fun `loops when the music has just passed the end that's set`() {
+        load(songs[1])
+        startPractice()
+        val leftAt = ArrayList<Long>()
+        player.addListener(object : Player.Listener {
+            override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+                leftAt += old.positionMs
+            }
+        })
+        player.play()
+        until { player.currentPosition > 6_000 }
+        practice.change { it.copy(loopStartMs = 1_000, loopEndMs = player.currentPosition - 20) }
+        until { practice.state.value?.repeatsDone == 1 }
+        assertTrue("It played on to $leftAt", leftAt.first() < 90_000)
+        assertTrue(player.playWhenReady)
+
+        // Nothing plays on from behind the end after a pause, either.
+        player.pause()
+        val at = player.currentPosition
+        practice.change { it.copy(loopStartMs = 0, loopEndMs = at) }
+        assertEquals(0L, player.currentPosition)
+        assertEquals(false, player.playWhenReady)
+    }
+
+    @Test
     fun repeatsTheWholeSongWithoutALoopThenLetsTheNextOnePlayNormally() {
         load(songs[0], songs[1])
         startPractice()

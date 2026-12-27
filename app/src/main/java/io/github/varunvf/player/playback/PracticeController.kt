@@ -102,6 +102,10 @@ class PracticeController(
         if (!isTimeToSleep()) startPlayer()
     }
     private val startCountIn = Runnable { countIn() }
+    private val repeatIfPassed = Runnable {
+        val end = _state.value?.practice?.loopEndMs ?: return@Runnable
+        if ((player?.currentPosition ?: 0) > end) endLoop()
+    }
 
     /** With [smooth], loops go back to their start without a pause. */
     fun attach(player: ExoPlayer, smooth: SmoothLoops? = null) {
@@ -235,7 +239,13 @@ class PracticeController(
             tempoFrom = if (newTempo) TempoFrom.User else old.tempoFrom,
         )
         applySpeed()
+        // The player only tells of an end that's still to come. One that's set where the music is now can be behind it
+        // already, and the song would play on to its very end.
+        val end = new.loopEndMs?.takeIf { it != old.practice.loopEndMs }
+        val past = if (end == null) null else player?.let { it.currentPosition - end }
+        if (past != null && past in 0..JUST_PASSED_MS) endLoop()
         watchLoopEnd()
+        if (past != null && past in -NEARLY_THERE_MS until 0) handler.postDelayed(repeatIfPassed, NEARLY_THERE_MS)
         if (newTempo || heard == null && new.loopStartMs != old.practice.loopStartMs) findBeats()
         save(new)
     }
@@ -390,6 +400,7 @@ class PracticeController(
     }
 
     private fun forgetPartEnds() {
+        handler.removeCallbacks(repeatIfPassed)
         partEnds.forEach { it.cancel() }
         partEnds.clear()
     }
@@ -407,8 +418,12 @@ class PracticeController(
         for ((part, next) in parts.zipWithNext()) tellMeAt(player, part.last) { jumpTo(next.first) }
         val end = parts.lastOrNull()?.last ?: practice.loopEndMs ?: return
         if (player.duration != C.TIME_UNSET && end >= player.duration) return
+        tellMeAt(player, end) { endLoop() }
+    }
+
+    private fun endLoop() {
         // Someone may have paused the music at the very moment that it got there.
-        tellMeAt(player, end) { if (player.playWhenReady) repeat() else goToLoopStart() }
+        if (player?.playWhenReady == true) repeat() else goToLoopStart()
     }
 
     private fun jumpTo(positionMs: Long) {
@@ -472,6 +487,12 @@ class PracticeController(
         }
 
         private const val TOUCHING_MS = 50
+
+        /** How far behind the music the end of the loop can be set for the music to go back at once. */
+        private const val JUST_PASSED_MS = 2_000L
+
+        /** When the end is set only just ahead of the music, how long the player gets to notice that it's there. */
+        private const val NEARLY_THERE_MS = 100L
 
         /** Moves the start of the loop, but no further than just before its end. A song of 0 ms is one whose length isn't known. */
         fun Practice.startingAt(ms: Long, durationMs: Long): Practice =
