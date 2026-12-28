@@ -68,6 +68,7 @@ object EarshotIcons {
     val Battery by lined("M3 8h15v8H3zM21 11v2M6 11v2M9.5 11v2")
     val Share by lined("M12 14V4M8.5 7.5L12 4l3.5 3.5M7 11H5v9h14v-9h-2")
     val Warning by lined("M12 4l9 16H3zM12 10v4.5M12 17.2h.01")
+    val Code by lined("M8 7l-5 5 5 5M16 7l5 5-5 5")
     val Info by lined("M4 12a8 8 0 1 0 16 0a8 8 0 1 0-16 0M12 11.5v4M12 8.5h.01")
     val Play by lined("M8 5l11 7-11 7z", filled = true)
     val Pause by lined("M8 5.5v13M16 5.5v13", width = 4f)
