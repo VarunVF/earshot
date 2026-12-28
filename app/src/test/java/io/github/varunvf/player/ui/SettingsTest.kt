@@ -24,6 +24,7 @@ import io.github.varunvf.player.playback.PlaybackService
 import io.github.varunvf.player.ui.theme.EarshotTheme
 import java.io.File
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -111,6 +112,27 @@ class SettingsTest {
         val file = checkNotNull(IntentCompat.getParcelableExtra(send, Intent.EXTRA_STREAM, Uri::class.java))
         assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
         runBlocking { app.backup.check(file) }
+    }
+
+    @Test
+    fun opensGitHubInTheBrowser() {
+        for ((row, address) in listOf(
+            "Latest release" to "https://github.com/VarunVF/earshot/releases/latest",
+            "Source code" to "https://github.com/VarunVF/earshot",
+        )) {
+            compose.onNodeWithText(row).performScrollTo().performClick()
+            compose.waitForIdle()
+            val opened = checkNotNull(shadowOf(app).nextStartedActivity)
+            assertEquals(Intent.ACTION_VIEW, opened.action)
+            assertEquals(address, opened.dataString)
+        }
+    }
+
+    @Test
+    fun saysWhereToLookWithoutABrowser() {
+        shadowOf(app).checkActivities(true)
+        compose.onNodeWithText("Latest release").performScrollTo().performClick()
+        waitFor("There's no browser to open github.com/VarunVF/earshot/releases/latest")
     }
 }
 

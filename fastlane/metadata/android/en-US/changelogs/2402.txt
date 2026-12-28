@@ -1,0 +1,6 @@
+Adds links to Earshot's GitHub page.
+
+- In Settings, under About, tap "Latest release" to see what's new and download it, or "Source code" for the project itself
+- They open in your browser. Earshot itself still can't go online
+
+Updating keeps your library.

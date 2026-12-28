@@ -287,6 +287,20 @@ fun SettingsScreen(
                     )
                 },
             ) { Text("Earshot ${BuildConfig.VERSION_NAME}") }
+            SettingRow(
+                EarshotIcons.Added,
+                "Latest release",
+                "See what's new and download it from GitHub, in your browser",
+                { openWebPage(context, vm, LATEST_RELEASE) },
+                opens = true,
+            )
+            SettingRow(
+                EarshotIcons.Code,
+                "Source code",
+                "Earshot's page on GitHub, in your browser",
+                { openWebPage(context, vm, SOURCE_CODE) },
+                opens = true,
+            )
             ListItem(
                 leadingContent = { Icon(EarshotIcons.Note, contentDescription = null) },
                 supportingContent = {
@@ -511,5 +525,17 @@ private fun openBatterySettings(context: Context) {
         } catch (_: ActivityNotFoundException) {
             // Try the next screen.
         }
+    }
+}
+
+private const val SOURCE_CODE = "https://github.com/VarunVF/earshot"
+private const val LATEST_RELEASE = "$SOURCE_CODE/releases/latest"
+
+/** Hands a page to the phone's browser, as Earshot can't go online itself. */
+private fun openWebPage(context: Context, vm: MainViewModel, address: String) {
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(address)))
+    } catch (_: ActivityNotFoundException) {
+        vm.message = "There's no browser to open ${address.removePrefix("https://")}"
     }
 }
